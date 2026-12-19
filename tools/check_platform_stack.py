@@ -952,7 +952,6 @@ def verify(rust):
                 "coffee_data_plane_brew_runtime_snapshot", "coffee_brew_runtime_status",
                 "coffee_data_plane_pump_strength_status", "coffee_data_plane_pressure_status",
                 "coffee_ble_output_stop_snapshot",
-                "coffee_display_unchanged", "coffee_display_remember",
                 "coffee_display_compose", "coffee_display_primitive", "coffee_display_paint",
                 "coffee_canvas_draw", "spi_bus_lock_acquire_end", "spi_bus_lock_acquire_start",
                 "m5::Speaker_Class::begin()", "m5::Speaker_Class::end()", panel.AMP,

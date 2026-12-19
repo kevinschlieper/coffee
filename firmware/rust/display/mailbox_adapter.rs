@@ -127,7 +127,8 @@ unsafe extern "C" fn coffee_data_plane_display_ui_submit_for_geometry(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_layout_snapshot(out: &mut Layout) -> bool {
+#[inline(never)]
+pub(super) extern "C" fn coffee_layout_snapshot(out: &mut Layout) -> bool {
     // The panel task exclusively owns its detached, zero-initialized buffer.
     locked(false, |layout| layout.snapshot(out, geometry().generation))
 }

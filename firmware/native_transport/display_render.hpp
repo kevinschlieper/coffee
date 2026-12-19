@@ -3,8 +3,7 @@
 
 struct DisplayRenderState : coffee_display_projection_t {
     coffee_display_layout_t layout;
-    DisplayCoefficient coefficient;
-    double temperatures[COFFEE_GRAPH_POINTS], heaters[COFFEE_GRAPH_POINTS];
+    coffee_display_scratch_t scratch;
     wifi_ap_record_t network;
 };
 
@@ -15,58 +14,28 @@ extern "C" const ShotRecipes *coffee_display_recipes_locked(uint64_t *live_start
     return &s_recipes;
 }
 
-void display_refresh_model(DisplayRenderState &state) {
-    coffee_display_refresh(&state, &state.network);
-}
-
 #include "display_canvas.hpp"
 
 extern "C" void coffee_display_primitive(void *opaque, const coffee_display_ui_command_t *command) {
     display_ui_apply(*static_cast<M5Canvas *>(opaque), *command);
 }
 
-// Scratch is borrowed only for this pass. Keep the two 60-point series
-// and decimal formatting workspace in the panel's existing PSRAM block.
-struct DisplayJob {
-    DisplayPass pass;
-    coffee_display_cursor_t cursor;
-    coffee_chart_readings_t chart;
-    const coffee_machine_snapshot_t *machine;
-    double *temperatures, *heaters;
-    DisplayCoefficient *words;
-    coffee_canvas_t *surface;
-    bool stale;
 #ifndef ESP_PLATFORM
-    decltype(&coffee_display_primitive) primitive;
-#endif
-};
-extern "C" uint64_t coffee_display_compose(DisplayJob *);
-
-static __attribute__((noinline)) uint64_t display_render_pass(M5Canvas *canvas,
-    const coffee_display_ui_command_t *commands, size_t count,
-    const coffee_display_ui_graph_t *graph, DisplayRenderState &state, bool stale = false) {
-    coffee_canvas_t surface = {};
-    if (canvas) surface = display_surface(*canvas);
-    DisplayJob job = {
-        {state.machine.graph_head_us, &state.frame, &state.model, graph,
-         nullptr, nullptr, nullptr, commands, count, canvas != nullptr, {}},
-        {}, {}, &state.machine, state.temperatures, state.heaters,
-        &state.coefficient, canvas ? &surface : nullptr, stale,
-#ifndef ESP_PLATFORM
-        coffee_display_primitive,
-#endif
-    };
-    coffee_text_copy(job.pass.firmware, sizeof(job.pass.firmware), coffee_firmware_version);
-    return coffee_display_compose(&job);
+// Isolated host render cases use the same Rust composition path as the worker.
+void display_refresh_model(DisplayRenderState &state) {
+    coffee_display_refresh(&state, &state.network);
 }
+extern "C" uint64_t coffee_test_render(const coffee_display_projection_t *,
+    coffee_display_scratch_t *, const coffee_display_ui_command_t *, size_t,
+    const coffee_display_ui_graph_t *, coffee_canvas_t *);
 
-#ifndef ESP_PLATFORM
 uint64_t display_frame_signature(const coffee_display_ui_command_t *commands, size_t count,
     const coffee_display_ui_graph_t *graph, DisplayRenderState &state) {
-    return display_render_pass(nullptr, commands, count, graph, state);
+    return coffee_test_render(&state, &state.scratch, commands, count, graph, nullptr);
 }
 void display_retained_apply(M5Canvas &canvas, const coffee_display_ui_command_t *commands,
     size_t count, const coffee_display_ui_graph_t *graph, DisplayRenderState &state) {
-    display_render_pass(&canvas, commands, count, graph, state);
+    auto surface = display_surface(canvas);
+    coffee_test_render(&state, &state.scratch, commands, count, graph, &surface);
 }
 #endif

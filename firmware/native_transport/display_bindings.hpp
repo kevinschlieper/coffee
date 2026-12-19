@@ -4,6 +4,7 @@
 #include "coffee_text.h"
 extern "C" const char coffee_firmware_version[];
 
+#ifndef ESP_PLATFORM
 enum class DisplayAction : uint8_t {
     Done, Primitive, Paint, Chart, ChartWithWindows,
 };
@@ -24,5 +25,6 @@ struct DisplayPass {
 typedef uint16_t DisplayCoefficient[192];
 extern "C" DisplayAction coffee_display_next(const DisplayPass *, coffee_display_cursor_t *,
                                               DisplayCoefficient *);
+#endif
 
 #endif

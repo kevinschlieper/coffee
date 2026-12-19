@@ -178,6 +178,7 @@ const RECORDS: &[(&str, &str)] = &[
     ("display_model", "Model"),
     ("display_profile", "DisplayProfile"),
     ("display_projection", "DisplayProjection"),
+    ("display_scratch", "DisplayScratch"),
     ("display_transition", "DisplayTransition"),
 ];
 
@@ -713,7 +714,10 @@ fn main() {
         } else {
             "C"
         };
-        let derive = if matches!(*rust, "DebugSlot" | "DisplayLayout" | "DisplayProjection") {
+        let derive = if matches!(
+            *rust,
+            "DebugSlot" | "DisplayLayout" | "DisplayProjection" | "DisplayScratch"
+        ) {
             ""
         } else if matches!(*rust, "UiCommand" | "Graph" | "Statistics" | "PlanPage") {
             "#[derive(Clone, Copy, PartialEq, Eq)]"

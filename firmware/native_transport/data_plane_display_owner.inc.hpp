@@ -105,7 +105,7 @@ extern "C" void coffee_panel_sound_locked(const BrewObservationOwner *,
 #include "display_render.hpp"
 
 // Only the display task receives this PSRAM allocation. The driver
-// borrows the canvas, speakers and detached layout for one operation.
+// lends the detached model and layout to Rust until the workspace is released.
 struct DisplayTaskState {
     DisplayRenderState render;
     struct {
@@ -177,7 +177,6 @@ extern "C" void *coffee_panel_service(void *workspace,
     auto *task = static_cast<DisplayTaskState *>(workspace);
     auto *render_state = &task->render;
     auto &canvas = task->canvas;
-    auto &layout = render_state->layout;
     auto &input = turn->input;
     switch (turn->operation) {
     case Operation::Abort:
@@ -194,10 +193,6 @@ extern "C" void *coffee_panel_service(void *workspace,
     case Operation::Delay:
         vTaskDelayUntil(&task->last_frame, pdMS_TO_TICKS(200));
         break;
-    case Operation::Refresh: {
-        display_refresh_model(*render_state);
-        break;
-    }
     case Operation::SoundSample:
         portENTER_CRITICAL(&s_lock);
         coffee_panel_sound_locked(&s_brew_observations, &s_status.shot_live, &s_snapshot,
@@ -255,6 +250,10 @@ extern "C" void *coffee_panel_service(void *workspace,
         canvas.setColorDepth(16);
         break;
     case Operation::Allocate:
+        turn->projection = static_cast<coffee_display_projection_t *>(render_state);
+        turn->layout = &render_state->layout;
+        turn->scratch = &render_state->scratch;
+        turn->network = &render_state->network;
         turn->result = canvas.createSprite(turn->orientation.width,
             turn->orientation.height) != nullptr;
         break;
@@ -285,6 +284,7 @@ extern "C" void *coffee_panel_service(void *workspace,
         break;
     case Operation::Inputs: {
         task->update.surface = display_surface(canvas);
+        turn->surface = &task->update.surface;
         turn->update = &task->update;
         turn->update_record = &task->update_record;
         break;
@@ -295,24 +295,6 @@ extern "C" void *coffee_panel_service(void *workspace,
     case Operation::Sleep:
         M5.Display.sleep();
         break;
-    case Operation::Compare:
-        turn->unchanged = coffee_display_unchanged(render_state);
-        break;
-    case Operation::Acquire:
-        turn->acquired = coffee_layout_snapshot(&layout);
-        break;
-    case Operation::Signature:
-        turn->signature = display_render_pass(nullptr,
-            layout.commands, layout.count, &layout.graph, *render_state);
-        turn->generation = layout.generation;
-        break;
-    case Operation::Remember:
-        coffee_display_remember(render_state);
-        break;
-    case Operation::Layout: {
-        display_render_pass(&canvas, layout.commands, layout.count, &layout.graph, *render_state, input.stale);
-        break;
-    }
     case Operation::Wake:
         M5.Display.wakeup();
         break;

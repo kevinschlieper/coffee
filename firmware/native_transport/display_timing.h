@@ -33,10 +33,9 @@ struct Input {
 extern "C" void coffee_panel_inputs_locked(Input *, uint64_t now);
 #endif
 enum class Operation : uint8_t {
-    Open, Delay, Refresh, SoundSample, Playing, Volume, StopSpeaker, StartSpeaker, Play, Inspect, LockUi, Begin, Configure, Allocate,
+    Open, Delay, SoundSample, Playing, Volume, StopSpeaker, StartSpeaker, Play, Inspect, LockUi, Begin, Configure, Allocate,
     Restore, Reject, Clear, Commit, UnlockUi, PushBlank, Inputs,
-    Clock, Compare, Acquire, Signature, Remember,
-    Layout, Present, Capture, Sleep, Wake, Rebase, Button,
+    Clock, Present, Capture, Sleep, Wake, Rebase, Button,
     Workspace, Release, Speaker, Abort
 };
 // Only the platform clock is supplied outside the Rust observation owner.
@@ -50,11 +49,9 @@ struct Failure {
 };
 struct Exchange {
     Input input;
-    uint64_t signature;
     int64_t utc;
-    uint32_t generation;
     Operation operation;
-    bool result, unchanged, acquired;
+    bool result;
     uint8_t speaker_value;
     Audio audio;
     struct {
@@ -64,9 +61,10 @@ struct Exchange {
         int32_t width, height;
     } orientation;
     void *update, *update_record;
+    void *projection, *layout, *scratch, *network, *surface;
 };
-static_assert(sizeof(Exchange) == (sizeof(void *) == 4 ? 144 : 152) && offsetof(Exchange, orientation) == 120 &&
-    offsetof(Exchange, operation) == 60, "panel exchange");
+static_assert(sizeof(Exchange) == (sizeof(void *) == 4 ? 152 : 176) && offsetof(Exchange, orientation) == 104 &&
+    offsetof(Exchange, operation) == 48, "panel exchange");
 struct Driver {
     void *(*service)(void *, Exchange *);
 };

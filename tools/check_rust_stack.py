@@ -66,11 +66,16 @@ PRESSURE = "coffee_pressure_acquisition_step"
 # the calculation previously behind a C call. Freeze its *entire* synchronous
 # peak at the previous linked depth, including all platform descendants.
 MAX_INTERNAL_BYTES = 880
-COMPLETE_TASK_CAPS = {"coffee_brew_task": 1952}
+# The panel now calls refresh and composition directly. Hold the full
+# driver-inclusive path to the measured peak before removing C++ dispatch.
+COMPLETE_TASK_CAPS = {"coffee_brew_task": 1952, "coffee_display_task": 3040}
 # The old 224-byte schedule called back through C before re-entering an
 # independently capped Rust operation. The direct Rust task must fit in
 # their sum, with each operation still checked against MAX_INTERNAL_BYTES.
-INTERNAL_CAPS = {**COMPLETE_TASK_CAPS, "coffee_storage_task": 224 + MAX_INTERNAL_BYTES}
+# Panel build 20261219220845 retained 400 + 32 + 128 + 272 bytes in
+# task, invoke, panel service and render pass before entering composition.
+INTERNAL_CAPS = {**COMPLETE_TASK_CAPS, "coffee_storage_task": 224 + MAX_INTERNAL_BYTES,
+                 "coffee_display_task": 400 + 32 + 128 + 272 + MAX_INTERNAL_BYTES}
 # In addition to the internal cap, check these workers a second time
 # from their entry point with every native import expanded.
 TASK_STACK = {"coffee_brew_task": 4096, "coffee_telemetry_task": 4096,
@@ -344,7 +349,6 @@ ROOTS = OTA_COMMON | {
     "coffee_display_model_init", "coffee_display_graph_clear",
     "coffee_display_read_locked", "coffee_display_context_locked",
     "coffee_display_refresh",
-    "coffee_display_unchanged", "coffee_display_remember",
     "coffee_display_task", "coffee_display_utc",
     "coffee_brew_task",
     "coffee_brew_runtime_revoke", "coffee_brew_runtime_command",

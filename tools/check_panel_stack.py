@@ -303,7 +303,7 @@ def initial(name, touch):
         return receiver(SPRITE)
     if (name in {"coffee_canvas_draw", "coffee_display_primitive"}
             or name.startswith(BASE) and name[len(BASE):].split("(")[0] in CANVAS_METHODS
-            or name.startswith(("_ZN4lgfx2v18LGFXBase", "(anonymous namespace)::display_render_pass(",
+            or name.startswith(("_ZN4lgfx2v18LGFXBase",
                                 GFX + "LGFX_Sprite::"))):
         return {"a2": frozenset([SPRITE])}
     if name.startswith((GLCD_DRAW, GFX + "GFXfont::drawChar(", DUMMY)):

@@ -16,10 +16,10 @@ pub struct Pass<'a> {
     pub(super) plan: Option<&'a PlanPage>,
     pub(super) statistics: Option<&'a Statistics>,
     pub(super) goal: Option<&'a Goal>,
-    commands: *const UiCommand,
-    count: usize,
-    paint: bool,
-    firmware: UiPayload,
+    pub(super) commands: *const UiCommand,
+    pub(super) count: usize,
+    pub(super) paint: bool,
+    pub(super) firmware: UiPayload,
 }
 
 #[repr(u8)]

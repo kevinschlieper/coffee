@@ -1,5 +1,6 @@
 //! Single display owner. Only a successfully acquired layout can change
 //! the retained signature. A failed mailbox read cannot wake a blank panel.
+mod buffers;
 mod orientation;
 use super::*;
 use crate::Context;
@@ -13,7 +14,6 @@ enum Operation {
     #[default]
     Open,
     Delay,
-    Refresh,
     SoundSample,
     Playing,
     Volume,
@@ -33,11 +33,6 @@ enum Operation {
     PushBlank,
     Inputs,
     Clock,
-    Compare,
-    Acquire,
-    Signature,
-    Remember,
-    Layout,
     Present,
     Capture,
     Sleep,
@@ -98,29 +93,30 @@ fn abort(service: Service, turn: &mut Exchange, fault: Fault) {
 #[repr(C)]
 struct Exchange {
     input: Input,
-    signature: u64,
     utc: i64,
-    generation: u32,
     operation: Operation,
     result: bool,
-    unchanged: bool,
-    acquired: bool,
     speaker_value: u8,
     audio: sound::Audio,
     orientation: orientation::Turn,
     update: *mut canvas::update::Update<'static>,
     update_record: *mut crate::ota::DisplayRecord,
+    projection: *mut crate::snapshots::DisplayProjection,
+    layout: *mut crate::snapshots::DisplayLayout,
+    scratch: *mut crate::snapshots::DisplayScratch,
+    network: Context,
+    surface: *mut canvas::Canvas<'static>,
 }
 
 const _: () = assert!(
     size_of::<Exchange>()
         == if cfg!(target_pointer_width = "32") {
-            144
-        } else {
             152
+        } else {
+            176
         }
-        && core::mem::offset_of!(Exchange, orientation) == 120
-        && core::mem::offset_of!(Exchange, operation) == 60
+        && core::mem::offset_of!(Exchange, orientation) == 104
+        && core::mem::offset_of!(Exchange, operation) == 48
 );
 
 callback!(invoke, Service, (turn: &mut Exchange) -> Context);
@@ -138,6 +134,7 @@ struct Panel<'a> {
     turn: &'a mut Exchange,
 }
 
+#[forbid(unsafe_code)]
 impl<'a> Panel<'a> {
     #[inline(never)]
     fn open(service: Service, turn: &'a mut Exchange) -> Option<Self> {
@@ -218,34 +215,6 @@ impl<'a> Panel<'a> {
         Some(())
     }
 
-    fn refresh_update(&mut self) {
-        // SAFETY: Inputs provides separate, aligned PSRAM slots for the
-        // detached record and the display update. The first field of
-        // repr(C) Update is the status output. Its canvas is initialized
-        // by the driver. Expose the pair only after a successful write.
-        let valid = unsafe {
-            let out = self
-                .turn
-                .update
-                .cast::<core::mem::MaybeUninit<crate::snapshots::UploadStatus>>();
-            match (out.as_mut(), self.turn.update_record.as_mut()) {
-                (Some(status), Some(record)) => crate::ota::display_status(status, record),
-                _ => false,
-            }
-        };
-        if !valid {
-            self.turn.update = core::ptr::null_mut();
-        }
-    }
-
-    // The port lends this task-private PSRAM slot until the next
-    // refresh. End the borrow before every driver operation.
-    fn update(&mut self) -> Option<&mut canvas::update::Update<'static>> {
-        // SAFETY: null denotes no OTA snapshot. Otherwise this slot belongs
-        // to the display workspace and contains a detached status and canvas.
-        unsafe { self.turn.update.as_mut() }
-    }
-
     // A failed acquisition must leave the panel asleep. Only a fully
     // composed layout or overlay reaches this point.
     fn present(&mut self) -> Option<(u64, u64)> {
@@ -275,6 +244,7 @@ struct Owner {
     signature: u64,
 }
 
+#[forbid(unsafe_code)]
 impl Owner {
     // Calendar conversion and power accounting finish before painting.
     // Keep their scratch out of the frame retained across the OTA read.
@@ -299,7 +269,7 @@ impl Owner {
         panel.perform(Delay)?;
         let started = clock();
         locked(|state| state.begin(started));
-        panel.perform(Refresh)?;
+        panel.refresh()?;
         panel.sound(&mut self.speaker)?;
         if panel.orient()? {
             coffee_display_applied(&mut self.display, ROTATED, 0, false);
@@ -328,12 +298,9 @@ impl Owner {
             return panel.perform(Capture);
         }
 
-        if plan.draw == Draw::IfChanged {
-            panel.perform(Compare)?;
-            if panel.turn.unchanged {
-                locked(|state| state.counters.skip(false));
-                return panel.perform(Capture);
-            }
+        if plan.draw == Draw::IfChanged && panel.projection()?.unchanged() {
+            locked(|state| state.counters.skip(false));
+            return panel.perform(Capture);
         }
         let presented;
         if plan.draw == Draw::Overlay {
@@ -344,29 +311,28 @@ impl Owner {
                 panel.update()?.presented();
             }
         } else {
-            panel.perform(Acquire)?;
-            if !panel.turn.acquired {
+            let Some(generation) = panel.acquire() else {
                 return panel.perform(Capture);
-            }
-            panel.perform(Signature)?;
-            let unchanged = plan.draw != Draw::Redraw && self.signature == panel.turn.signature;
+            };
+            let signature = panel.render(false)?;
+            let unchanged = plan.draw != Draw::Redraw && self.signature == signature;
             if !unchanged {
                 panel.turn.input.stale =
                     locked(|state| coffee_display_ui_stale(state.ui.available));
-                panel.perform(Layout)?;
+                panel.render(true)?;
             }
-            panel.perform(Remember)?;
+            panel.projection()?.remember();
             presented = if unchanged {
                 locked(|state| state.counters.skip(false));
                 None
             } else {
                 Some(panel.present()?)
             };
-            self.signature = panel.turn.signature;
+            self.signature = signature;
             coffee_display_applied(
                 &mut self.display,
                 LAYOUT,
-                panel.turn.generation,
+                generation,
                 panel.turn.input.stale,
             );
         }
