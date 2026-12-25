@@ -1,7 +1,7 @@
 //! Workspace and brew commands. Admission and publication share the
 //! decision lock. Notifications and UART work run after dropping it.
 #![forbid(unsafe_code)]
-use super::access::coffee_data_plane_pump_strength_startup_notify as notify;
+use super::access::notify_pump as notify;
 use super::{Access, Id, Learning, Request, Settings, op, owner, shot};
 use crate::{
     pump::{Model, learn::Fit},

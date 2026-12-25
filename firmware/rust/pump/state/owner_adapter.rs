@@ -6,8 +6,11 @@ use crate::snapshots::PumpStatus;
 use crate::snapshots::Signals;
 use core::mem::MaybeUninit;
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_drive_start_locked() {
+#[cfg_attr(
+    not(target_arch = "xtensa"),
+    unsafe(export_name = "coffee_drive_start_locked")
+)]
+pub(crate) unsafe extern "C" fn initialize_locked() {
     // SAFETY: initialization runs under the publication lock.
     unsafe {
         crate::machine_adapter::locked(|state| {
@@ -22,8 +25,8 @@ extern "C" fn coffee_drive_init(owner: &mut Owner, link: &mut crate::snapshots::
     owner.initialize(link);
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_drive_ready_locked(created: bool) -> bool {
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) unsafe fn worker_created_locked(created: bool) -> bool {
     unsafe { crate::machine_adapter::locked(|state| state.pump.worker_created(created)) }
 }
 

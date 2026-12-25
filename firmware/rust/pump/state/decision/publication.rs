@@ -262,7 +262,7 @@ impl Workspace {
             );
         }
         if receipt.notify {
-            coffee_data_plane_pump_strength_startup_notify();
+            notify_pump();
         }
     }
 

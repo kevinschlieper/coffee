@@ -105,7 +105,6 @@ QueueHandle_t s_shot_event_queue = nullptr;
 QueueHandle_t s_shot_job_queue = nullptr;
 QueueHandle_t s_log_queue = nullptr;
 QueueHandle_t s_ota_queue = nullptr;
-TaskHandle_t s_pump_strength_task = nullptr;
 // Reserved under s_lock by the submitting caller, then owned by storage_task
 // until synchronization completes. Queue entries carry only small descriptors.
 // Startup persists both telemetry milestones from the creating task.
@@ -123,12 +122,8 @@ static_assert(sizeof(coffee_display_ui_graph_t) ==
               "compact display traces must fit the bounded graph sidecar");
 portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 
-void pump_strength_notify_worker() {
-    TaskHandle_t task = nullptr;
-    portENTER_CRITICAL(&s_lock);
-    task = s_pump_strength_task;
-    portEXIT_CRITICAL(&s_lock);
-    if (task != nullptr) xTaskNotifyGive(task);
+extern "C" void coffee_pump_notify(void *task) {
+    xTaskNotifyGive(static_cast<TaskHandle_t>(task));
 }
 
 // Bulk event records live in PSRAM; s_lock remains internal for synchronization.
@@ -191,12 +186,6 @@ extern "C" void coffee_board_begin(void) {
 // holds all unclaimed resources and decides when a worker can run.
 extern "C" void coffee_start_heap(InternalHeapSample *out) {
     *out = internal_heap_sample();
-}
-
-extern "C" void coffee_start_initialize() {
-    portENTER_CRITICAL(&s_lock);
-    coffee_drive_start_locked();
-    portEXIT_CRITICAL(&s_lock);
 }
 
 extern "C" bool coffee_start_capture_lock() {
@@ -282,14 +271,6 @@ extern "C" void *coffee_start_pump() {
     return task;
 }
 
-extern "C" bool coffee_start_pump_ready(void *task) {
-    portENTER_CRITICAL(&s_lock);
-    s_pump_strength_task = static_cast<TaskHandle_t>(task);
-    const bool wake = coffee_drive_ready_locked(task != nullptr);
-    portEXIT_CRITICAL(&s_lock);
-    return wake;
-}
-
 extern "C" bool coffee_data_plane_control_owner_wake_init(void) {
     if (s_control_owner_wakeup != nullptr) return true;
     s_control_owner_wakeup = xSemaphoreCreateBinaryStatic(
@@ -322,8 +303,5 @@ extern "C" void coffee_wake_take(int32_t timeout_ms) {
 
 #include "data_plane_shot_storage_api.inc.hpp"
 
-extern "C" void coffee_data_plane_pump_strength_startup_notify(void) {
-    pump_strength_notify_worker();
-}
 
 #include "data_plane_ota_api.inc.hpp"

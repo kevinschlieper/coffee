@@ -14,9 +14,11 @@ uint64_t coffee_uart_command_io(uint8_t op, coffee_uart_transfer_t *item, void *
     case COFFEE_ISSUE_RELEASE:
         xSemaphoreGive(coffee_uart.control_lock);
         return 1;
+#if !defined(ESP_PLATFORM) && !defined(COFFEE_SHOT_REPLAY)
     case COFFEE_ISSUE_NOTIFY:
         coffee_data_plane_pump_strength_startup_notify();
         return 1;
+#endif
     case COFFEE_ISSUE_SNAPSHOT: {
         const unsigned port = item->direction;
         state_lock();

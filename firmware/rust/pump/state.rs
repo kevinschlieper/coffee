@@ -22,7 +22,7 @@ pub(crate) use access::Access;
     all(feature = "machine-events-host", feature = "pump-host")
 ))]
 pub(crate) fn notify_worker() {
-    access::coffee_data_plane_pump_strength_startup_notify()
+    access::notify_pump()
 }
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
 pub(crate) mod capture;
@@ -36,6 +36,8 @@ pub(crate) mod decision;
 mod owner;
 mod owner_adapter;
 pub(crate) use owner::Owner;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use owner_adapter::{initialize_locked, worker_created_locked};
 mod projection;
 mod receipts;
 mod shot;

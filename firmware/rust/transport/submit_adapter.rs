@@ -51,6 +51,9 @@ impl Producer {
         self.signal(CLOCK)
     }
     pub(super) fn notify(&self) {
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        crate::boot_adapter::notify_pump();
+        #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
         self.signal(NOTIFY);
     }
     pub(super) fn control(&self, op: impl FnOnce(&mut Core, u64) -> bool) -> Option<bool> {

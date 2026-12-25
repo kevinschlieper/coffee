@@ -60,8 +60,6 @@ pub(super) struct Pump(Option<Handle>);
 unsafe extern "C" {
     fn coffee_start_heap(out: &mut Heap);
     fn coffee_slot_lock(enter: bool);
-    #[link_name = "coffee_start_initialize"]
-    pub(super) safe fn initialize();
     #[link_name = "coffee_start_capture_lock"]
     pub(super) safe fn capture_lock() -> bool;
     #[link_name = "coffee_start_ui_lock"]
@@ -84,9 +82,7 @@ unsafe extern "C" {
     #[link_name = "coffee_start_display"]
     pub(super) safe fn display() -> bool;
     fn coffee_start_pump() -> Option<Handle>;
-    fn coffee_start_pump_ready(task: Option<Handle>) -> bool;
-    #[link_name = "coffee_data_plane_pump_strength_startup_notify"]
-    pub(super) safe fn notify_pump();
+    fn coffee_pump_notify(task: Handle);
 }
 
 pub(super) fn touch() -> bool {
@@ -178,10 +174,48 @@ pub(super) fn pump() -> Pump {
     Pump(unsafe { coffee_start_pump() })
 }
 
+// This permanent worker has no consumer until task creation succeeds.
+// A notification may race the return from xTaskCreate. The owner checks
+// the pending drive and telemetry edge under the same lock as publication.
+static PUMP_TASK: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+
+pub(super) fn initialize() {
+    // SAFETY: this is the machine publication lock. No storage escapes.
+    unsafe {
+        coffee_slot_lock(true);
+        crate::pump::state::initialize_locked();
+        coffee_slot_lock(false);
+    }
+}
+
 pub(super) fn publish_pump(task: Pump) -> bool {
-    // A successful creation returns the permanent task handle. The pump
-    // owner records either that handle or the failed creation exactly once.
-    unsafe { coffee_start_pump_ready(task.0) }
+    // SAFETY: only the startup owner can publish this boot-lifetime task.
+    // The slot and the drive become visible before releasing the lock.
+    unsafe {
+        coffee_slot_lock(true);
+        let wake = crate::pump::state::worker_created_locked(task.0.is_some());
+        PUMP_TASK.store(
+            task.0.map_or(ptr::null_mut(), NonNull::as_ptr),
+            Ordering::Release,
+        );
+        coffee_slot_lock(false);
+        wake
+    }
+}
+
+pub(crate) fn notify_pump() {
+    if let Some(task) = NonNull::new(PUMP_TASK.load(Ordering::Acquire)) {
+        // SAFETY: FreeRTOS owns this handle until reboot.
+        unsafe { coffee_pump_notify(task) }
+    }
+}
+
+// Pump-only traces enter after startup and use the same spawn and
+// publication path as the complete machine replay.
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_launch_pump() {
+    crate::boot::launch_pump();
 }
 
 include!(concat!(env!("OUT_DIR"), "/boot_resources.rs"));

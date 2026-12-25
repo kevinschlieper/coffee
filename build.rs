@@ -525,6 +525,13 @@ fn main() {
                 } else {
                     ""
                 };
+                if prefix == "COFFEE_ISSUE_" && key == "NOTIFY" {
+                    writeln!(
+                        commands,
+                        "#[cfg(not(any(target_arch = \"xtensa\", feature = \"machine-host\")))]"
+                    )
+                    .unwrap();
+                }
                 if prefix == "COFFEE_RADIO_" && key == "READBACK" {
                     writeln!(
                         commands,

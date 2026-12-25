@@ -63,6 +63,12 @@ pub(super) struct Startup {
     phase: Phase,
 }
 
+pub(super) fn launch_pump() {
+    if io::publish_pump(io::pump()) {
+        io::notify_pump();
+    }
+}
+
 fn entering(stage: &'static CStr) {
     io::checkpoint(stage, c"enter", None);
 }
@@ -241,10 +247,7 @@ impl Startup {
                         return false;
                     }
                     ready(c"display_task_created");
-                    let pump = io::pump();
-                    if io::publish_pump(pump) {
-                        io::notify_pump();
-                    }
+                    launch_pump();
                     brew.publish();
                     io::started();
                     Phase::Running

@@ -382,7 +382,6 @@ extern "C" void coffee_startup_diagnostics_flush() { assert(!locked && waits == 
 extern "C" void coffee_startup_diagnostics_started() {
     assert(!locked && coffee_data_plane_started() && !started++);
 }
-extern "C" void coffee_start_initialize() { have_target = ready_queues = false; }
 extern "C" bool coffee_start_capture_lock() { return failure_at != Fault::Capture; }
 extern "C" void *coffee_layout_allocate(size_t) { ++layouts; return nullptr; }
 extern "C" void coffee_test_panel_status(coffee_data_plane_status_t *);
@@ -443,12 +442,12 @@ extern "C" bool coffee_wake_ready() { return true; }
 extern "C" void coffee_wake_give() { assert(!locked && touch_count); ++wakes; }
 extern "C" bool coffee_start_display() { assert(announcements); return failure_at != Fault::Display; }
 extern "C" void *coffee_start_pump() { ++pump_count; return nullptr; }
-extern "C" bool coffee_start_pump_ready(void *task) { assert(!task); return false; }
-extern "C" void coffee_data_plane_pump_strength_startup_notify() { std::abort(); }
+extern "C" void coffee_pump_notify(void *) { std::abort(); }
 
 static bool start(Fault fault = Fault::None) {
     failure_at = fault;
     failure = nullptr;
+    have_target = ready_queues = false;
     return coffee_data_plane_start();
 }
 

@@ -201,9 +201,7 @@ bool coffee_data_plane_start(void) {
     assert(!locked && !generated_command_running());
     return data_available;
 }
-#ifdef COFFEE_SHOT_REPLAY
-extern void coffee_data_plane_pump_strength_startup_notify(void);
-#else
+#ifndef COFFEE_SHOT_REPLAY
 void coffee_data_plane_pump_strength_startup_notify(void) {}
 void coffee_data_plane_release_pump_control(void) { releases++; }
 #endif

@@ -1012,7 +1012,9 @@ bool coffee_data_plane_pump_strength_status(
     coffee_pump_strength_status_t *status);
 bool coffee_data_plane_pump_interface_select(
     uint8_t mode, uint32_t expected_idle_generation);
+#ifndef ESP_PLATFORM
 void coffee_data_plane_pump_strength_startup_notify(void);
+#endif
 bool coffee_data_plane_pump_strength_override(
     uint32_t percent, const char *expected_shot_id,
     uint32_t expected_idle_generation);

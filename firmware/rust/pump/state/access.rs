@@ -23,6 +23,9 @@ use crate::{
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
 
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) use crate::boot_adapter::notify_pump;
+
 // NonNull makes the guard task-local. Only the guard can create loans,
 // all of which are bounded by a borrow of the guard itself.
 pub(crate) struct Access(NonNull<Machine>);
@@ -36,7 +39,9 @@ unsafe extern "C" {
 unsafe extern "C" {
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     pub(super) safe fn coffee_uart_control_auto_stop_cancel(owner: u32) -> bool;
-    pub(super) safe fn coffee_data_plane_pump_strength_startup_notify();
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+    #[link_name = "coffee_data_plane_pump_strength_startup_notify"]
+    pub(super) safe fn notify_pump();
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     pub(super) safe fn coffee_brew_trace(at: u64, shot: &Id, entry: &TraceEntry);
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]

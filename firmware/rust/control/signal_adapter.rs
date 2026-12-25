@@ -20,11 +20,15 @@ unsafe extern "C" {
     pub(super) safe fn wait_tick();
     #[link_name = "coffee_brew_tick"]
     pub(super) safe fn now() -> u64;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_data_plane_pump_strength_startup_notify"]
     pub(super) safe fn notify();
     #[link_name = "coffee_brew_runtime_epoch"]
     pub(super) safe fn epoch() -> u32;
 }
+
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) use crate::boot_adapter::notify_pump as notify;
 
 #[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
 pub(crate) use super::barrier::{finish, reserve, settle};

@@ -98,7 +98,7 @@ LAUNCHERS = {f"coffee_start_{operation}": f"coffee_{worker}_task" for operation,
     ("display", "display"), ("pump", "pump"),
 )}
 _PUMP_LOCK = {"coffee_brew_enter", "coffee_brew_leave"}
-_PUMP_WAKE = _PUMP_LOCK | {"coffee_data_plane_pump_strength_startup_notify"}
+_PUMP_WAKE = _PUMP_LOCK | {"coffee_pump_notify"}
 _PUMP_MANUAL = _PUMP_WAKE | {"coffee_slot_clock", "coffee_signal_take", "coffee_signal_give",
                             "coffee_uart_lock_state"}
 PUMP_CLIENTS = {
@@ -120,7 +120,7 @@ _CONTROL_LOCK = {"coffee_signal_take", "coffee_signal_give"}
 _CONTROL_NOW = _CONTROL_LOCK | {"coffee_brew_tick"}
 _CONTROL_WRITE = _CONTROL_NOW | {"coffee_uart_lock_state", "coffee_control_wait_tick"}
 _CONTROL_HASH = {"coffee_control_hash"}
-_CONTROL_WAKE = {"coffee_data_plane_pump_strength_startup_notify"}
+_CONTROL_WAKE = {"coffee_pump_notify"}
 CONTROL = {
     "coffee_uart_control_publish_fingerprint": _CONTROL_HASH,
     "coffee_uart_control_service_fingerprint": _CONTROL_HASH,
@@ -697,7 +697,7 @@ def verify(rust):
              "coffee::brew::stop::begin", "coffee_data_plane_start", "coffee::brew::runtime::mail::start", "coffee_brew_spawn",
              "coffee_brew_create_mutex", "coffee_brew_delete_mutex", "coffee_slot_alloc", "coffee_slot_free",
              PREPARE_ROWS, ROLLBACK_ROWS, REPORT_ERROR, "coffee_layout_open",
-             "coffee_data_plane_display_ui_error", *xt.START_IO, *xt.START_RECORD, *xt.START_DRIVERS, "coffee_data_plane_pump_strength_startup_notify",
+             "coffee_data_plane_display_ui_error", *xt.START_IO, *xt.START_RECORD, *xt.START_DRIVERS, "coffee_pump_notify",
              "coffee_capture_read_pref", "xTaskCreatePinnedToCore"}),
             ("coffee_machine_detach", {"coffee_brew_tick", "coffee_slot_free", "coffee::brew::runtime::mail::revoke",
              "coffee::brew::runtime::mail::command", "coffee_brew_has_task", "coffee_brew_try_lock",
@@ -725,7 +725,7 @@ def verify(rust):
     effects.update(rust["functions"][target]["name"] for pc in submit
                    for target in graph[pc]["callees"] if target in rust["functions"])
     if missing := {"coffee_uart_command_io", "xQueueGenericSend",
-                   "coffee_data_plane_pump_strength_startup_notify",
+                   "coffee_pump_notify",
                    "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_lock_state"} - effects:
         raise ValueError(f"missing UART command submission effects: {sorted(missing)}")
     for name in xt.PRODUCERS:
@@ -1217,7 +1217,7 @@ def verify(rust):
                 "coffee::startup::worker", "coffee_diagnostic_stack", "coffee_ble_output_stop_snapshot",
                 "coffee_machine_event_frame", "coffee_slot_lock",
                 "coffee_event_available", "coffee_event_space", "coffee_event_send",
-                "coffee_cycle_timer", "coffee_data_plane_pump_strength_startup_notify",
+                "coffee_cycle_timer", "coffee_pump_notify",
                 "coffee_record_random", "coffee_record_clock", "coffee_record_wall",
                 "xQueueGenericSend", "xQueueReceive"}
     state = "<coffee::recorder::telemetry::State>::"

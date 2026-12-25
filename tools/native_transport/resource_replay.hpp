@@ -137,11 +137,6 @@ static unsigned launches;
 static bool reserved[COFFEE_BOOT_TELEMETRY + 1];
 struct BootHeap { uint32_t free, largest; };
 extern "C" void coffee_start_heap(BootHeap *out) { *out = {}; }
-extern "C" void coffee_start_initialize() {
-    portENTER_CRITICAL(&s_lock);
-    coffee_drive_start_locked();
-    portEXIT_CRITICAL(&s_lock);
-}
 extern "C" bool coffee_start_capture_lock() { return true; }
 extern "C" bool coffee_start_ui_lock() { return true; }
 extern "C" bool coffee_data_plane_control_owner_wake_init() { return true; }
@@ -254,6 +249,3 @@ extern "C" bool coffee_start_display() {
     return true;
 }
 extern "C" void *coffee_start_pump() { return &s_pump; }
-extern "C" bool coffee_start_pump_ready(void *task) {
-    return coffee_drive_ready_locked(task != nullptr);
-}

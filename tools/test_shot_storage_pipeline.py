@@ -1706,7 +1706,6 @@ int main() {
             "static void reset_brew_decision_scratch() {"
             " *s_brew_pump_decision = BrewPumpDecisionScratch{}; }",
             '#include "data_plane_brew_api.inc.hpp"',
-            extract_function(source, 'extern "C" void coffee_data_plane_pump_strength_startup_notify('),
             extract(source, 'extern "C" bool coffee_storage_read(',
                     'extern "C" uint32_t coffee_storage_stack_free('),
         ))
@@ -1991,7 +1990,11 @@ extern "C" bool coffee_test_timer_take(coffee_bookoo_timer_event_t *event);
 static uint32_t s_pump_worker_wakes;
 static coffee_control_core_t s_control_core = {};
 extern "C" void replay_control_storage(coffee_control_core_t *);
-void pump_strength_notify_worker() { ++s_pump_worker_wakes; }
+extern "C" void coffee_test_launch_pump();
+extern "C" void coffee_pump_notify(void *task) {
+    assert(task == &s_pump);
+    ++s_pump_worker_wakes;
+}
 extern "C" void replay_begin_cleaning_session(void);
 extern "C" void replay_end_cleaning_session(void);
 static bool override_during_update;
@@ -6151,6 +6154,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     assert(coffee_target_profile(96.0f, false));
+    coffee_test_launch_pump();
     assert(native_preinfusion_flow_case());
     assert(flow_debug_storage_roundtrip_case());
     assert(idle_manual_handoff_case());

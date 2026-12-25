@@ -139,9 +139,9 @@ DISPLAY_CAPTURE = {"coffee_data_plane_display_capture_" + op for op in (
     "request", "status", "read", "release",
 )}
 START_IO = {"coffee_start_" + op for op in (
-    "initialize", "capture_lock", "ui_lock", "target",
+    "capture_lock", "ui_lock", "target",
     "reserve", "release", "bind", "unbind", "publish", "storage", "gate",
-    "reader", "wait", "touch", "display", "pump", "pump_ready",
+    "reader", "wait", "touch", "display", "pump",
     "heap",
 )} | {"coffee_data_plane_control_owner_wake_init",
      "coffee_display_capture_lock", "coffee_display_capture_unlock"}
@@ -243,7 +243,7 @@ DIRECT_IMPORTS = {
     "coffee_brew_wait",
     "coffee_record_random",
     "coffee_signal_take", "coffee_signal_give", "coffee_control_wait_tick",
-    "coffee_data_plane_pump_strength_startup_notify",
+    "coffee_pump_notify",
 }
 
 
@@ -345,7 +345,6 @@ ROOTS = OTA_COMMON | {
     "coffee_data_plane_preinfusion_stop_failed",
     "coffee_data_plane_selected_recipe", "coffee_data_plane_live_recipe",
     "coffee_data_plane_snapshot", "coffee_data_plane_stop_learning_completion",
-    "coffee_drive_start_locked", "coffee_drive_ready_locked",
     "coffee_data_plane_display_ui_wake",
     "coffee_thermal_fit_reason_name",
     "coffee_cycle_timer",
