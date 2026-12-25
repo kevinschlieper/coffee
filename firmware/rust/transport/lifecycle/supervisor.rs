@@ -17,20 +17,25 @@ impl Driver for Board<'_> {
         if self.direct {
             return self.io(op, port, ms);
         }
-        // The driver clears event bits only after a successful reset
-        // and wakes workers only after the new run becomes visible.
+        // Clear event bits only after a successful reset
+        // and wake workers only after the new run becomes visible.
         #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
         match op {
             RESET => {
                 if !crate::transport::run_adapter::coffee_uart_reset_run() {
                     return BUSY;
                 }
+                events::reset();
+                return OK;
             }
             COMMIT => {
                 if !crate::client::workspace::commit() {
                     return BUSY;
                 }
+                events::commit();
+                return OK;
             }
+            WAIT_OWNER => return i32::from(events::wait_owner()),
             FAULT_CODE => {
                 return crate::client_adapter::workspace::with_run(|_, run| i32::from(run.fault()));
             }

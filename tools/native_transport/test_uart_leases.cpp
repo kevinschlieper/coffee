@@ -21,7 +21,6 @@ static int flags, waits, samples;
 static int finishes, reads, errors;
 static struct {
     SemaphoreHandle_t worker_start[2], worker_done[2], control_lock, tx_locks[2];
-    bool *control_events;
 } coffee_uart;
 
 static int pdMS_TO_TICKS(unsigned ms) { return ms; }
@@ -234,7 +233,7 @@ int main() {
     no_profile = false;
     no_memory = true;
     coffee_machine_boot();
-    assert(!coffee_uart.control_events && !boot_mutexes);
+    assert(!created_groups && !boot_mutexes);
     no_memory = false;
     no_events = true;
     fail_mutex = 2;

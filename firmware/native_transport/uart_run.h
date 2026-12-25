@@ -5,8 +5,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-// Stop or publish a nonzero worker fault. Called outside both locks.
-void coffee_uart_wake_stop(bool fault);
 // Caller holds the UART state lock. Only the supervisor resets and
 // commits. Zero means no active generation or a cancelled start.
 #ifndef ESP_PLATFORM

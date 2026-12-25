@@ -14,17 +14,17 @@ static void capture_unlock(void) {
     portEXIT_CRITICAL(&coffee_uart.capture_mux);
 }
 
-void coffee_uart_wake_stop(bool fault) {
-    if (coffee_uart.control_events != NULL) {
-        xEventGroupSetBits(coffee_uart.control_events,
-            COFFEE_EVENT_WORKERS_STOP | (fault ? COFFEE_EVENT_OWNER_FAULT : 0));
-    }
+void coffee_uart_set_bits(void *events, uint32_t bits) {
+    xEventGroupSetBits((EventGroupHandle_t)events, bits);
 }
 
-void coffee_workspace_wake_owner(void) {
-    if (coffee_uart.control_events != NULL) {
-        xEventGroupSetBits(coffee_uart.control_events, COFFEE_EVENT_OWNER_STOP);
-    }
+void coffee_uart_clear_bits(void *events, uint32_t bits) {
+    xEventGroupClearBits((EventGroupHandle_t)events, bits);
+}
+
+uint32_t coffee_uart_wait_bits(void *events, uint32_t bits, bool clear) {
+    return xEventGroupWaitBits((EventGroupHandle_t)events, bits,
+        clear ? pdTRUE : pdFALSE, pdFALSE, portMAX_DELAY);
 }
 
 #include "coffee_uart_port.inc.h"

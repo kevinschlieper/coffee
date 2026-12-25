@@ -101,10 +101,6 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
     switch (operation) {
     case COFFEE_WORKER_IO_TAKE:
         return worker_take_lease(direction);
-    case COFFEE_WORKER_IO_WAIT_START:
-        return !(xEventGroupWaitBits(coffee_uart.control_events,
-            COFFEE_EVENT_WORKERS_START | COFFEE_EVENT_WORKERS_STOP,
-            pdFALSE, pdFALSE, portMAX_DELAY) & COFFEE_EVENT_WORKERS_STOP);
     case COFFEE_WORKER_IO_SAMPLE:
         // IDF reports the minimum unused bytes on this task's stack.
         return (int)uxTaskGetStackHighWaterMark(NULL);

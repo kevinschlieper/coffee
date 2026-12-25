@@ -77,10 +77,6 @@ extern bool coffee_data_plane_job(uint32_t job_id, coffee_data_job_t *job);
     COFFEE_PORT_REVISION "+mpy-78ff170de9e32c79db6e64d3e33d2bd60002bdcd" \
     "+idf-b774170ff46c393eeb5e495ea37936038d3f4f4f"
 #define COFFEE_CAPTURE_SCHEMA_REVISION 3
-#define COFFEE_EVENT_WORKERS_START (1U << 0)
-#define COFFEE_EVENT_WORKERS_STOP (1U << 1)
-#define COFFEE_EVENT_OWNER_STOP (1U << 2)
-#define COFFEE_EVENT_OWNER_FAULT (1U << 3)
 /* Match uart_driver_install's mask; quiescence also masks other UART ISR
  * branches that can enqueue events if pattern/frame detection is enabled. */
 #include "client_commands.h"
@@ -104,7 +100,6 @@ typedef struct {
     SemaphoreHandle_t worker_done[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t tx_locks[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t control_lock;
-    EventGroupHandle_t control_events;
     SemaphoreHandle_t worker_start[COFFEE_TRANSPORT_PORTS];
     portMUX_TYPE state_mux;
     portMUX_TYPE capture_mux;

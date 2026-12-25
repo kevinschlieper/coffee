@@ -12,6 +12,7 @@ pub(crate) use crate::brew::{revoke, start_brew, submit_reset};
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use crate::boot_adapter::coffee_data_plane_start as start_data;
 
+pub(crate) use crate::transport::lifecycle::events::{wake_owner, wake_stop};
 pub(crate) use crate::transport::lifecycle::startup_adapter::{booted, wake_retry};
 
 unsafe extern "C" {
@@ -26,10 +27,6 @@ unsafe extern "C" {
         reason: *const u8,
         source: *const u8,
     );
-    #[link_name = "coffee_workspace_wake_owner"]
-    pub(crate) safe fn wake_owner();
-    #[link_name = "coffee_uart_wake_stop"]
-    pub(crate) safe fn wake_stop(fault: bool);
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     fn coffee_brew_runtime_command(
         input: &crate::snapshots::Command,

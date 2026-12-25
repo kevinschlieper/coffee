@@ -11,7 +11,12 @@ use core::{
 static SUPERVISOR: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 unsafe extern "C" {
-    fn coffee_uart_events() -> bool;
+    fn coffee_uart_events() -> *mut c_void;
+    fn coffee_uart_set_bits(events: *mut c_void, bits: u32);
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    fn coffee_uart_clear_bits(events: *mut c_void, bits: u32);
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    fn coffee_uart_wait_bits(events: *mut c_void, bits: u32, clear: bool) -> u32;
     fn coffee_uart_control_lock() -> bool;
     fn coffee_uart_tx_lock(port: u32) -> bool;
     fn coffee_uart_claim() -> bool;
@@ -30,8 +35,35 @@ extern "C" fn coffee_uart_boot() {
 pub(super) fn core_storage() -> bool {
     crate::control::storage_adapter::allocate()
 }
+// Boot is the only writer. Even a failed boot retains its successful
+// reservations. No driver's handle may escape the corresponding adapter.
+static EVENTS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+
 pub(super) fn events() -> bool {
-    unsafe { coffee_uart_events() }
+    if !EVENTS.load(Ordering::Acquire).is_null() {
+        return true;
+    }
+    let handle = unsafe { coffee_uart_events() };
+    EVENTS.store(handle, Ordering::Release);
+    !handle.is_null()
+}
+
+pub(super) fn set(bits: u32) {
+    let events = EVENTS.load(Ordering::Acquire);
+    if !events.is_null() {
+        unsafe { coffee_uart_set_bits(events, bits) };
+    }
+}
+
+// Both the supervisor and the workers start only after boot installs
+// the group. A retry or a VM detach never deletes it.
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) fn clear(bits: u32) {
+    unsafe { coffee_uart_clear_bits(EVENTS.load(Ordering::Acquire), bits) };
+}
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) fn wait(bits: u32, clear: bool) -> u32 {
+    unsafe { coffee_uart_wait_bits(EVENTS.load(Ordering::Acquire), bits, clear) }
 }
 pub(super) fn control_lock() -> bool {
     unsafe { coffee_uart_control_lock() }

@@ -128,6 +128,7 @@ impl Endpoint {
         // host, STOP also marks the end of one finite stream of input.
         #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
         match op {
+            WAIT_START => return i32::from(super::lifecycle::events::wait_start()),
             START => return i32::from(run_flags()),
             STOP => {
                 let stopping = run_flags() & STOPPING != 0;

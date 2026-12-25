@@ -191,10 +191,6 @@ static int xQueueSend(void *queue, const coffee_uart_transfer_t *item, int wait)
     return 0; // Simulate a full queue so the owner must unwind its reservation.
 }
 static unsigned wake_stops;
-void coffee_uart_wake_stop(bool fault) {
-    assert(!locked && !active_run());
-    if (fault) ++wake_stops;
-}
 extern int32_t coffee_flow_restore(void);
 extern bool coffee_identity_matches_locked(const char *);
 #ifdef COFFEE_SHOT_REPLAY
@@ -258,10 +254,6 @@ coffee_brew_command_result_t coffee_brew_runtime_command(
 
 #endif
 static unsigned owner_stops, launches;
-void coffee_workspace_wake_owner(void) {
-    assert(!locked && launches && !active_run());
-    ++owner_stops;
-}
 static unsigned retries;
 static void xTaskNotifyGive(void *task) {
     assert(!locked && task == &launches);

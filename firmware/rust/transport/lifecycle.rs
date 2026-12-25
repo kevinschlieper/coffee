@@ -39,6 +39,8 @@ const TX_IO: i32 = 7;
 const INVALID_WRITE: i32 = 10;
 include!(concat!(env!("OUT_DIR"), "/pair_commands.rs"));
 
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(crate) mod events;
 #[cfg(not(target_arch = "xtensa"))]
 mod host;
 mod port;

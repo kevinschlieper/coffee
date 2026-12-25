@@ -748,10 +748,10 @@ def verify(rust):
             ("coffee_client_retry",
              {"coffee_uart_lock_state", "coffee::transport::lifecycle::startup_adapter::booted", "coffee_workspace_wake_retry"}),
             ("coffee_uart_request_stop",
-             {"coffee::transport::lifecycle::startup_adapter::booted", "coffee_workspace_wake_owner",
+             {"coffee::transport::lifecycle::startup_adapter::booted",
               "coffee_uart_lock_state", "coffee::brew::stop::invalidate",
               "coffee_signal_take", "coffee_signal_give", "coffee::brew::runtime::mail::revoke",
-              "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_wake_stop"})):
+              "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_set_bits"})):
         callers = reachable([roots[entry]["address"]])
         if missing := required - {graph[pc]["name"] for pc in callers}:
             raise ValueError(f"missing UART lifecycle calls from {entry}: {sorted(missing)}")
@@ -1210,6 +1210,7 @@ def verify(rust):
                    for child in graph[pc]["callees"]):
             raise ValueError(f"unverified UART port call {caller} -> {entry}")
     required = {RING_CONSTRUCTOR, "coffee_uart_supervisor_io", "uart_port_io",
+                "coffee_uart_clear_bits", "coffee_uart_wait_bits", "coffee_uart_set_bits",
                 "coffee::transport::run_adapter::publish", "coffee_uart_lock_state",
                 "coffee_uart_pending_rx", "coffee_uart_pop_command", "uart_flush_input",
                 "uart_lease_io", "idf_create_worker", "coffee::client::workspace::commit",
@@ -1222,8 +1223,8 @@ def verify(rust):
         raise ValueError(f"unverified UART supervisor operations: {sorted(missing)}")
     worker = reachable([roots["coffee_uart_worker_task"]["address"]])
     destinations = {target for pc in worker for target in graph[pc]["callees"]}
-    required = {"coffee::client::workspace::stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_wake_stop",
-                "coffee::brew::stop::invalidate", "coffee_uart_tx_io", "uart_tx_chars", "uart_read_bytes", "coffee_uart_worker_io", "coffee_uart_frame_io",
+    required = {"coffee::client::workspace::stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_set_bits",
+                "coffee::brew::stop::invalidate", "coffee_uart_tx_io", "coffee_uart_wait_bits", "uart_tx_chars", "uart_read_bytes", "coffee_uart_worker_io", "coffee_uart_frame_io",
                 "coffee_control_complete_event", "coffee_control_authorize_event",
                 "<coffee::transport::worker_adapter::Endpoint>::transmit",
                 "<coffee::transport::worker_adapter::Endpoint>::enqueue",

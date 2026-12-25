@@ -39,7 +39,7 @@ extern "C" void coffee_uart_lock_state(bool) {}
 extern "C" bool coffee_signal_take() { return false; }
 extern "C" void coffee_signal_give() { assert(false); }
 extern "C" void coffee_brew_runtime_revoke(const char *, const char *, const char *) { assert(false); }
-extern "C" void coffee_uart_wake_stop(bool) {}
+extern "C" void coffee_uart_set_bits(void *, uint32_t) { assert(false); }
 '''
 
 
@@ -1184,7 +1184,6 @@ struct {
     QueueHandle_t events[COFFEE_TRANSPORT_PORTS] = {};
     QueueHandle_t command_queues[COFFEE_TRANSPORT_PORTS] = {};
     QueueSetHandle_t worker_queue_sets[COFFEE_TRANSPORT_PORTS] = {};
-    int control_events = 0;
     std::mutex *control_lock = nullptr;
 } coffee_uart;
 static bool coffee_uart_startup_prime_generated_command_allowed(
@@ -1276,12 +1275,6 @@ static BaseType_t xQueueReceive(QueueHandle_t queue, void *out, TickType_t) {
         queue->events.pop_front();
     }
     return pdTRUE;
-}
-#define COFFEE_EVENT_WORKERS_START 1U
-#define COFFEE_EVENT_WORKERS_STOP 2U
-static unsigned xEventGroupWaitBits(int, unsigned, int, int, int) {
-    assert(false);
-    return 0;
 }
 static bool stop_or_fault_requested(void) {
     return worker_done[current_direction].load();

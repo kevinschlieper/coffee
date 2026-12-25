@@ -6,6 +6,7 @@ static bool no_memory, no_events, no_task, run_early;
 static unsigned boot_mutexes, fail_mutex, boot_claims, boot_releases, launches;
 static uint32_t occupied, reserved;
 static bool boot_locks[3], boot_events;
+static unsigned created_groups;
 
 static void *heap_caps_calloc(size_t count, size_t bytes, unsigned caps) {
     assert(count == 1 && bytes == coffee_control_core_bytes && bytes <= sizeof(core));
@@ -13,7 +14,9 @@ static void *heap_caps_calloc(size_t count, size_t bytes, unsigned caps) {
     return no_memory ? NULL : &core;
 }
 static bool *xEventGroupCreate(void) {
-    return no_events ? NULL : &boot_events;
+    if (no_events) return NULL;
+    assert(++created_groups == 1);
+    return &boot_events;
 }
 static bool *xSemaphoreCreateMutex(void) {
     if (fail_mutex && --fail_mutex == 0) return NULL;
@@ -23,7 +26,7 @@ static bool *xSemaphoreCreateMutex(void) {
 
 static bool coffee_machine_uart_reserve_native(uint32_t mask) {
     ++boot_claims;
-    assert(coffee_test_control_ledger(&core) && coffee_uart.control_lock && coffee_uart.control_events);
+    assert(coffee_test_control_ledger(&core) && coffee_uart.control_lock && created_groups == 1);
     assert(coffee_uart.tx_locks[0] && coffee_uart.tx_locks[1]);
     return coffee_owner_claim_mask(reserved, occupied, mask, COFFEE_PORT_MASK, &reserved);
 }

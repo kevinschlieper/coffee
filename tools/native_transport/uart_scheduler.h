@@ -6,6 +6,49 @@ static unsigned granted, started;
 static bool cancel_grant;
 static replay_task_t supervisor;
 
+// Only replace the event group. Rust chooses the bits and whether they
+// are consumed. A replay step supplies the asynchronous owner fault.
+static uint32_t latched;
+void coffee_uart_set_bits(void *events, uint32_t bits) {
+    assert(!locked && events == &boot_events);
+    if (bits == 1) {
+        // Forwarding commits before any client attaches.
+        state_lock();
+        assert(coffee_uart_run_active_locked() && !latched);
+        state_unlock();
+        ++started;
+    } else {
+        assert(!active_run());
+        if (bits == 4) {
+            assert(launches);
+            ++owner_stops;
+        } else {
+            assert(bits == 2 || bits == 10);
+            if (bits & 8) ++wake_stops;
+        }
+    }
+    latched |= bits;
+}
+
+#ifdef COFFEE_SHOT_REPLAY
+void coffee_uart_clear_bits(void *events, uint32_t bits) {
+    assert(!locked && events == &boot_events && bits == 15);
+    latched &= ~bits;
+}
+uint32_t coffee_uart_wait_bits(void *events, uint32_t mask, bool clear) {
+    assert(!locked && events == &boot_events);
+    if (mask == 3) {
+        assert(!clear && (latched & mask));
+        return latched;
+    }
+    assert(clear && mask == 12 && (latched & 1));
+    if (replay_park(&supervisor, OWNER_RUNNING)) latched |= 8;
+    const uint32_t observed = latched;
+    latched &= ~mask;
+    return observed;
+}
+#endif
+
 bool coffee_uart_pending_rx(unsigned port, uint32_t *out) {
     assert(port < 2 && !locked);
     *out = 0;
@@ -20,11 +63,12 @@ bool coffee_uart_pop_command(unsigned port, uint32_t *out) {
 int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
     assert(port < 2 && !locked);
     switch (op) {
-    case COFFEE_PAIR_RESET:
 #ifndef COFFEE_SHOT_REPLAY
+    case COFFEE_PAIR_RESET:
         if (!coffee_uart_reset_run()) return COFFEE_ERR_BUSY;
-#endif
+        latched = 0;
         break;
+#endif
     case COFFEE_PAIR_GRANT_WORKER:
         ++granted;
         if (cancel_grant && granted == 2) {
@@ -48,15 +92,13 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
         break;
     case COFFEE_PAIR_TAKE_EVENT:
         return -1;
-    case COFFEE_PAIR_COMMIT:
 #ifndef COFFEE_SHOT_REPLAY
+    case COFFEE_PAIR_COMMIT:
         if (!coffee_uart_commit_run()) return COFFEE_ERR_BUSY;
-#endif
         ++started;
         break;
     case COFFEE_PAIR_WAIT_OWNER:
         return replay_park(&supervisor, OWNER_RUNNING);
-#ifndef COFFEE_SHOT_REPLAY
     case COFFEE_PAIR_FAULT_CODE: {
         state_lock();
         const int fault = coffee_uart_run_fault_locked();

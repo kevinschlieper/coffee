@@ -4,9 +4,8 @@ void *coffee_uart_core_storage(size_t bytes) {
     return heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
-bool coffee_uart_events(void) {
-    if (!coffee_uart.control_events) coffee_uart.control_events = xEventGroupCreate();
-    return coffee_uart.control_events != NULL;
+void *coffee_uart_events(void) {
+    return xEventGroupCreate();
 }
 
 bool coffee_uart_control_lock(void) {
