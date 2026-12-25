@@ -1,6 +1,7 @@
 //! Retained display view and recent extraction windows. Only the display
 //! task writes the model. Bindings receive a separate published snapshot.
-use super::{field as f, graph::coffee_display_graph_extend};
+#![forbid(unsafe_code)]
+use super::{field as f, graph::extend};
 use crate::{
     recorder::same_id,
     snapshots::{Live, Model, Observation, Request, Window},
@@ -21,12 +22,7 @@ pub(super) const LAST_SHOT_TIMER: u8 = 4;
 const TAIL: u8 = 2;
 
 #[inline(never)]
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_display_shot_observation(
-    o: &mut Observation,
-    request: &Request,
-    shot: &Live,
-) -> bool {
+pub(super) fn shot_observation(o: &mut Observation, request: &Request, shot: &Live) -> bool {
     let previous = &shot.completed;
     let requested = request.valid != 0;
     let live = !requested
@@ -96,8 +92,7 @@ pub extern "C" fn coffee_display_shot_observation(
     matches
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_display_model_shot_review(m: &mut Model, shot: &Live) {
+pub(super) fn review(m: &mut Model, shot: &Live) {
     let stats = if shot.phase != 0 && same_id(&m.shot_id, &shot.shot_id) {
         &shot.review
     } else if shot.completed.available != 0 && same_id(&m.shot_id, &shot.completed.shot_id) {
@@ -261,7 +256,7 @@ impl Model {
         let frame = &mut self.frame;
         frame.view = BREW;
         frame.observed_ms = elapsed(o.now_us, self.plot_start_us);
-        coffee_display_graph_extend(frame, o.span(frame.observed_ms));
+        extend(frame, o.span(frame.observed_ms));
         frame.graph.record(o, frame.observed_ms, frame.span_ms);
         frame.bloom_start_ms = elapsed(o.bloom_start_us, self.plot_start_us);
         frame.bloom_end_ms = elapsed(
@@ -294,8 +289,7 @@ impl Model {
         self.result_since_us = o.now_us;
     }
 }
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_display_model_observe(m: &mut Model, o: &Observation) {
+pub(super) fn observe(m: &mut Model, o: &Observation) {
     let fresh = o.sample_age_ms <= 5000;
     let on = fresh && o.timer != 0;
     let pending = o.request_valid != 0 && o.start_us == 0;
@@ -354,14 +348,12 @@ pub extern "C" fn coffee_display_model_observe(m: &mut Model, o: &Observation) {
 }
 
 #[inline(never)]
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_display_update(m: &mut Model, o: &Observation, shot: &Live) {
-    coffee_display_model_observe(m, o);
-    coffee_display_model_shot_review(m, shot);
+pub(super) fn update(m: &mut Model, o: &Observation, shot: &Live) {
+    observe(m, o);
+    review(m, shot);
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub(super) extern "C" fn coffee_display_temperature_three_digits(value: f64) -> bool {
+pub(super) fn three_digits(value: f64) -> bool {
     value.is_finite() && value >= 100.0
 }
 

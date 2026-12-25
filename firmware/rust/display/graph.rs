@@ -1,5 +1,6 @@
 //! A shot can outlive its planned duration. Move bins left in place as the
 //! horizon expands. A missing sample (254) must never erase a gap (255).
+#![forbid(unsafe_code)]
 use crate::snapshots::{Frame, Graph, Observation};
 
 const BINS: usize = Graph::EMPTY.pump_trace.len();
@@ -156,8 +157,7 @@ impl Graph {
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_display_graph_extend(frame: &mut Frame, span: u32) {
+pub(super) fn extend(frame: &mut Frame, span: u32) {
     frame.graph.extend(frame.span_ms, span);
     frame.span_ms = frame.span_ms.max(span);
 }

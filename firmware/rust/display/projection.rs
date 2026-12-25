@@ -109,7 +109,7 @@ fn flag(value: bool) -> f64 {
 fn reading(value: impl Into<f64>, valid: bool) -> f64 {
     if valid { value.into() } else { f64::NAN }
 }
-use super::model::coffee_display_temperature_three_digits as three_digits;
+use super::model::three_digits;
 
 fn history(frame: &mut Frame, c: &Frame) {
     frame.review_stop = c.review_stop;

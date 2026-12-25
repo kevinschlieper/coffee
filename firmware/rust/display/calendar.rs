@@ -1,5 +1,6 @@
 //! Fixed-width UTC on the panel, and the local minute for sleep schedules.
 //! No locale data, heap, timezone lock or printf machinery on a frame.
+#![forbid(unsafe_code)]
 use super::SleepSettings;
 
 struct Utc {
@@ -73,9 +74,8 @@ fn digits(value: u32) -> [u8; 2] {
     [b'0' + (value / 10) as u8, b'0' + (value % 10) as u8]
 }
 
-#[unsafe(no_mangle)]
 #[inline(never)]
-pub extern "C" fn coffee_display_utc(seconds: i64, text: &mut [u8; 24]) {
+pub(super) fn utc(seconds: i64, text: &mut [u8; 24]) {
     let Some(t) = Utc::at(seconds) else {
         text[0] = 0;
         return;
@@ -92,8 +92,7 @@ pub extern "C" fn coffee_display_utc(seconds: i64, text: &mut [u8; 24]) {
     ];
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_berlin_minute(now: i64) -> i32 {
+pub(super) fn berlin_minute(now: i64) -> i32 {
     if now < 1_577_836_800 {
         return -1;
     }
@@ -115,19 +114,13 @@ impl Default for Schedule {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_test_allows_sleep(clock: &mut Schedule, now: i64) -> bool {
-    allows_sleep(clock, &super::settings::sleep(), now)
-}
-
 pub(super) fn allows_sleep(clock: &mut Schedule, settings: &SleepSettings, now: i64) -> bool {
     if !settings.enabled || !settings.scheduled {
         return settings.enabled;
     }
     if now / 60 != clock.minute {
         clock.minute = now / 60;
-        clock.local = coffee_berlin_minute(now);
+        clock.local = berlin_minute(now);
     }
     if clock.local < 0 {
         return false;

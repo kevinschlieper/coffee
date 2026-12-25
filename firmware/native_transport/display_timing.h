@@ -7,8 +7,8 @@
 
 namespace coffee_display_timing {
 
-extern "C" void coffee_display_utc(int64_t seconds, char *text);
 #ifndef ESP_PLATFORM
+extern "C" void coffee_display_utc(int64_t seconds, char *text);
 struct ScheduleClock;
 extern "C" bool coffee_test_allows_sleep(ScheduleClock *, int64_t);
 extern "C" int coffee_berlin_minute(int64_t now);

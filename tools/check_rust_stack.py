@@ -339,7 +339,7 @@ ROOTS = OTA_COMMON | {
     "coffee_display_graph_clear",
     "coffee_data_plane_display_model", "coffee_data_plane_display_context",
     "coffee_display_refresh",
-    "coffee_display_task", "coffee_display_utc",
+    "coffee_display_task",
     "coffee_brew_task",
     "coffee_brew_runtime_revoke", "coffee_brew_runtime_command",
     "coffee_brew_runtime_snapshot", "coffee_brew_runtime_stack_min_free_bytes",

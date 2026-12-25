@@ -3,9 +3,7 @@
 #![forbid(unsafe_code)]
 use super::{
     field as f,
-    model::{
-        BREW, READY, RESULT, SHOT_TIMER, coffee_display_shot_observation, coffee_display_update,
-    },
+    model::{BREW, READY, RESULT, SHOT_TIMER, shot_observation, update},
 };
 use crate::{
     brew::profile::PRESSURE,
@@ -35,7 +33,7 @@ fn sample(s: &mut State, o: &mut Observation) -> bool {
     o.sample_age_ms = machine.sample_age_ms;
     o.timer = machine.timer_state;
     let stock = o.timer == SHOT_TIMER && request.valid == 0 && shot.phase == LIVE_IDLE;
-    let matches = !stock && coffee_display_shot_observation(o, request, shot);
+    let matches = !stock && shot_observation(o, request, shot);
     if stock {
         // A stock timer has no recording. Neither the last completed shot
         // nor the edited selection supplies an identity, loading or goals.
@@ -143,7 +141,7 @@ pub(super) fn observe(s: &mut State, turn: &mut Turn, now: u64) -> bool {
     );
     let radio_changed = before.value[f::BLUETOOTH] != f64::from(s.scale.connected)
         || before.value[f::BLUETOOTH_ENABLED] != f64::from(s.scale.selected);
-    coffee_display_update(model, &observation, &s.input.shot_live);
+    update(model, &observation, &s.input.shot_live);
     let live = &mut model.frame;
     if live.view == RESULT
         && s.context.dismissed_result_start_us != 0
@@ -199,7 +197,7 @@ pub(super) fn refresh(
     wifi: impl FnOnce() -> bool,
 ) {
     if observe(s, turn, now) {
-        super::calendar::coffee_display_utc(wall(), &mut s.model.frame.timestamp);
+        super::calendar::utc(wall(), &mut s.model.frame.timestamp);
     }
     super::projection::project(s, turn, now, wifi());
     super::projection_adapter::publish(&s.model);

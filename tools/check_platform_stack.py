@@ -1145,7 +1145,7 @@ def verify(rust):
                 "coffee_touch_signal",
                 "<coffee::display::rotation::Rotation>::begin",
                 "<coffee::display::rotation::Rotation>::complete",
-                "coffee_display_querying_here", "coffee_display_utc", "coffee_display_next",
+                "coffee_display_querying_here", "coffee::display::calendar::utc", "coffee_display_next",
                 "coffee::display::model::initialize", "coffee_display_wall",
                 "coffee_display_refresh", "coffee_data_plane_snapshot",
                 "coffee::brew::observation_adapter::read::brew_runtime_snapshot",
