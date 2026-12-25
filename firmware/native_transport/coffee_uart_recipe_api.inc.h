@@ -166,10 +166,12 @@ static mp_obj_t coffee_uart_recipe_profile_save(size_t n_args, const mp_obj_t *a
     recipe.target_time_s = shot_optional_real(args[5]);
     recipe.target_temperature_c = shot_optional_real(args[6]);
     const uint32_t kind = shot_uint32(args[7], COFFEE_RECIPE_STAGES, COFFEE_RECIPE_DRAFT);
-    size_t length;
-    const char *text = mp_obj_str_get_data(args[9], &length);
+    // Finish the potentially reentrant buffer request first. Exact
+    // str/bytes lookup and the two native copies never invoke Python.
     mp_buffer_info_t program;
     mp_get_buffer_raise(args[8], &program, MP_BUFFER_READ);
+    size_t length;
+    const char *text = mp_obj_str_get_data(args[9], &length);
     uint32_t job_id;
     switch (coffee_recipe_profile_submit(&recipe, kind, program.buf, program.len,
                                          text, length, &job_id)) {

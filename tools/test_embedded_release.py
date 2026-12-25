@@ -1,4 +1,4 @@
-"""Run the production flash stream and source decoder in pinned MicroPython.
+"""Run production VM bindings and the frozen decoder in pinned MicroPython.
 
 COFFEE_MICROPYTHON_DIR=/path/to/micropython python -m unittest \
     tools.test_embedded_release
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(os.environ.get("COFFEE_MICROPYTHON_DIR"),
                      "set COFFEE_MICROPYTHON_DIR to the pinned MicroPython checkout")
 class EmbeddedReleaseTests(unittest.TestCase):
-    def test_native_streams_and_frozen_source_decoder(self):
+    def test_vm_bindings_and_embedded_release(self):
         micropython = Path(os.environ["COFFEE_MICROPYTHON_DIR"]).resolve()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -45,10 +45,11 @@ class EmbeddedReleaseTests(unittest.TestCase):
                 'void coffee_startup_diagnostics_compile_return(const char *p) '
                 '{ (void)p; }\n')
             (module / "micropython.mk").write_text(
+                'SRC_USERMOD_C += %s/embedded_bindings.c\n'
                 'SRC_USERMOD_C += %s/coffee_release.c\n'
                 'SRC_USERMOD_LIB_C += $(USERMOD_DIR)/payload.c\n'
                 'SRC_USERMOD_LIB_C += $(USERMOD_DIR)/host_diagnostics.c\n'
-                'CFLAGS_USERMOD += -I%s\n' % (native, native))
+                'CFLAGS_USERMOD += -I%s\n' % (ROOT / "tools/native_transport", native, native))
             manifest = root / "manifest.py"
             manifest.write_text('freeze_as_mpy(%r, "release_assets.py")\n' %
                                 str(ROOT / "firmware"))
@@ -56,7 +57,7 @@ class EmbeddedReleaseTests(unittest.TestCase):
             command = ["make", "-C", str(micropython / "ports" / "unix"),
                 "-j4", "BUILD=" + str(build), "VARIANT=standard",
                 "USER_C_MODULES=" + str(root / "modules"),
-                "LDFLAGS_EXTRA=" + " ".join(rust_link_args(discard_unused=True)),
+                "LDFLAGS_EXTRA=" + " ".join(rust_link_args(feature="scale-host", discard_unused=True)),
                 "FROZEN_MANIFEST=" + str(manifest),
                 "MICROPY_PY_BTREE=0", "MICROPY_PY_FFI=0", "MICROPY_PY_SSL=0"]
             compiled = subprocess.run(command, capture_output=True, text=True,
@@ -71,6 +72,46 @@ class EmbeddedReleaseTests(unittest.TestCase):
             guest.write_text('''import sys, hashlib, binascii
 sys.path.insert(0, ".frozen")
 import coffee_release, release_assets
+import coffee_vm_test as native, gc
+# A nonzero byte offset forces the buffer path to handle unaligned data.
+source = bytearray([255, 0, 8, 0, 255])
+frame = native.make("lcc_command", memoryview(source)[1:4])
+source[2] = 0
+assert native.validate("lcc_command", frame)
+assert native.signal("heater_request", frame) is True
+assert native.encode("heater_request", False) == (2, 8, 0)
+scratch = bytearray(frame)
+scratch[-1] ^= 1
+assert not native.validate("lcc_command", scratch)
+assert native.repair("lcc_command", scratch) == frame and scratch != frame
+scratch[:] = frame
+decoded = native.decode("lcc_command", scratch)
+scratch[:] = b""
+gc.collect()
+assert decoded["heater_request"] is True
+try:
+    native.decode("lcc_command" + chr(0) + "trailing", frame)
+    raise AssertionError("truncated name admitted")
+except ValueError:
+    pass
+
+class Kind:
+    def __int__(self):
+        # Enter the same binding during conversion of the outer argument.
+        native.configure("00:11:22:33:44:55", 0)
+        gc.collect()
+        assert native.observed_peer() == bytes([0, 85, 68, 51, 34, 17, 0])
+        return 1
+
+native.configure(":".join(("01", "23", "45", "67", "89", "ab")), Kind())
+gc.collect()
+selected = bytes([1, 171, 137, 103, 69, 35, 1])
+assert native.observed_peer() == selected
+try:
+    native.configure("00:11:22:33:44:zz", 0)
+    raise AssertionError("invalid address admitted")
+except ValueError:
+    assert native.observed_peer() == selected
 assert coffee_release.release_id() == %r
 assert coffee_release.version() == "test"
 total = coffee_release.size()
