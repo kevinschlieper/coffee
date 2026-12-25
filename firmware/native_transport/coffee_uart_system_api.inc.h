@@ -8,6 +8,8 @@ void coffee_uart_native_soft_reset_cleanup(void) {
             esp_restart();
         vTaskDelay(1);
     }
+    // No thread can still be writing a reply or start boxing it.
+    while (brew_replies) brew_release_reply(brew_replies);
     if (!coffee_machine_detach()) esp_restart();
 }
 

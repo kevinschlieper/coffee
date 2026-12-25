@@ -38,6 +38,23 @@ def build_runtime_witness(executable, harness=None, shared=False):
 
 
 class NativeBrewTests(unittest.TestCase):
+    def test_brew_reply_survives_gil_handoff_and_retires_on_exception_or_reset(self):
+        source = read_native_source(NATIVE / "coffee_uart.c")
+        a = source.index("typedef struct coffee_vm_brew_reply {")
+        b = source.index("static mp_obj_t coffee_uart_brew_configure(", a)
+        handoff = [extract_function(source, signature) for signature in (
+            "static void binding_leave_vm(", "static void binding_return_to_vm(")]
+        teardown = extract_function(source, "void coffee_uart_native_soft_reset_cleanup(", last=True)
+        with tempfile.TemporaryDirectory(prefix="coffee-vm-reply-") as directory:
+            tmp = Path(directory)
+            (tmp / "binding.inc").write_text("\n".join((*handoff, source[a:b], teardown)))
+            exe = tmp / "reply"
+            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                            "-I", str(tmp), "-I", str(NATIVE),
+                            str(ROOT / "tools/native_transport/test_vm_reply.c"),
+                            "-o", str(exe)], check=True)
+            subprocess.run([exe], check=True)
+
     def test_32_bit_brew_stop_bindings_reach_native_command(self):
         compiler = shutil.which("c++") or shutil.which("clang++") or \
             shutil.which("g++")

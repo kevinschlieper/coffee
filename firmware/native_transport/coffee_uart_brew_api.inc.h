@@ -245,33 +245,56 @@ static void brew_config_from_arg(mp_obj_t object,
         mp_raise_ValueError(MP_ERROR_TEXT("brew config values are invalid"));
 }
 
+// Only the binding accesses this list, always under the GIL. Teardown
+// can delete a thread waiting to reacquire the GIL after native work has
+// finished. Keep its detached reply reachable until boxing or teardown.
+typedef struct coffee_vm_brew_reply {
+    struct coffee_vm_brew_reply *next;
+    coffee_brew_status_t status;
+} coffee_vm_brew_reply_t;
+
+static coffee_vm_brew_reply_t *brew_replies;
+
+static void brew_release_reply(coffee_vm_brew_reply_t *reply) {
+    coffee_vm_brew_reply_t **slot = &brew_replies;
+    while (*slot != reply) slot = &(*slot)->next;
+    *slot = reply->next;
+    heap_caps_free(reply);
+}
+
 static mp_obj_t brew_issue_command(coffee_brew_command_t *command,
                                     uint32_t timeout_ms) {
-    /* Commands release the GIL: each caller needs its own detached response.
-     * Keep the expanded diagnostic snapshot off the control worker stack. */
-    coffee_brew_status_t *status = m_new0(coffee_brew_status_t, 1);
+    coffee_vm_brew_reply_t *reply = coffee_uart_binding_scratch_alloc(sizeof(*reply));
+    reply->next = brew_replies;
+    brew_replies = reply;
     binding_leave_vm();
     coffee_brew_command_result_t result = coffee_brew_runtime_command(
-        command, timeout_ms, status);
+        command, timeout_ms, &reply->status);
     binding_return_to_vm();
     if (result == COFFEE_BREW_RESULT_BUSY) {
-        m_del(coffee_brew_status_t, status, 1);
+        brew_release_reply(reply);
         mp_raise_msg(&mp_type_RuntimeError,
                      MP_ERROR_TEXT("native brew management is busy"));
     }
     if (result == COFFEE_BREW_RESULT_TIMEOUT) {
-        m_del(coffee_brew_status_t, status, 1);
+        brew_release_reply(reply);
         mp_raise_msg(&mp_type_RuntimeError,
                      MP_ERROR_TEXT("native brew management timed out"));
     }
     if (result == COFFEE_BREW_RESULT_UNAVAILABLE) {
-        m_del(coffee_brew_status_t, status, 1);
+        brew_release_reply(reply);
         mp_raise_msg(&mp_type_RuntimeError,
                      MP_ERROR_TEXT("native brew task is unavailable"));
     }
-    mp_obj_t response = brew_status_object(status);
-    m_del(coffee_brew_status_t, status, 1);
-    return response;
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t response = brew_status_object(&reply->status);
+        nlr_pop();
+        brew_release_reply(reply);
+        return response;
+    }
+    brew_release_reply(reply);
+    nlr_jump(nlr.ret_val);
 }
 
 static mp_obj_t coffee_uart_brew_configure(size_t n_args, const mp_obj_t *args) {
