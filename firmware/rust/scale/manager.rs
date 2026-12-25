@@ -6,7 +6,7 @@ mod link;
 use super::gatt::Gatt;
 use super::lifecycle_adapter::manager as with_lifecycle;
 use super::manager_adapter::Driver;
-use super::{CAPACITY, Event, Processor, RawFrame, publication, record};
+use super::{CAPACITY, Event, Processor, RawFrame, publication};
 use crate::inbox_adapter::queue::ScaleBuffer;
 use crate::recorder::constants::{
     SCALE_QUALITY, SCALE_REASON_CALLBACK_LOSS, SCALE_REASON_HANDOFF_LOSS,
@@ -225,7 +225,7 @@ impl Manager<'_> {
         for _ in 0..limit {
             self.turn.dial = 0;
             self.turn.link.kind = 0;
-            self.turn.sequence = self.processor.latest.sequence;
+            self.turn.sequence = self.processor.latest().sequence;
             if self.io(operation) == 0 {
                 break;
             }
@@ -257,7 +257,7 @@ impl Manager<'_> {
             loss_first_us: first,
             loss_last_us: last,
             generation: self.turn.generation,
-            scale_sequence: self.processor.latest.sequence,
+            scale_sequence: self.processor.latest().sequence,
             address_type: self.turn.address_type,
             address: self.turn.address,
             count,
@@ -294,13 +294,11 @@ impl Manager<'_> {
             self.dropped.wrapping_sub(dropped),
         );
         for frame in batch.iter().take(count) {
-            let result = self.processor.process(frame, self.lost);
-            if let Some(event) = record(frame, result, Some(&self.processor.latest)) {
+            if let Some(event) = self.processor.consume(frame, self.lost) {
                 self.record(&event);
             }
         }
-        self.processor.latest.lost_frames = self.lost;
-        let published = publication::publish(&self.processor.latest);
+        let published = publication::publish(self.processor.finish_batch(self.lost));
         if let Some(event) = publication::observe_tare(&published, self.turn.now_us) {
             self.record(&event);
         }

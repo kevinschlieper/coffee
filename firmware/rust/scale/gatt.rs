@@ -1,9 +1,9 @@
 //! The BLE manager owns this state. NimBLE operations enqueue results
 //! for later processing and must not re-enter the manager synchronously.
 #![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
-#[cfg(not(target_arch = "xtensa"))]
-use super::MaybeUninit;
 use super::gatt_adapter::Ops;
+#[cfg(not(target_arch = "xtensa"))]
+use core::mem::MaybeUninit;
 
 pub(super) const SERVICE_UUID: u16 = 0x0ffe;
 const NOTIFY_UUID: u16 = 0xff11;

@@ -26,7 +26,7 @@ pub(crate) struct Candidate {
 impl Candidate {
     pub(in crate::scale) fn from_report(turn: &crate::snapshots::RadioLink) -> Option<Self> {
         let data = turn.advertisement.get(..usize::from(turn.length))?;
-        let (true, service, bytes) = super::super::advertisement(data) else {
+        let (true, service, bytes) = super::super::samples::advertisement(data) else {
             return None;
         };
         let mut row = Self {
@@ -38,7 +38,7 @@ impl Candidate {
             service,
             ..EMPTY
         };
-        let name = super::super::advertised_name(bytes, row.name.len());
+        let name = super::super::samples::advertised_name(bytes, row.name.len());
         for (out, byte) in row.name.iter_mut().zip(name) {
             *out = byte;
         }

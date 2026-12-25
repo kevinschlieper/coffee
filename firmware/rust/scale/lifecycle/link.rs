@@ -168,7 +168,7 @@ impl Owner {
         let link = &self.link;
         View {
             generation: link.live.generation,
-            sequence: link.live.sample.sequence,
+            sequence: link.live.sequence(),
             handle: link.handle,
             command: link.handles.command,
             connected: link.live.connected,
@@ -362,7 +362,7 @@ impl Owner {
         }
         tare.receipt(&TareInput {
             generation: link.generation,
-            sequence: self.link.live.sample.sequence,
+            sequence: self.link.live.sequence(),
             received_us: link.received_us,
             result: link.status,
             ..TareInput::EMPTY
