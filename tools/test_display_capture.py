@@ -239,9 +239,7 @@ static void publish_frame(uint16_t color) {
     commands[0].opcode = COFFEE_DISPLAY_UI_FILL_SCREEN;
     commands[0].color = color;
     assert(coffee_display_link(commands, 1) == 0);
-    assert(coffee_data_plane_display_ui_validate_for_geometry(commands, 1, nullptr, 0));
-    assert(coffee_data_plane_display_ui_submit_for_geometry(commands, 1, nullptr, 0));
-    coffee_layout_parse_end();
+    assert(coffee_layout_submit(1, false, 0) == COFFEE_LAYOUT_PUBLISHED);
 }
 #include "../../tools/native_transport/machine_fixture.hpp"
 #define COFFEE_RECIPE_FIXTURE 1

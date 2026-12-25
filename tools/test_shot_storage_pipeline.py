@@ -2150,9 +2150,12 @@ extern "C" bool coffee_storage_test_finished() {
         strcpy(s_recipes.seed_status().request.shot_id, "waiting-for-input");
         {
             assert(coffee_layout_open());
-            coffee_display_ui_command_t frame = {};
-            frame.opcode = COFFEE_DISPLAY_UI_FILL_SCREEN;
-            assert(coffee_data_plane_display_ui_submit_for_geometry(&frame, 1, nullptr, 0));
+            coffee_display_ui_command_t *commands;
+            coffee_display_ui_graph_t *graph;
+            assert(coffee_layout_parse_begin(&commands, &graph));
+            commands[0] = {};
+            commands[0].opcode = COFFEE_DISPLAY_UI_FILL_SCREEN;
+            assert(coffee_layout_submit(1, false, 0) == COFFEE_LAYOUT_PUBLISHED);
         }
         break;
     case 7:

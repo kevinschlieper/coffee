@@ -134,8 +134,8 @@ DISPLAY_LAYOUT_IO = {"coffee_layout_" + op for op in (
 DISPLAY_LAYOUT = {
     "coffee_data_plane_display_ui_error": {"coffee_slot_lock"},
     "coffee_layout_open": {"coffee_layout_allocate", "coffee_slot_lock"},
-    "coffee_data_plane_display_ui_validate_for_geometry": {DISPLAY_GEOMETRY, "coffee_slot_lock"},
-    "coffee_data_plane_display_ui_submit_for_geometry": {
+    "coffee_layout_validate": {DISPLAY_GEOMETRY, "coffee_slot_lock"},
+    "coffee_layout_submit": {
         "coffee_layout_lock", "coffee_layout_unlock", "coffee_slot_clock", "coffee_slot_lock",
         DISPLAY_GEOMETRY},
 }

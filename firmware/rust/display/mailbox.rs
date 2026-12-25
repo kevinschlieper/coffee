@@ -13,6 +13,7 @@ const _: () = {
 pub(super) struct Frame<'a> {
     commands: &'a [UiCommand],
     graph: Option<&'a Graph>,
+    expected: u32,
     geometry: u32,
 }
 
@@ -32,13 +33,27 @@ impl<'a> Frame<'a> {
         Some(Self {
             commands,
             graph,
+            expected,
             geometry: current.generation,
         })
     }
 }
 
 impl Layout {
-    pub(super) fn publish(&mut self, frame: Frame<'_>) -> bool {
+    pub(super) fn publish(&mut self, frame: Frame<'_>, current: Geometry) -> bool {
+        // Rotation can complete while the publisher waits. A pinned
+        // generation loses that race. For an unpinned frame only the
+        // changed geometry needs another admission check.
+        let frame = if frame.geometry == current.generation {
+            frame
+        } else {
+            let Some(rechecked) =
+                Frame::admit(frame.commands, frame.graph, frame.expected, current)
+            else {
+                return false;
+            };
+            rechecked
+        };
         let n = frame.commands.len();
         let Some(active) = self.commands.get_mut(..n) else {
             return false;

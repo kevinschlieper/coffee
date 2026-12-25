@@ -102,10 +102,16 @@ static void display_entry() {
 }
 static void touch_entry() { coffee_touch_task(nullptr); }
 
+static uint8_t fill(uint32_t generation) {
+    coffee_display_ui_command_t *commands;
+    coffee_display_ui_graph_t *graph;
+    assert(coffee_layout_parse_begin(&commands, &graph));
+    commands[0] = {};
+    commands[0].opcode = COFFEE_DISPLAY_UI_FILL_SCREEN;
+    return coffee_layout_submit(1, false, generation);
+}
 static void publish(uint32_t generation) {
-    coffee_display_ui_command_t command = {};
-    command.opcode = COFFEE_DISPLAY_UI_FILL_SCREEN;
-    assert(coffee_data_plane_display_ui_submit_for_geometry(&command, 1, nullptr, generation));
+    assert(fill(generation) == COFFEE_LAYOUT_PUBLISHED);
     const auto prior = frames;
     replay_step(&panel, DELAY);
     assert(frames == prior + 1 && fills == frames);
@@ -154,9 +160,7 @@ static void rotate_during_shot(const char *id) {
     auto after = read(0);
     assert(!after.count && !after.display_rotation && after.display_width == 240 &&
            after.display_height == 320 && after.display_geometry_generation != before.display_geometry_generation);
-    coffee_display_ui_command_t stale = {};
-    stale.opcode = COFFEE_DISPLAY_UI_FILL_SCREEN;
-    assert(!coffee_data_plane_display_ui_submit_for_geometry(&stale, 1, nullptr, before.display_geometry_generation));
+    assert(fill(before.display_geometry_generation) == COFFEE_LAYOUT_INVALID);
     publish(after.display_geometry_generation);
     coffee_display_capture_status_t capture = {};
     assert(coffee_data_plane_display_capture_request(capture_id, "a", &capture) ==

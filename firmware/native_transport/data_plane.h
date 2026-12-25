@@ -961,18 +961,15 @@ bool coffee_layout_parse_begin(coffee_display_ui_command_t **commands,
                                coffee_display_ui_graph_t **graph);
 void coffee_layout_parse_end(void);
 bool coffee_layout_snapshot(coffee_display_layout_t *out);
-bool coffee_data_plane_display_ui_validate_for_geometry(
-    const coffee_display_ui_command_t *commands, size_t count,
-    const coffee_display_ui_graph_t *graph,
-    uint32_t expected_geometry_generation);
+// Return the parser loan exactly once, by cancelling, validating or
+// publishing. Only these scalars cross the GIL release on publication.
+enum { COFFEE_LAYOUT_BUSY, COFFEE_LAYOUT_PUBLISHED, COFFEE_LAYOUT_INVALID };
+bool coffee_layout_validate(size_t count, bool has_graph, uint32_t expected_generation);
+uint8_t coffee_layout_submit(size_t count, bool has_graph, uint32_t expected_generation);
 bool coffee_data_plane_display_ui_wake(const char *expected_runtime,
                                        uint8_t seconds);
 bool coffee_data_plane_display_rotation_initialize(uint8_t rotation);
 bool coffee_data_plane_display_rotation_request(uint8_t rotation);
-bool coffee_data_plane_display_ui_submit_for_geometry(
-    const coffee_display_ui_command_t *commands, size_t count,
-    const coffee_display_ui_graph_t *graph,
-    uint32_t expected_geometry_generation);
 void coffee_data_plane_display_ui_error(void);
 coffee_display_capture_result_t coffee_data_plane_display_capture_request(
     const char *capture_id, const char *expected_runtime,

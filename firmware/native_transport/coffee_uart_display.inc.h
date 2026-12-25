@@ -401,13 +401,8 @@ static bool coffee_display_ui_parse_command(mp_obj_t object,
     return false;
 }
 
-static int coffee_display_ui_parse_begin(mp_obj_t object,
-                                         coffee_display_ui_command_t **commands,
-                                         const coffee_display_ui_graph_t **graph,
-                                         size_t *count) {
-    if (commands == NULL || graph == NULL || count == NULL) return 0;
-    *commands = NULL;
-    *graph = NULL;
+static int coffee_display_ui_parse_begin(mp_obj_t object, size_t *count, bool *has_graph) {
+    *has_graph = false;
     *count = 0;
     coffee_display_ui_command_t *parse_buffer = NULL;
     coffee_display_ui_graph_t *graph_buffer = NULL;
@@ -427,8 +422,7 @@ static int coffee_display_ui_parse_begin(mp_obj_t object,
         coffee_layout_parse_end();
         return 0;
     }
-    *commands = parse_buffer;
-    *graph = graph_seen ? graph_buffer : NULL;
+    *has_graph = graph_seen != 0;
     *count = length;
     return 1;
 }
@@ -445,17 +439,14 @@ static bool coffee_display_ui_geometry_generation(
 
 static mp_obj_t coffee_uart_display_ui_validate(size_t n_args,
                                                 const mp_obj_t *args) {
-    coffee_display_ui_command_t *commands = NULL;
-    const coffee_display_ui_graph_t *graph = NULL;
+    bool has_graph = false;
     size_t count = 0;
     uint32_t geometry_generation = 0;
     if (n_args == 2 && !coffee_display_ui_geometry_generation(
             args[1], &geometry_generation)) return mp_const_false;
-    if (coffee_display_ui_parse_begin(args[0], &commands, &graph, &count) != 1)
+    if (coffee_display_ui_parse_begin(args[0], &count, &has_graph) != 1)
         return mp_const_false;
-    bool valid = coffee_data_plane_display_ui_validate_for_geometry(
-        commands, count, graph, geometry_generation);
-    coffee_layout_parse_end();
+    bool valid = coffee_layout_validate(count, has_graph, geometry_generation);
     return valid ? mp_const_true : mp_const_false;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_uart_display_ui_validate_obj,
@@ -464,32 +455,25 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_uart_display_ui_validate_obj,
 
 static mp_obj_t coffee_uart_display_ui_publish(size_t n_args,
                                                const mp_obj_t *args) {
-    coffee_display_ui_command_t *commands = NULL;
-    const coffee_display_ui_graph_t *graph = NULL;
+    bool has_graph = false;
     size_t count = 0;
     uint32_t geometry_generation = 0;
     if (n_args == 2 && !coffee_display_ui_geometry_generation(
             args[1], &geometry_generation)) return mp_const_false;
-    int parsed = coffee_display_ui_parse_begin(args[0], &commands, &graph,
-                                               &count);
+    int parsed = coffee_display_ui_parse_begin(args[0], &count, &has_graph);
     if (parsed < 0) return mp_const_false;
     if (parsed == 0) {
         coffee_data_plane_display_ui_error();
         mp_raise_ValueError(MP_ERROR_TEXT("invalid or busy display command list"));
     }
-    bool valid = coffee_data_plane_display_ui_validate_for_geometry(
-        commands, count, graph, geometry_generation);
-    if (!valid) {
-        coffee_layout_parse_end();
+    binding_leave_vm();
+    const uint8_t result = coffee_layout_submit(count, has_graph, geometry_generation);
+    binding_return_to_vm();
+    if (result == COFFEE_LAYOUT_INVALID) {
         coffee_data_plane_display_ui_error();
         mp_raise_ValueError(MP_ERROR_TEXT("display command list is out of bounds"));
     }
-    binding_leave_vm();
-    bool submitted = coffee_data_plane_display_ui_submit_for_geometry(
-        commands, count, graph, geometry_generation);
-    coffee_layout_parse_end();
-    binding_return_to_vm();
-    return submitted ? mp_const_true : mp_const_false;
+    return result == COFFEE_LAYOUT_PUBLISHED ? mp_const_true : mp_const_false;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_uart_display_ui_publish_obj,
                                  1, 2,

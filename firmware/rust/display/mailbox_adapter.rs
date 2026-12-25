@@ -5,6 +5,7 @@ use super::{admit::op::MAX_COMMANDS, mailbox::Frame, rotation_adapter::geometry}
 use crate::snapshots::{DisplayLayout as Layout, Graph, UiCommand};
 use core::{
     ffi::c_void,
+    mem::MaybeUninit,
     ptr::{self, NonNull},
     sync::atomic::{AtomicPtr, AtomicU32, Ordering},
 };
@@ -20,7 +21,10 @@ type Mutex = NonNull<c_void>;
 static MUTEX: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static MAILBOX: AtomicPtr<Mailbox> = AtomicPtr::new(ptr::null_mut());
 static ATTEMPTED: AtomicU32 = AtomicU32::new(0);
-static PARSER: AtomicU32 = AtomicU32::new(0);
+const FREE: u32 = 0;
+const DECODING: u32 = 1;
+const SUBMITTED: u32 = 2;
+static PARSER: AtomicU32 = AtomicU32::new(FREE);
 
 unsafe extern "C" {
     fn coffee_layout_allocate(size: usize) -> *mut core::ffi::c_void;
@@ -79,53 +83,69 @@ pub(crate) extern "C" fn coffee_layout_open() -> bool {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_layout_parse_begin(
-    commands: &mut *mut UiCommand,
-    graph: &mut *mut Graph,
+    commands: &mut MaybeUninit<*mut UiCommand>,
+    graph: &mut MaybeUninit<*mut Graph>,
 ) -> bool {
     let slot = MAILBOX.load(Ordering::Acquire);
-    if slot.is_null() || PARSER.swap(1, Ordering::Acquire) != 0 {
+    if slot.is_null()
+        || PARSER
+            .compare_exchange(FREE, DECODING, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+    {
         return false;
     }
-    // SAFETY: only this parser can touch these two fields until parse_end.
+    // SAFETY: only this parser can touch these fields until cancellation
+    // or transfer to a validation or publication call.
     // Never form a reference to the whole block during either loan.
     unsafe {
-        *commands = (&raw mut (*slot).commands).cast();
-        *graph = &raw mut (*slot).graph;
+        commands.write((&raw mut (*slot).commands).cast());
+        graph.write(&raw mut (*slot).graph);
     }
     true
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_layout_parse_end() {
-    // The binding has finished with the commands and graph, including on
-    // a rejected parse. No borrowed pointers survive this release.
-    PARSER.store(0, Ordering::Release);
+    // Cancel a syntax error. A publishing frame owns its own release.
+    let _ = PARSER.compare_exchange(DECODING, FREE, Ordering::Release, Ordering::Relaxed);
 }
 
-unsafe fn frame<'a>(
-    commands: *const UiCommand,
-    count: usize,
-    graph: *const Graph,
-    expected: u32,
-) -> Option<Frame<'a>> {
-    if commands.is_null() || !(1..=MAX_COMMANDS).contains(&count) {
-        return None;
+// The binding gives back its exclusive loan before either entry below.
+// A frame cannot outlive this guard. No caller-supplied pointer is accepted.
+struct Parsed(NonNull<Mailbox>);
+
+impl Parsed {
+    unsafe fn take() -> Option<Self> {
+        let slot = NonNull::new(MAILBOX.load(Ordering::Acquire))?;
+        PARSER
+            .compare_exchange(DECODING, SUBMITTED, Ordering::Acquire, Ordering::Relaxed)
+            .ok()?;
+        Some(Self(slot))
     }
-    // SAFETY: the caller keeps the initialized parser inputs immutable
-    // for this admission. They are disjoint from the retained layout.
-    let commands = unsafe { core::slice::from_raw_parts(commands, count) };
-    Frame::admit(commands, unsafe { graph.as_ref() }, expected, geometry())
+
+    fn admit(&self, count: usize, has_graph: bool, expected: u32) -> Option<Frame<'_>> {
+        if !(1..=MAX_COMMANDS).contains(&count) {
+            return None;
+        }
+        let slot = self.0.as_ptr();
+        // SAFETY: the initialized command and graph fields cannot be
+        // edited until this reservation drops. The renderer and rotation
+        // owner use only the disjoint published layout.
+        let commands = unsafe { &(*slot).commands };
+        let graph = has_graph.then(|| unsafe { &(*slot).graph });
+        Frame::admit(&commands[..count], graph, expected, geometry())
+    }
+}
+
+impl Drop for Parsed {
+    fn drop(&mut self) {
+        PARSER.store(FREE, Ordering::Release);
+    }
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_data_plane_display_ui_validate_for_geometry(
-    commands: *const UiCommand,
-    count: usize,
-    graph: *const Graph,
-    expected: u32,
-) -> bool {
-    !MAILBOX.load(Ordering::Acquire).is_null()
-        && unsafe { frame(commands, count, graph, expected) }.is_some()
+unsafe extern "C" fn coffee_layout_validate(count: usize, has_graph: bool, expected: u32) -> bool {
+    unsafe { Parsed::take() }.is_some_and(|p| p.admit(count, has_graph, expected).is_some())
 }
 
 fn locked(wait: bool, action: impl FnOnce(&mut Layout) -> bool) -> bool {
@@ -138,25 +158,38 @@ fn locked(wait: bool, action: impl FnOnce(&mut Layout) -> bool) -> bool {
     with_mutex(wait, || action(unsafe { &mut (*slot).published })).unwrap_or(false)
 }
 
+#[repr(u8)]
+enum Publication {
+    Busy,
+    Published,
+    Invalid,
+}
+
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_data_plane_display_ui_submit_for_geometry(
-    commands: *const UiCommand,
+unsafe extern "C" fn coffee_layout_submit(
     count: usize,
-    graph: *const Graph,
+    has_graph: bool,
     expected: u32,
-) -> bool {
-    locked(true, |layout| {
-        // Rotation can complete between validation and obtaining the mutex.
-        let Some(input) = (unsafe { frame(commands, count, graph, expected) }) else {
-            return false;
-        };
-        if !layout.publish(input) {
+) -> Publication {
+    let Some(parsed) = (unsafe { Parsed::take() }) else {
+        return Publication::Busy;
+    };
+    let Some(input) = parsed.admit(count, has_graph, expected) else {
+        return Publication::Invalid;
+    };
+    let submitted = locked(true, |layout| {
+        if !layout.publish(input, geometry()) {
             return false;
         }
         // Identical frames refresh the timestamp without another generation.
         super::presentation_adapter::published(layout.generation, layout.count);
         true
-    })
+    });
+    if submitted {
+        Publication::Published
+    } else {
+        Publication::Busy
+    }
 }
 
 #[unsafe(no_mangle)]

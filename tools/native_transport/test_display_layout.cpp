@@ -25,8 +25,16 @@ static constexpr uint32_t portMAX_DELAY = UINT32_MAX;
 struct Semaphore { bool locked; };
 static Semaphore fake_mutex = {};
 using SemaphoreHandle_t = Semaphore *;
+static bool rotate_on_wait;
 static int xSemaphoreTake(Semaphore *mutex, uint32_t timeout) {
     assert(!s_lock && (timeout == 0 || timeout == portMAX_DELAY));
+    if (rotate_on_wait && timeout) {
+        rotate_on_wait = false;
+        // The panel finishes rotating while this publisher is waiting.
+        s_lock = true;
+        assert(coffee_rotation_open_locked(0, 240, 320));
+        s_lock = false;
+    }
     if (mutex->locked) return 0;
     mutex->locked = true;
     return pdTRUE;
@@ -60,13 +68,25 @@ static void set_graph_u32(coffee_display_ui_command_t *command, size_t first,
     std::memcpy(&command->args[first + 1], &high, sizeof(high));
 }
 
+static bool parse(const coffee_display_ui_command_t *commands, size_t count,
+                  const coffee_display_ui_graph_t *graph) {
+    coffee_display_ui_command_t *input = nullptr;
+    coffee_display_ui_graph_t *traces = nullptr;
+    if (!coffee_layout_parse_begin(&input, &traces)) return false;
+    if (count <= COFFEE_DISPLAY_UI_MAX_COMMANDS)
+        std::memcpy(input, commands, count * sizeof(*commands));
+    if (graph) *traces = *graph;
+    return true;
+}
+
 static bool validate(const coffee_display_ui_command_t *commands, size_t count,
                      const coffee_display_ui_graph_t *graph, uint32_t expected = 0) {
-    return coffee_data_plane_display_ui_validate_for_geometry(commands, count, graph, expected);
+    return parse(commands, count, graph) && coffee_layout_validate(count, graph != nullptr, expected);
 }
 static bool submit(const coffee_display_ui_command_t *commands, size_t count,
                    const coffee_display_ui_graph_t *graph, uint32_t expected = 0) {
-    return coffee_data_plane_display_ui_submit_for_geometry(commands, count, graph, expected);
+    return parse(commands, count, graph) &&
+        coffee_layout_submit(count, graph != nullptr, expected) == COFFEE_LAYOUT_PUBLISHED;
 }
 
 static void storage() {
@@ -95,8 +115,8 @@ static void parser() {
     // A competing parser cannot overwrite this lease, even on a reattach.
     assert(coffee_layout_open() && allocations == 1);
     assert(!coffee_layout_parse_begin(&other, &other_graph));
-    assert(submit(commands, COFFEE_DISPLAY_UI_MAX_COMMANDS, nullptr));
-    coffee_layout_parse_end();
+    assert(coffee_layout_submit(COFFEE_DISPLAY_UI_MAX_COMMANDS, false, 0) == COFFEE_LAYOUT_PUBLISHED);
+    assert(coffee_layout_submit(1, false, 0) == COFFEE_LAYOUT_BUSY);
     assert(coffee_layout_parse_begin(&other, &other_graph));
     assert(other == commands && other_graph == graph);
     other[COFFEE_DISPLAY_UI_MAX_COMMANDS - 1].color = 8;
@@ -283,8 +303,14 @@ static void publication() {
     assert(count == 2 && generation == 5 && graph.trace[0] == 24);
     assert(!fake_mutex.locked);
 
-    // A frame composed for the old dimensions cannot survive a rotation.
-    assert(coffee_rotation_open_locked(0, 240, 320));
+    // A pinned frame can lose its generation between admission and the
+    // mutex. Retire the parser on both contention and a fresh rejection.
+    rotate_on_wait = true;
+    assert(parse(same, 2, nullptr));
+    assert(coffee_layout_submit(2, false, 1) == COFFEE_LAYOUT_BUSY);
+    assert(!rotate_on_wait && panel_status().display_ui_generation == 5);
+    assert(parse(same, 2, nullptr));
+    assert(coffee_layout_submit(2, false, 1) == COFFEE_LAYOUT_INVALID);
     assert(!coffee_layout_snapshot(&frame));
     assert(!fake_mutex.locked);
     assert(!submit(
