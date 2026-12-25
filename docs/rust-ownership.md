@@ -874,10 +874,13 @@ the selected operation on the TCP/IP thread.
 The [CPU sampler](../firmware/rust/cpu.rs) owns the role assignments and
 a single reusable collection buffer. A nested request cannot overwrite
 the rows during boxing. Release and VM teardown both end the loan.
-The [supervisor replay](../tools/native_transport/uart_scheduler.h) faults
-and restarts an actual port pair. The combined shot now includes the
-panel, touch and BLE workers. Storage scheduling in this trace, diagnostic
-state and the remaining VM transfers are under review.
+The [brew launcher](../firmware/rust/brew/runtime/mail.rs) allocates its
+event batch in PSRAM and reserves the mutex before starting the task.
+Failed creation releases the mutex and the batch. A successful launch
+gives one worker the batch for its lifetime. Each event read borrows
+that batch through processing. The [supervisor replay](../tools/native_transport/uart_scheduler.h)
+faults and restarts an actual port pair. Startup diagnostics and the
+remaining VM transfers are under review.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan
@@ -962,9 +965,13 @@ snapshot and epoch survive both the stale handoff and its cancellation.
 It also covers generation wrap and reattachment on the same run. The [latency tests](../tools/test_runtime_profile.py)
 exercise the production histogram at its bucket and saturation limits.
 
-The [combined replay](../tools/test_shot_storage_pipeline.py) links the
-Rust owners, native adapters and SQLite without MicroPython. Two schedules
-let telemetry observe detachment separately or after reattachment.
+The [combined replay](../tools/native_transport/machine_replay.hpp) links the
+Rust owners, native adapters and SQLite without MicroPython. The [host
+runner](../tools/test_shot_storage_pipeline.py) schedules the same brew,
+telemetry and storage tasks across two workspace lifetimes. It lets
+telemetry observe detachment separately or after reattachment. Both
+schedules check public snapshots, collected job results and durable data.
+The capture file must show both clients in order on the same profile.
 The [radio harness](../tools/native_transport/scale_machine.c) substitutes
 NimBLE operations and feeds packets through the subscription. The Rust
 manager handles discovery, connection, descriptor writes, verification
@@ -998,11 +1005,12 @@ during the shot. The shot keeps revision 1 at 75%. The [dimmer driver](../tools/
 delays the 75% acknowledgement by 40 ms and submits a 56% override.
 The worker records the 75% receipt and sends 56% with the new generation.
 The completed shot has a single start and stop spanning the client change.
-A subsequent revision fails at VFS sync. On reopening, revision 2 is
-still selected and the recorded shot still references revision 1.
-The replay also checks the learning state after a reset succeeds and
-after a failed reset leaves the previous state loaded. It clears the
-visible selection and verifies that a real reopen restores revision 2.
+A subsequent revision fails at VFS sync. A queued learning reset is
+still pending one microsecond before the five-second retry deadline.
+At the deadline the storage task reopens SQLite and completes that
+request. The live selection is revision 2 at 65%. The shot still
+references revision 1. The worker closes its connection before the
+test opens a fresh one to inspect the saved records.
 Separate database failures exercise a missing directory, an absent
 selection and a learning row with an oversized profile key. The replay
 also forces queue refusal during a SQLite statement and during commit,

@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 221 | 1,049 | 84 | 137 | 3,493 | 179 |
-| Bluetooth diagnostics | 242 | 1,079 | 95 | 147 | 3,522 | 189 |
+| Standard | 221 | 1,049 | 84 | 137 | 3,494 | 179 |
+| Bluetooth diagnostics | 242 | 1,079 | 95 | 147 | 3,523 | 189 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -1110,6 +1110,8 @@ The checker verifies that activation and boot health
 both reach the decision for missing boot metadata. It follows candidate
 readback through the scanner and hash, and checks that confirmation
 reaches journal persistence and boot marking independently of image copying.
+The [brew launcher](../firmware/rust/brew/runtime/mail.rs) passes its
+event batch in PSRAM to the worker. The batch is outside the task stack.
 The complete brew task has a separate
 1,952-byte limit checked both internally and after the platform join.
 Its peak is 1,792 bytes in Rust and 1,840 with platform calls. The standalone cycle frame has its own 1,024-byte
@@ -1211,22 +1213,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225154938` was built from `7b6aa3abde9edccbfcf452c11221be788478011b`.
+Firmware `20261225160610` was built from `811c497e90cae294cb16e529b803dc131c72cf11`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `09b5a40a6e410c203f9e1cddf864207e429a3383f01662d9a2d94b4fae131842` |
-| `stack-checks/result.json` | `5ed9f040189470af894b81f6e7a50576b400ff23319b437b74b5520c97544d20` |
-| `recovery.elf` | `eb627a60039df0abfab7581e2bfc73aff5bbd0a294b4a9aa3a3fd46de13f87be` |
-| `stack-checks/recovery/result.json` | `a900f63e155b953b873187b7b5a2c2f645b6c2a71ee87ecef72f5f2ad2274c24` |
+| `micropython.elf` | `90e1f959950239a00fa12ff5ea7d0fe9716b345f33481af952bf0d91173b62ea` |
+| `stack-checks/result.json` | `b6cefe43bdd1318f1e41a4e3a2faff474d45d72601fdbae0909759e1bb550a78` |
+| `recovery.elf` | `8ab9fae8ce58dbea9355387188720d04b4f4e1caec1f45a6d853bb9c236ac5a3` |
+| `stack-checks/recovery/result.json` | `9c98647f9d88ebf6e7ac9b17532a2a7040c0f03b20fddb50f8a480b16e7550c4` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225154925` was built from `39e18a46b66bf73e0159191202f2f2212cfd612c`.
+Firmware `20261225160547` was built from `ad0d10e97d32c963f03401cf95bef8f3de7b5491`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `03462bbca60023c0a40fd7e05916b1aceec1c043eaa18a886c88ab24cbf487f6` |
-| `stack-checks/result.json` | `c10c975efe749885309d4fe9979ca35fe4f17f1b39be3941a92f8c49f71f96b8` |
-| `recovery.elf` | `7b167eec4a0fe6c9d60c50fab2701a9420b1498c5eecd0a952355e8c52cc5975` |
-| `stack-checks/recovery/result.json` | `64c7d5220585a1471a7b3e332aa91f028c8adf849ddebc3277b005f4b9cb231f` |
+| `micropython.elf` | `ec43fd4e8962d3e70a61773e413c5d199825e2ed681e2248442617df5cd86318` |
+| `stack-checks/result.json` | `4abdf84b9dc7cc122efd5e891ed4c998b03178cb05f7e7b4a8ff8d6a320e5a35` |
+| `recovery.elf` | `21d7ff9ca0ff3237a5e1846d11a66edcf3eb3122e1c07d540b5fadf44428ea95` |
+| `stack-checks/recovery/result.json` | `fce8fd11d137bdf68c5b266b13f1303b61c42e0693590c8cf9cbac35cdd9b114` |
