@@ -1,6 +1,7 @@
 //! The detached layout has one interpreter for both hashing and painting.
 //! Resolve each bound value in the detached cursor before either operation.
 //! No platform callback or borrowed strings survive an interpreter step.
+#![forbid(unsafe_code)]
 use super::{admit::op::*, field as f, signature::Signature, text::Words};
 use crate::snapshots::{
     Cursor, Frame, Goal, Graph, Model, PlanPage, Statistics, UiCommand, UiPayload,
@@ -16,8 +17,6 @@ pub struct Pass<'a> {
     pub(super) plan: Option<&'a PlanPage>,
     pub(super) statistics: Option<&'a Statistics>,
     pub(super) goal: Option<&'a Goal>,
-    pub(super) commands: *const UiCommand,
-    pub(super) count: usize,
     pub(super) paint: bool,
     pub(super) firmware: UiPayload,
 }
@@ -71,7 +70,15 @@ impl Pass<'_> {
         }
     }
 
-    fn step(&self, commands: &[UiCommand], cursor: &mut Cursor, words: &mut Words) -> Action {
+    pub(super) fn next(
+        &self,
+        commands: &[UiCommand],
+        cursor: &mut Cursor,
+        words: &mut Words,
+    ) -> Action {
+        if cursor.next == 0 {
+            cursor.signature = 1469598103934665603;
+        }
         loop {
             let Some(c) = commands.get(cursor.next as usize) else {
                 return Action::Done;
@@ -131,25 +138,6 @@ impl Pass<'_> {
             cursor.signature = signature.0;
         }
     }
-}
-
-#[inline(never)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_display_next(
-    pass: &Pass<'_>,
-    cursor: &mut Cursor,
-    words: &mut Words,
-) -> Action {
-    if pass.commands.is_null() || pass.count > MAX_COMMANDS {
-        return Action::Done;
-    }
-    // SAFETY: the display owns the detached, initialized layout through
-    // both passes. Only the separate one-command cursor can be modified.
-    let commands = unsafe { core::slice::from_raw_parts(pass.commands, pass.count) };
-    if cursor.next == 0 {
-        cursor.signature = 1469598103934665603;
-    }
-    pass.step(commands, cursor, words)
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]

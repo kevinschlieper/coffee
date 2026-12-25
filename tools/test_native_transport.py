@@ -3417,12 +3417,10 @@ static void draw_task(M5Canvas &canvas, const coffee_display_ui_command_t &comma
     pass.frame = &frame;
     pass.model = &model;
     pass.graph = graph;
-    pass.commands = &command;
-    pass.count = 1;
     pass.paint = true;
     coffee_display_cursor_t cursor = {};
     DisplayCoefficient words = {};
-    assert(coffee_display_next(&pass, &cursor, &words) == DisplayAction::Paint);
+    assert(coffee_test_display_command(&pass, &command, &cursor, &words) == DisplayAction::Paint);
     coffee_display_paint(&output, &pass, &cursor, nullptr);
 }
 static void display_live_graph(M5Canvas &canvas, const coffee_display_frame_t &frame) {

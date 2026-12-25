@@ -2,7 +2,8 @@
 //! VM-decoded native arrays only until the batch has been copied.
 use super::{
     canvas::{Canvas, Mark, thermal::Readings},
-    render::Pass,
+    render::{Action, Pass},
+    text::Words,
 };
 #[cfg(not(target_arch = "xtensa"))]
 use crate::snapshots::UploadStatus;
@@ -88,6 +89,36 @@ impl Input<'_> {
             heat_axis: self.heat_axis,
         }
     }
+}
+
+// Keep the interpreter's independently checked entry. A borrow of the
+// admitted layout lasts for one step and never survives task handoff.
+#[inline(never)]
+#[unsafe(no_mangle)]
+pub(super) fn coffee_display_next(
+    pass: &Pass<'_>,
+    commands: &[crate::snapshots::UiCommand],
+    cursor: &mut Cursor,
+    words: &mut Words,
+) -> Action {
+    pass.next(commands, cursor, words)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_display_command(
+    pass: &Pass<'_>,
+    command: &crate::snapshots::UiCommand,
+    cursor: &mut Cursor,
+    words: &mut Words,
+) -> Action {
+    coffee_display_next(pass, core::slice::from_ref(command), cursor, words)
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+pub(super) fn paint(canvas: &mut Canvas<'_>, pass: &Pass<'_>, cursor: &Cursor) {
+    // SAFETY: all inputs are typed borrows. No C sample arrays are present.
+    unsafe { coffee_display_paint(canvas, Some(pass), Some(cursor), None) }
 }
 
 #[inline(never)]

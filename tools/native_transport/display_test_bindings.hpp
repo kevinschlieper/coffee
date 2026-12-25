@@ -10,15 +10,15 @@ inline void display_resolve_command(coffee_display_ui_command_t &command,
     DisplayPass pass = {
         0, &frame, &model, nullptr, frame.view == COFFEE_DISPLAY_PLAN ? &frame.plan : nullptr,
         nullptr, frame.view == COFFEE_DISPLAY_BREW ? &frame.goal : nullptr,
-        &command, 1, true, {},
+        true, {},
     };
     coffee_text_copy(pass.firmware, sizeof(pass.firmware), coffee_firmware_version);
     coffee_display_cursor_t cursor = {};
     DisplayCoefficient coefficient = {};
-    const auto action = coffee_display_next(&pass, &cursor, &coefficient);
+    const auto action = coffee_test_display_command(&pass, &command, &cursor, &coefficient);
     assert(action == DisplayAction::Primitive || action == DisplayAction::Paint);
     command = cursor.command;
-    assert(coffee_display_next(&pass, &cursor, &coefficient) == DisplayAction::Done);
+    assert(coffee_test_display_command(&pass, &command, &cursor, &coefficient) == DisplayAction::Done);
 }
 
 inline const char *display_bound_text(const coffee_display_frame_t &frame, unsigned field,

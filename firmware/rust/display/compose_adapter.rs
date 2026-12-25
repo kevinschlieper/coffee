@@ -2,8 +2,8 @@
 //! The driver only receives synchronous drawing commands.
 use super::{
     canvas::Canvas,
-    canvas_adapter::coffee_display_paint,
-    render::{Action, Pass, coffee_display_next},
+    canvas_adapter::{coffee_display_next, paint},
+    render::{Action, Pass},
     text::Words,
 };
 use crate::snapshots::{
@@ -12,6 +12,7 @@ use crate::snapshots::{
 
 struct Job<'a, 'canvas> {
     pass: Pass<'a>,
+    commands: &'a [UiCommand],
     cursor: Cursor,
     machine: &'a MachineSnapshot,
     temperatures: &'a mut [f64; 60],
@@ -76,13 +77,12 @@ pub(super) fn render(
         plan: None,
         statistics: None,
         goal: None,
-        commands: commands.as_ptr(),
-        count: commands.len(),
         paint: surface.is_some(),
         firmware: firmware(),
     };
     coffee_display_compose(&mut Job {
         pass,
+        commands,
         cursor: Cursor::EMPTY,
         machine: &state.machine,
         temperatures: &mut scratch.temperatures,
@@ -97,41 +97,44 @@ pub(super) fn render(
 #[inline(never)]
 #[unsafe(no_mangle)]
 fn coffee_display_compose(job: &mut Job<'_, '_>) -> u64 {
-    job.pass.select_page();
-    loop {
-        // SAFETY: the command prefix belongs to the task until this call
-        // returns. Cursor and formatting space are separate from the layout.
-        let action = unsafe { coffee_display_next(&job.pass, &mut job.cursor, job.words) };
-        match (action, job.surface.as_deref_mut()) {
-            (Action::Done, None) => return job.cursor.signature,
-            (_, None) => return 0,
-            (Action::Primitive | Action::Done, Some(canvas)) => {
-                let last = matches!(action, Action::Done);
-                if last {
-                    if !job.stale {
-                        return job.cursor.signature;
+    job.compose()
+}
+
+#[forbid(unsafe_code)]
+impl Job<'_, '_> {
+    fn compose(&mut self) -> u64 {
+        self.pass.select_page();
+        loop {
+            let action =
+                coffee_display_next(&self.pass, self.commands, &mut self.cursor, self.words);
+            match (action, self.surface.as_deref_mut()) {
+                (Action::Done, None) => return self.cursor.signature,
+                (_, None) => return 0,
+                (Action::Primitive | Action::Done, Some(canvas)) => {
+                    let last = matches!(action, Action::Done);
+                    if last {
+                        if !self.stale {
+                            return self.cursor.signature;
+                        }
+                        // Publication can race acquisition. Mark the drawn frame
+                        // only, without modifying the retained layout signature.
+                        canvas.stale_marker(&mut self.cursor.command);
                     }
-                    // Publication can race acquisition. Mark the drawn frame
-                    // only, without modifying the retained layout signature.
-                    canvas.stale_marker(&mut job.cursor.command);
+                    canvas.driver.primitive(&self.cursor.command);
+                    if last {
+                        return self.cursor.signature;
+                    }
                 }
-                canvas.driver.primitive(&job.cursor.command);
-                if last {
-                    return job.cursor.signature;
+                (Action::Paint, Some(canvas)) => paint(canvas, &self.pass, &self.cursor),
+                (Action::Chart | Action::ChartWithWindows, Some(canvas)) => {
+                    canvas.panel(
+                        &self.pass,
+                        self.machine,
+                        self.temperatures,
+                        self.heaters,
+                        matches!(action, Action::ChartWithWindows),
+                    );
                 }
-            }
-            (Action::Paint, Some(canvas)) => {
-                // SAFETY: page references come from the tagged frame.
-                unsafe { coffee_display_paint(canvas, Some(&job.pass), Some(&job.cursor), None) };
-            }
-            (Action::Chart | Action::ChartWithWindows, Some(canvas)) => {
-                canvas.panel(
-                    &job.pass,
-                    job.machine,
-                    job.temperatures,
-                    job.heaters,
-                    matches!(action, Action::ChartWithWindows),
-                );
             }
         }
     }

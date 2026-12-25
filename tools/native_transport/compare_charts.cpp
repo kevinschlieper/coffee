@@ -129,9 +129,7 @@ static size_t pages() {
         pass.model = &model;
         pass.paint = true;
         strcpy(pass.firmware, coffee_firmware_version);
-        pass.count = 1;
         coffee_display_ui_command_t command = {};
-        pass.commands = &command;
         coffee_display_cursor_t cursor = {};
         DisplayCoefficient words = {};
         if (i % 5 == 0) {
@@ -206,7 +204,7 @@ static size_t pages() {
             original::display_resolve_command(resolved, frame);
             original::display_panel_text(a, command.binding, resolved, frame);
         }
-        assert(coffee_display_next(&pass, &cursor, &words) == DisplayAction::Paint);
+        assert(coffee_test_display_command(&pass, &command, &cursor, &words) == DisplayAction::Paint);
         coffee_display_paint(&surface, &pass, &cursor, nullptr);
         marks += compare(i, a, b);
     }
@@ -319,13 +317,11 @@ static size_t tasks() {
         DisplayPass pass = {};
         pass.frame = &frame;
         pass.model = &model;
-        pass.commands = &command;
-        pass.count = 1;
         pass.paint = true;
         pass.graph = &graph;
         coffee_display_cursor_t cursor = {};
         DisplayCoefficient words = {};
-        assert(coffee_display_next(&pass, &cursor, &words) == DisplayAction::Paint);
+        assert(coffee_test_display_command(&pass, &command, &cursor, &words) == DisplayAction::Paint);
         coffee_display_paint(&surface, &pass, &cursor, nullptr);
         marks += compare(i, a, b);
     }
