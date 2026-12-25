@@ -1798,6 +1798,7 @@ int main() {
 #include "brew_runtime.h"
 #include "brew_safety.h"
 extern "C" {
+#include "control_requests.h"
 #include "control_probe.h"
 }
 #include "shot_json.h"
@@ -2041,11 +2042,8 @@ static uint32_t s_control_path_owner_id;
 static uint64_t s_control_now_us;
 static uint32_t s_preinfusion_stop_calls;
 void pump_strength_notify_worker() { ++s_pump_worker_wakes; }
-static uint32_t s_cancelled_auto_stop_owner = 0;
-extern "C" bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id) {
-    s_cancelled_auto_stop_owner = owner_id;
-    return true;
-}
+extern "C" void replay_begin_cleaning_session(void);
+extern "C" void replay_end_cleaning_session(void);
 static bool override_during_update;
 static uint32_t override_generation;
 extern "C" bool coffee_uart_preinfusion_update(const char *shot_id,
@@ -3881,7 +3879,6 @@ static bool cleaning_auto_stop_cancellation_case() {
     s_pump.stop = {};
     s_brew_observations = BrewObservationOwner{};
     s_recipes.seed_status().live_valid = false;
-    s_cancelled_auto_stop_owner = 0;
     coffee_pump_strength_init(&s_pump.state);
     coffee_pump_strength_worker_available(&s_pump.state, true, nullptr);
     memset(&s_recipes.seed_selected().recipe, 0, sizeof(s_recipes.seed_selected().recipe));
@@ -3926,11 +3923,43 @@ static bool cleaning_auto_stop_cancellation_case() {
             live.shot_id, 55, 17,
             state.cycle->run.lifecycle_epoch + 1U, 115000) ||
         s_pump.stop.pending) return false;
-    if (!coffee_data_plane_pump_strength_auto_stop_admit(
-            live.shot_id, 55, 17,
-            state.cycle->run.lifecycle_epoch, 115000) ||
-        !s_pump.stop.pending ||
-        s_pump.stop.owner_id != 55) return false;
+    // Schedule a real GICAR button press. Cleaning must withdraw both
+    // the pump handoff and this program before the next reply frame.
+    replay_begin_cleaning_session();
+    const auto *frame = coffee_builtin_frame_descriptor(COFFEE_BUILTIN_FRAME_GICAR_REPLY);
+    const auto *button = coffee_builtin_signal_descriptor(COFFEE_BUILTIN_SIGNAL_BREW_BUTTON);
+    coffee_control_service_request_t request = {};
+    request.operation = COFFEE_CONTROL_SERVICE_CLAIM;
+    request.owner_id = 55;
+    request.enabled[1] = true;
+    request.lease_ms = 1000;
+    request.masks[1][button->offset] = button->mask;
+    auto &desc = request.descriptors[1];
+    desc.length = frame->length;
+    desc.header = frame->header;
+    desc.hold_us = frame->hold_us;
+    desc.checksum_start = frame->checksum_start;
+    desc.checksum_end = frame->checksum_end;
+    desc.checksum_offset = frame->checksum_offset;
+    desc.checksum_mask = frame->checksum_mask;
+    memcpy(desc.editable_mask, frame->editable_mask, frame->length);
+    coffee_control_request_receipt_t result = {};
+    uint8_t digest[32] = {1};
+    assert(coffee_uart_control_service_native("clean", 1, &request, digest,
+        &result) == COFFEE_UART_CONTROL_NATIVE_OK && result.state == 2);
+    request.operation = COFFEE_CONTROL_SERVICE_PROGRAM;
+    request.direction = 1;
+    request.step_count = 1;
+    request.steps[0].duration_frames = 1;
+    request.steps[0].values[button->offset] = button->mask;
+    request.auto_stop = true;
+    request.auto_stop_run_generation = 17;
+    request.auto_stop_lifecycle_epoch = state.cycle->run.lifecycle_epoch;
+    memcpy(request.auto_stop_shot_id, live.shot_id, sizeof(request.auto_stop_shot_id));
+    digest[0] = 2;
+    assert(coffee_uart_control_service_native("clean", 2, &request, digest,
+        &result) == COFFEE_UART_CONTROL_NATIVE_OK && result.state == 2);
+    if (!s_pump.stop.pending || s_pump.stop.owner_id != 55) return false;
 
     state.cycle.seed().cleaning.active = 1;
     state.brew_input.timer_state = COFFEE_MACHINE_TIMER_CLEANING;
@@ -3941,13 +3970,14 @@ static bool cleaning_auto_stop_cancellation_case() {
                               live.shot_id) != 0) return false;
     g_now_us = 130000;
     publish_and_brew_step(&state);
+    replay_end_cleaning_session();
     return !state.shot_recorder.active() &&
         s_status.shot_live.phase == COFFEE_SHOT_LIVE_IDLE &&
         !s_pump.state.shot_active && !s_pump.state.active_override &&
         s_pump.state.desired_percent ==
             COFFEE_PUMP_STRENGTH_DEFAULT_PERCENT &&
         !s_pump.stop.pending && !s_recipes.seed_status().live_valid &&
-        s_cancelled_auto_stop_owner == 55 && queue.count == 2 &&
+        queue.count == 2 &&
         queue.events[1].type == COFFEE_SHOT_EVENT_DISCARD;
 }
 

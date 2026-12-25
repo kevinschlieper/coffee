@@ -29,7 +29,7 @@ pub extern "C" fn coffee_control_authority(c: &Core) -> Authority {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub extern "C" fn coffee_control_owner_mask(c: &Core, owner: u32) -> u8 {
     c.owners
         .iter()
@@ -39,11 +39,13 @@ pub extern "C" fn coffee_control_owner_mask(c: &Core, owner: u32) -> u8 {
         })
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_control_session_matches(c: &Core, id: *const u8) -> bool {
     c.session.session_id[0] != 0 && unsafe { c.matches(id) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_control_active_session(c: &Core, out: &mut MaybeUninit<[u8; 64]>) -> bool {
     out.write(if c.session.active {
@@ -95,7 +97,7 @@ pub extern "C" fn coffee_control_detach(c: &mut Core, ledger: &mut RequestLedger
     true
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub extern "C" fn coffee_control_sync_receipt(
     c: &Core,
     ledger: &mut RequestLedger,
@@ -143,7 +145,7 @@ pub extern "C" fn coffee_control_sync_receipt(
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub extern "C" fn coffee_control_auto_stop_valid(
     c: &Core,
     r: &ServiceRequest,
@@ -221,7 +223,7 @@ pub struct Status {
     directions: [DirectionStatus; 2],
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub extern "C" fn coffee_control_snapshot(c: &Core, now: u64, out: &mut MaybeUninit<Status>) {
     let out = out.write(Status::default());
     out.active = c.session.active;

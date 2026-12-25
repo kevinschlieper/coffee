@@ -11,8 +11,10 @@ publish = false
 ble-diagnostics = []
 # Link the production brew signal owner to the host UART and lock adapter.
 signal-host = []
+# Replay the VM control operations with platform locks and a digest driver.
+requests-host = ["signal-host"]
 # Exercise control revocation and stop input without the storage worker.
-workspace-host = ["signal-host", "history-host", "pump-host"]
+workspace-host = ["requests-host", "history-host", "pump-host"]
 # Run the production brew worker with its real signal, pump and storage owners.
 machine-host = ["pump-api-host", "machine-events-host", "screen-host", "scale-host", "sensor-host", "workspace-host", "logs-host", "update-host", "lifecycle-host", "delivery-host", "jobs-host"]
 # Drive the workspace pump commands through production admission and effects.

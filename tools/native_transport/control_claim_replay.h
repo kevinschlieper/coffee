@@ -10,11 +10,18 @@ static int check_claims(void) {
     };
     for (unsigned service = 0; service < 2; ++service) {
         for (fault = NORMAL; fault <= (service ? REATTACHED : SECOND_TX_BUSY); ++fault) {
-            init_core();
+            reset_core(service);
             coffee_control_service_request_t request = {};
             coffee_control_plan_t plan = {};
             if (service) {
-                make_request(&request);
+                const coffee_builtin_signal_descriptor_t *button =
+                    coffee_builtin_signal_descriptor(COFFEE_BUILTIN_SIGNAL_BREW_BUTTON);
+                request.operation = COFFEE_CONTROL_SERVICE_CLAIM;
+                request.owner_id = 3;
+                request.lease_ms = 1000;
+                request.enabled[1] = true;
+                request.masks[1][button->offset] = button->mask;
+                fill_control_descriptor(&request.descriptors[1]);
             } else {
                 plan.enabled[1] = true;
                 fill_control_descriptor(&plan.descriptors[1]);
@@ -35,6 +42,12 @@ static int check_claims(void) {
                 coffee_uart_control_service_native("service-session", 1, &request, digest, &receipt) :
                 coffee_uart_control_publish_native("service-session", 0, 1, &plan, digest, &receipt);
             assert(result == expected[fault]);
+            if (fault == NORMAL) {
+                assert(receipt.valid && receipt.state == 2 && !receipt.error);
+                assert(coffee_control_owned_mask() == mask);
+            } else {
+                assert(!receipt.valid && !coffee_uart.control_ledger.watermark);
+            }
             assert(!state_held && !s_control_lock_held && !tx_held[0] && !tx_held[1]);
             // Releasing too much steals our reference. Releasing too little
             // leaves a barrier which blocks the next generated command.

@@ -34,6 +34,23 @@ pub(super) fn locked<T>(publish: bool, action: impl FnOnce(&mut Core) -> T) -> O
     Some(result)
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+pub(crate) fn transaction<T>(
+    action: impl FnOnce(&mut Core, &mut super::RequestLedger) -> (T, bool),
+) -> Option<T> {
+    unsafe extern "C" {
+        fn coffee_workspace_ledger() -> *mut c_void;
+    }
+    // SAFETY: the same control mutex grants both independent objects.
+    // The core lives in PSRAM, the ledger in internal RAM. Publish the
+    // detached routes only once both exclusive references have ended.
+    let core = unsafe { coffee_signal_take().cast::<Core>().as_mut() }?;
+    let ledger = unsafe { &mut *coffee_workspace_ledger().cast::<super::RequestLedger>() };
+    let (result, publish) = action(core, ledger);
+    unsafe { coffee_signal_give(publish) };
+    Some(result)
+}
+
 // A standalone host witness drives individual operations between simulated
 // lock acquisitions. The firmware calls the typed owner directly.
 #[cfg(all(

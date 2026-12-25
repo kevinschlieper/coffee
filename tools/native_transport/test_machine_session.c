@@ -4,7 +4,7 @@
 
 #include "builtin_protocol.h"
 #include "coffee_profile_metrics.h"
-#include "control_core.h"
+#include "control_requests.h"
 #include "brew_runtime.h"
 #include "uart_history.h"
 #include <stdlib.h>
@@ -136,7 +136,7 @@ bool coffee_data_plane_start(void) {
 #ifdef COFFEE_SHOT_REPLAY
 extern void coffee_data_plane_pump_strength_startup_notify(void);
 #else
-static void coffee_data_plane_pump_strength_startup_notify(void) {}
+void coffee_data_plane_pump_strength_startup_notify(void) {}
 void coffee_data_plane_release_pump_control(void) { releases++; }
 #endif
 static bool stop_during_begin;
@@ -204,6 +204,41 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms,
 
 static const char first[65] = "a", second[65] = "b", profile[65] = "profile", other[65] = "other";
 #ifdef COFFEE_SHOT_REPLAY
+// This isolated cleaning test and the complete boot run in different
+// processes. Open a real control owner for the cleaning transition.
+void replay_begin_cleaning_session(void) {
+    coffee_uart.control_lock = &core;
+    coffee_uart.control_core = &core;
+    coffee_control_core_init(&core);
+    const char id[64] = "clean";
+    bool wake = false;
+    assert(coffee_control_admit(&core, &coffee_uart.control_ledger, id, first,
+        profile, 17, esp_timer_get_time(), 60000, true, &wake) && !wake);
+    control_sync_owned_mask();
+}
+void replay_end_cleaning_session(void) {
+    // The following intact stock frame must no longer carry a stop pulse.
+    const coffee_builtin_frame_descriptor_t *frame =
+        coffee_builtin_frame_descriptor(COFFEE_BUILTIN_FRAME_GICAR_REPLY);
+    const coffee_builtin_signal_descriptor_t *button =
+        coffee_builtin_signal_descriptor(COFFEE_BUILTIN_SIGNAL_BREW_BUTTON);
+    coffee_control_event_t event = {0};
+    uint64_t now = esp_timer_get_time();
+    for (unsigned i=0; i<frame->length; ++i) {
+        const uint8_t byte = !i ? frame->header : i==frame->checksum_offset ? 1 : 0;
+        bool consumed = false;
+        bool ready = coffee_control_feed_byte(&core, COFFEE_DIR_GICAR_TO_LCC,
+            byte, now++, &event, &consumed);
+        assert(consumed && ready == (i+1 == frame->length));
+    }
+    assert(!event.service_action && !event.service_owner_count);
+    assert(!(event.output[button->offset] & button->mask));
+    assert(coffee_control_close(&core, "clean") == COFFEE_CONTROL_OK);
+    control_sync_owned_mask();
+    coffee_uart.control_lock = NULL;
+    coffee_uart.control_core = NULL;
+}
+
 void replay_client_begin(void) {
 #else
 static void replay_client_begin(void) {
@@ -353,7 +388,7 @@ int main(void) {
     assert(opened.run_generation == 7 && !strcmp(coffee_uart.control_ledger.session_id, old));
     open.session_id = next;
     assert(coffee_uart_control_open_native(&open, &opened) == COFFEE_UART_CONTROL_NATIVE_OPEN_REJECTED);
-    assert(control_session_matches_locked(old) && !strcmp(coffee_uart.control_ledger.session_id, old));
+    assert(coffee_control_session_matches(&core, old) && !strcmp(coffee_uart.control_ledger.session_id, old));
     open.session_id = old;
     coffee_control_plan_t plan = {0};
     plan.enabled[0] = true;
@@ -387,7 +422,7 @@ int main(void) {
 #endif
     // A detach racing with a replacement session must not erase its ID.
     assert(!coffee_control_detach(&core, &coffee_uart.control_ledger));
-    assert(control_session_matches_locked("old"));
+    assert(coffee_control_session_matches(&core, "old"));
 #ifndef COFFEE_SHOT_REPLAY
     // A queued preinfusion stop would otherwise edit a future Gicar frame
     // independently of the already closed session.
@@ -420,7 +455,7 @@ int main(void) {
 #else
             assert(revokes == 1 && resets == 1 && releases == 1);
 #endif
-            assert(!coffee_control_authority(&core).session_active && !control_session_matches_locked("old"));
+            assert(!coffee_control_authority(&core).session_active && !coffee_control_session_matches(&core, "old"));
             assert(!coffee_control_direction_enabled(&core, COFFEE_DIR_GICAR_TO_LCC));
             assert(coffee_control_owned_mask() == 1); // Partial LCC frame only.
             assert(receipt.id);

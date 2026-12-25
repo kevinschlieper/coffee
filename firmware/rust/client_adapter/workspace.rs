@@ -2,6 +2,7 @@
 //! initialized fixed-size strings on its own stack for the entire call.
 use super::{Client, Id};
 use crate::control::{Core, RequestLedger};
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 use core::ffi::c_void;
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
@@ -14,9 +15,6 @@ unsafe extern "C" {
     fn coffee_uart_lock_state(enter: bool);
     fn coffee_workspace_profile() -> *const Id;
     fn coffee_workspace_bind(id: &Id);
-    fn coffee_workspace_ledger() -> *mut c_void;
-    fn coffee_signal_take() -> *mut c_void;
-    fn coffee_signal_give(publish: bool);
     #[link_name = "coffee_workspace_booted"]
     pub(crate) safe fn booted() -> bool;
     #[link_name = "coffee_brew_tick"]
@@ -121,15 +119,11 @@ pub(crate) fn bind(id: &Id) {
 }
 
 pub(crate) fn control(clear: impl FnOnce(&mut Core, &mut RequestLedger) -> bool) -> bool {
-    // SAFETY: take grants exclusive access to both initialized objects.
-    // The ledger is in internal RAM and the core in a separate PSRAM slot.
-    let Some(core) = (unsafe { coffee_signal_take().cast::<Core>().as_mut() }) else {
-        return false;
-    };
-    let ledger = unsafe { &mut *coffee_workspace_ledger().cast::<RequestLedger>() };
-    let cleared = clear(core, ledger);
-    unsafe { coffee_signal_give(cleared) };
-    cleared
+    crate::control::signal_adapter::transaction(|core, ledger| {
+        let cleared = clear(core, ledger);
+        (cleared, cleared)
+    })
+    .unwrap_or(false)
 }
 pub(crate) fn retire() -> bool {
     // SAFETY: the command ledger is also protected by the UART state lock.

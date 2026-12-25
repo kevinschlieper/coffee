@@ -16,9 +16,26 @@ pub(crate) unsafe fn locked<T>(op: impl FnOnce(&mut Commands) -> T) -> T {
     op(unsafe { &mut *STATE.0.get() })
 }
 
-#[cfg(target_arch = "xtensa")]
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
 unsafe extern "C" {
     fn coffee_uart_lock_state(enter: bool);
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+fn read<R>(action: impl FnOnce(&Commands) -> R) -> R {
+    // SAFETY: the UART ledger has no other borrowers while locked.
+    unsafe { coffee_uart_lock_state(true) };
+    let result = unsafe { locked(|commands| action(commands)) };
+    unsafe { coffee_uart_lock_state(false) };
+    result
+}
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+pub(crate) fn settled(mask: u8) -> bool {
+    read(|c| c.settled(mask))
+}
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+pub(crate) fn owned() -> u8 {
+    read(|c| c.owned())
 }
 
 /// The caller holds control_lock. Read the core in PSRAM before entering
@@ -36,6 +53,7 @@ unsafe extern "C" fn coffee_control_publish_routes(
     lock(false);
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_control_owned_mask() -> u8 {
     unsafe { locked(|state| state.owned()) }

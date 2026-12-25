@@ -270,7 +270,7 @@ pub extern "C" fn coffee_control_complete_event(c: Option<&mut Core>, event: Opt
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub extern "C" fn coffee_control_poll(
     core: Option<&mut Core>,
     limit: u8,
@@ -300,6 +300,7 @@ pub extern "C" fn coffee_control_poll(
     OK
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_control_generation(c: Option<&Core>) -> u32 {
     c.map_or(0, |c| c.plan().generation)

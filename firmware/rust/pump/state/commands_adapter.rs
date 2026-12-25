@@ -38,6 +38,7 @@ extern "C" fn coffee_data_plane_pump_interface_select(mode: u8, generation: u32)
     commands::select_interface(mode, generation)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
 unsafe extern "C" fn coffee_data_plane_pump_strength_auto_stop_admit(

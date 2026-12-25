@@ -22,7 +22,7 @@ def session_object(path, *, replay=False):
     types = source[source.index("typedef struct {\n    coffee_lifecycle_t published_lifecycle;"):
                    source.index("static coffee_uart_state_t coffee_uart =")]
     functions = (
-        "static bool control_session_matches_locked(const char *session_id) {",
+        "uint8_t coffee_control_lifecycle(void) {",
         "void coffee_uart_lock_state(bool enter) {",
         "static void control_sync_owned_mask_locked(void) {",
         "static void control_sync_owned_mask(void) {",
@@ -40,10 +40,7 @@ def session_object(path, *, replay=False):
             "bool coffee_signal_begin(",
             "bool coffee_signal_end(",
         )
-    control = (NATIVE / "coffee_uart_control_native.inc.h").read_text()
-    types += control[control.index("typedef enum {"):control.index("/* Called with control_lock held.")]
-    functions += ("static coffee_uart_control_native_error_t coffee_uart_control_open_native(",
-                  "static bool coffee_uart_retry(")
+    functions += ("static bool coffee_uart_retry(",)
     (path / "state.h").write_text(types)
     (path / "owner.h").write_text("\n".join(
             extract_function(source, signature) for signature in functions))

@@ -31,6 +31,7 @@ extern "C" fn coffee_session_id_valid(session: &Session) -> bool {
     session_id(session).is_some()
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_client_may_open(
     session: &Session,
@@ -41,6 +42,7 @@ unsafe extern "C" fn coffee_client_may_open(
     unsafe { locked(|client| client.may_open(session, profile, id, expected)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_client_opened(session: &Session) {
     unsafe { locked(|client| client.opened(session)) }

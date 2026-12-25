@@ -50,7 +50,6 @@ extern void coffee_data_plane_set_identity(const char *runtime_id,
                                             const char *firmware_revision,
                                             const char *transport_revision);
 #include "uart_history.h"
-extern bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id);
 extern bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot);
 extern bool coffee_data_plane_machine_events(
     uint32_t after_sequence, uint8_t limit,
@@ -152,7 +151,6 @@ static coffee_profile_role_binding_t s_profile_roles[COFFEE_PROFILE_ROLE_COUNT];
 static void control_sync_owned_mask(void);
 static void control_sync_owned_mask_locked(void);
 static void reset_run_counters(void);
-static bool control_session_matches_locked(const char *session_id);
 static bool control_commands_settled(uint8_t mask);
 static const char *control_action_name(uint8_t action);
 static void dict_store_dynamic_key(mp_obj_t dict, const char *key, mp_obj_t value);

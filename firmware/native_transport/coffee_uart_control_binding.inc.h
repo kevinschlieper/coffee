@@ -247,7 +247,7 @@ static mp_obj_t coffee_uart_control_service(size_t n_args,
     // Finish reading VM bytes under the GIL. The command can then wait
     // for other owners using only the decoded request and its digest.
     uint8_t fingerprint[32];
-    if (!control_request_fingerprint(5, NULL, 0, payload.buf, payload.len, fingerprint)) {
+    if (!coffee_uart_control_service_fingerprint(payload.buf, payload.len, fingerprint)) {
         heap_caps_free(request);
         control_raise_native_error(COFFEE_UART_CONTROL_NATIVE_DIGEST);
     }

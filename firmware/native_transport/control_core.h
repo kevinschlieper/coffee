@@ -271,19 +271,19 @@ extern "C" {
 
 extern const size_t coffee_control_core_bytes;
 coffee_control_authority_t coffee_control_authority(const coffee_control_core_t *core);
+#ifndef ESP_PLATFORM
 uint8_t coffee_control_owner_mask(const coffee_control_core_t *core, uint32_t owner);
 bool coffee_control_session_matches(const coffee_control_core_t *core, const char *id);
 bool coffee_control_active_session(const coffee_control_core_t *core,
     char out[COFFEE_CONTROL_SESSION_ID_BYTES]);
-#ifndef ESP_PLATFORM
 bool coffee_control_detach(coffee_control_core_t *core, coffee_control_request_ledger_t *ledger);
-#endif
 void coffee_control_sync_receipt(const coffee_control_core_t *core,
     coffee_control_request_ledger_t *ledger, unsigned direction);
 void coffee_control_snapshot(const coffee_control_core_t *core,
     uint64_t now_us, coffee_uart_control_status_t *out);
 bool coffee_control_auto_stop_valid(const coffee_control_core_t *core,
     const coffee_control_service_request_t *request, uint8_t offset, uint8_t mask);
+#endif
 void coffee_control_core_init(coffee_control_core_t *core);
 #ifndef ESP_PLATFORM
 coffee_control_result_t coffee_control_open(
@@ -295,7 +295,6 @@ coffee_control_result_t coffee_control_open_with_role(
     const char *runtime_id, const char *profile_revision,
     uint32_t run_generation, uint64_t now_us, uint32_t lease_ms,
     bool service_session);
-#endif
 bool coffee_control_admit(
     coffee_control_core_t *core, coffee_control_request_ledger_t *ledger,
     const char session_id[COFFEE_CONTROL_SESSION_ID_BYTES],
@@ -303,6 +302,7 @@ bool coffee_control_admit(
     const char profile_revision[COFFEE_CONTROL_PROFILE_REVISION_BYTES],
     uint32_t run_generation, uint64_t now_us, uint32_t lease_ms,
     bool service_session, bool *wake);
+#endif
 coffee_control_result_t coffee_control_startup_prime_claim(
     coffee_control_core_t *core, uint64_t now_us, uint32_t setup_timeout_us,
     uint32_t *generation_out);
@@ -318,6 +318,7 @@ bool coffee_control_startup_prime_release(
 bool coffee_control_startup_prime_generated_command_allowed(
     coffee_control_core_t *core, coffee_direction_t direction,
     uint64_t now_us);
+#ifndef ESP_PLATFORM
 coffee_control_result_t coffee_control_close(coffee_control_core_t *core,
                                                const char *session_id);
 coffee_control_result_t coffee_control_publish(
@@ -360,7 +361,6 @@ coffee_control_result_t coffee_control_inject(
     coffee_control_core_t *core, const char *session_id,
     coffee_direction_t direction, const uint8_t *frame, size_t length,
     uint32_t request_id, uint64_t now_us, uint32_t deadline_ms);
-#ifndef ESP_PLATFORM
 bool coffee_control_take_injection(coffee_control_core_t *core,
                                    coffee_direction_t direction,
                                    uint32_t boundary_frame_id,
@@ -370,10 +370,8 @@ void coffee_control_finish_injection(coffee_control_core_t *core,
                                      coffee_direction_t direction,
                                      uint32_t request_id, size_t enqueued,
                                      bool complete, bool cancelled);
-#endif
 bool coffee_control_validate_descriptor(
     const coffee_control_descriptor_t *descriptor);
-#ifndef ESP_PLATFORM
 bool coffee_control_validate_frame(
     const coffee_control_descriptor_t *descriptor,
     const uint8_t *frame, size_t length);
@@ -383,10 +381,12 @@ bool coffee_control_decode_plan(const uint8_t *bytes, size_t length,
 bool coffee_control_decode_service_request(
     const uint8_t *bytes, size_t length,
     coffee_control_service_request_t *request);
+#ifndef ESP_PLATFORM
 coffee_control_result_t coffee_control_apply_service_request(
     coffee_control_core_t *core, const char *session_id,
     const coffee_control_service_request_t *request, uint64_t now_us,
     uint64_t *expires_us_out);
+#endif
 // Publish under the control lock. Rust takes the state lock only to
 // commit the derived routes. Readers already hold the state lock.
 #ifdef ESP_PLATFORM
@@ -395,8 +395,8 @@ void coffee_uart_lock_state(bool enter);
 #else
 void coffee_control_publish_routes(const coffee_control_core_t *core, void (*lock)(bool));
 #endif
-uint8_t coffee_control_owned_mask(void);
 #ifndef ESP_PLATFORM
+uint8_t coffee_control_owned_mask(void);
 bool coffee_control_direction_enabled(const coffee_control_core_t *core,
                                       coffee_direction_t direction);
 #endif
@@ -423,13 +423,12 @@ bool coffee_control_authorize_event(coffee_control_core_t *core,
                                     uint64_t now_us);
 void coffee_control_complete_event(coffee_control_core_t *core,
                                    const coffee_control_event_t *event);
+#ifndef ESP_PLATFORM
 coffee_control_result_t coffee_control_poll(
     coffee_control_core_t *core, uint8_t limit, coffee_control_poll_t *poll);
 uint32_t coffee_control_generation(const coffee_control_core_t *core);
-#ifndef ESP_PLATFORM
 bool coffee_control_request_ledger_reset(
     coffee_control_request_ledger_t *ledger, const char *session_id);
-#endif
 coffee_control_request_result_t coffee_control_request_begin(
     coffee_control_request_ledger_t *ledger, const char *session_id,
     uint8_t operation, uint32_t request_id, const uint8_t fingerprint[32],
@@ -437,6 +436,7 @@ coffee_control_request_result_t coffee_control_request_begin(
 coffee_control_request_receipt_t *coffee_control_request_find(
     coffee_control_request_ledger_t *ledger, const char *session_id,
     uint32_t request_id);
+#endif
 
 #ifdef __cplusplus
 }

@@ -710,37 +710,10 @@ int main() {
         native = (CORE_DIR / "coffee_uart_control_native.inc.h").read_text(
             encoding="utf-8")
 
-        def function_body(start_marker, end_marker):
-            start = native.index(start_marker)
-            end = native.index(end_marker, start)
-            return native[start:end]
-
-        enum_start = native.index("typedef enum {")
-        enum_end = native.index("} coffee_uart_control_native_error_t;", enum_start)
-        enum = native[enum_start:enum_end + len("} coffee_uart_control_native_error_t;")]
-        session_match = function_body(
-            "static bool control_session_matches_locked(",
-            "static void control_encode_u32(")
-        encode = function_body("static void control_encode_u32(",
-                               "static bool control_request_fingerprint(")
-        fingerprint = function_body(
-            "static bool control_request_fingerprint(",
-            "static coffee_control_request_result_t control_receipt_begin(")
-        receipt_begin = function_body(
-            "static coffee_control_request_result_t control_receipt_begin(",
-            "static coffee_control_request_receipt_t *control_receipt_find(")
-        receipt_find = function_body(
-            "static coffee_control_request_receipt_t *control_receipt_find(",
-            "static void control_sync_injection_receipt(")
-        injection_receipt = function_body(
-            "static void control_sync_injection_receipt(",
-            "static coffee_uart_control_native_error_t coffee_uart_control_open_native(")
-        inject = function_body(
-            "static coffee_uart_control_native_error_t coffee_uart_control_inject_native(",
-            "static coffee_uart_control_native_error_t coffee_uart_control_renew_native(")
-        receipt = function_body(
-            "static coffee_uart_control_native_error_t coffee_uart_control_receipt_native(",
-            "static coffee_uart_control_native_error_t coffee_uart_control_poll_native(")
+        digest = extract_function(native, "bool coffee_control_hash(")
+        source = read_native_source("coffee_uart.c")
+        ports = "\n".join(extract_function(source, fn) for fn in
+            ("void *coffee_signal_take(", "void coffee_signal_give(", "void *coffee_workspace_ledger("))
 
         witness = r'''
 #include "control_core.h"
@@ -769,7 +742,7 @@ static void mbedtls_sha256_free(mbedtls_sha256_context *) {}
 
 
 
-''' + enum + r'''
+#include "control_requests.h"
 struct {
     void *control_lock;
     coffee_control_core_t *control_core;
@@ -789,10 +762,11 @@ static void xSemaphoreGive(void *lock) {
     assert(lock == coffee_uart.control_lock && control_lock_held);
     control_lock_held = false;
 }
-static int64_t esp_timer_get_time(void) { return 9000; }
-
-
-''' + session_match + encode + fingerprint + receipt_begin + receipt_find + injection_receipt + inject + receipt + r'''
+static void control_sync_owned_mask_locked() { assert(false); }
+extern "C" uint64_t coffee_brew_tick(void) { return 9000; }
+extern "C" {
+''' + ports + digest + r'''
+}
 int main() {
     coffee_control_core_t core = {};
     auto pending = [&]() {
@@ -860,7 +834,7 @@ int main() {
             caller.write_text(witness, encoding="utf-8")
             built = subprocess.run([
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                "-I", str(CORE_DIR), str(caller), *rust_link_args(), "-o", str(binary)],
+                "-I", str(CORE_DIR), str(caller), *rust_link_args(feature="requests-host", discard_unused=True), "-o", str(binary)],
                 text=True, capture_output=True, check=False)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], text=True,
@@ -1085,38 +1059,12 @@ int main() {
                                        timeout=5)
             self.assertEqual(completed.returncode, 0, completed.stderr)
 
-    def test_every_ownership_mutation_publishes_cache_before_unlock(self):
-        source = read_native_source((CORE_DIR / "coffee_uart.c"))
-
-        def body(start_marker, end_marker):
-            start = source.index(start_marker)
-            end = source.index(end_marker, start)
-            return source[start:end]
-
-        functions = (
-            ("control_publish",
-             body("static coffee_uart_control_native_error_t coffee_uart_control_publish_native(",
-                  "\nstatic bool control_auto_stop_program_valid(")),
-            ("control_service",
-             body("static coffee_uart_control_native_error_t coffee_uart_control_service_native(",
-                  "\nstatic coffee_uart_control_native_error_t coffee_uart_control_inject_native(")),
-            ("control_close",
-             body("static coffee_uart_control_native_error_t coffee_uart_control_close_native(",
-                  "\nstatic coffee_uart_control_native_error_t coffee_uart_control_status_native(")),
-        )
-        for name, function in functions:
-            with self.subTest(owner=name):
-                self.assertLess(function.rindex("control_sync_owned_mask_locked();"),
-                                function.rindex("xSemaphoreGive(coffee_uart.control_lock)"))
-
     def test_control_wait_releases_gil_before_wait_and_reacquires_after_locks(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source((CORE_DIR / "coffee_uart.c"))
         settle_start = source.index("static bool generated_commands_settled_locked(")
-        settle_end = source.index(
-            "\nstatic coffee_uart_control_native_error_t "
-            "coffee_uart_control_publish_fingerprint(", settle_start)
+        settle_end = source.index("\nbool coffee_uart_preinfusion_update(", settle_start)
         settling = source[settle_start:settle_end]
         adapter = source[source.index("static unsigned binding_calls;"):
                          source.index("\nstatic void state_lock(void) {")]
@@ -2655,12 +2603,6 @@ int main() {
             "\nstatic MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_uart_control_poll_obj",
             poll_start)
         poll = source[poll_start:poll_end]
-        poll_native_start = source.index(
-            "static coffee_uart_control_native_error_t "
-            "coffee_uart_control_poll_native(")
-        poll_native_end = source.index(
-            "\nbool coffee_uart_control_auto_stop_cancel(", poll_native_start)
-        poll_native = source[poll_native_start:poll_native_end]
         scratch_start = source.index(
             "static void *coffee_uart_binding_scratch_alloc(")
         scratch_end = source.index(
@@ -2681,10 +2623,6 @@ int main() {
                         poll.index("nlr_push(&nlr)"))
         self.assertIn("nlr_jump(exception)", poll)
         self.assertIn("heap_caps_free(poll)", poll)
-        self.assertLess(poll_native.index("xSemaphoreTake(coffee_uart.control_lock"),
-                        poll_native.index("coffee_control_poll("))
-        self.assertLess(poll_native.index("coffee_control_poll("),
-                        poll_native.rindex("xSemaphoreGive(coffee_uart.control_lock)"))
         self.assertIn("MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT", scratch_allocator)
         self.assertIn("MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT", scratch_allocator)
 

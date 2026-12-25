@@ -1,5 +1,7 @@
 //! Two-port control owner. Decode plans into caller storage, pin the selected
 //! bank per candidate, and authorize output again under the transport lock.
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use requests::cancel_stop;
 mod layout;
 pub(crate) use authority::{
     coffee_control_authorize_event as authorize, coffee_control_complete_event as complete,
@@ -12,6 +14,7 @@ pub(crate) use runtime::coffee_control_sync_receipt as sync_receipt;
 pub(crate) use sessions::finish_injection;
 
 mod ledger;
+#[cfg(not(target_arch = "xtensa"))]
 mod ledger_adapter;
 #[cfg(not(target_arch = "xtensa"))]
 mod probe;
@@ -43,6 +46,10 @@ impl Signal {
         (self.min..=self.max).contains(&value).then_some(value)
     }
 }
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+mod request_adapter;
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+mod requests;
 mod runtime;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 pub(crate) use runtime::coffee_control_detach as clear_client;
@@ -216,11 +223,13 @@ mod owners;
 mod prime;
 mod program;
 mod service;
+#[cfg(not(target_arch = "xtensa"))]
 mod service_adapter;
 mod sessions;
+#[cfg(not(target_arch = "xtensa"))]
 mod sessions_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
-mod signal_adapter;
+pub(crate) mod signal_adapter;
 
 const LCC: usize = 0;
 const GICAR: usize = 1;
@@ -332,6 +341,7 @@ pub extern "C" fn coffee_control_direction_enabled(c: Option<&Core>, d: u32) -> 
     c.is_some_and(|c| c.direction_enabled(d as usize))
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 impl Core {
     unsafe fn matches(&self, id: *const u8) -> bool {
         unsafe { name(id, 64) }.is_some_and(|id| matches_id(&self.session.session_id, id))

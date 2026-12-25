@@ -1953,28 +1953,15 @@ int main() {
             shutil.which("gcc")
         self.assertIsNotNone(c_compiler)
         source = read_native_source((ROOT / "firmware/native_transport/coffee_uart.c"))
-        start = source.index("static bool control_auto_stop_program_valid(")
-        end = source.index(
-            "static coffee_uart_control_native_error_t "
-            "coffee_uart_control_service_native(", start)
-        admission_helpers = source[start:end]
-        publish = extract_function(source, "static coffee_uart_control_native_error_t coffee_uart_control_publish_native(")
-        settlement = source[source.index("static bool generated_commands_settled_locked("):
-                            source.index("static coffee_uart_control_native_error_t coffee_uart_control_publish_fingerprint(")]
-        handler_end = source.index(
-            "\nstatic coffee_uart_control_native_error_t "
-            "coffee_uart_control_inject_native(", end)
-        handler = source[end:handler_end]
+        # Exercise the actual Rust owner with only platform I/O replaced.
+        handlers = ("void coffee_uart_lock_state(", "static void control_sync_owned_mask_locked(void) {",
+                    "static bool generated_commands_settled_locked(", "static bool control_claim_pending_begin(",
+                    "static bool control_claim_pending_end(", "static bool control_commands_settled(uint8_t mask) {",
+                    "void *coffee_signal_take(", "void coffee_signal_give(", "void *coffee_workspace_ledger(",
+                    "bool coffee_signal_begin(", "bool coffee_signal_settle(", "bool coffee_signal_end(",
+                    "bool coffee_control_transmit(")
+        ports = "\n".join(extract_function(source, signature) for signature in handlers)
         service = extract_function(source, "static mp_obj_t coffee_uart_control_service(")
-        cancel_start = source.index(
-            "bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id) {")
-        cancel_end = source.index("\nbool coffee_uart_preinfusion_update(", cancel_start)
-        cancel = source[cancel_start:cancel_end]
-        types_end = source.index("} coffee_uart_control_native_error_t;") + len("} coffee_uart_control_native_error_t;")
-        types_start = source.rindex("typedef enum {", 0, types_end)
-        handler_types = source[types_start:types_end]
-        receipt_start = source.index("static coffee_control_request_result_t control_receipt_begin(")
-        receipt = source[receipt_start:source.index("\n}", receipt_start) + 2]
         harness = r'''
 #include "control_core.h"
 #include "generated_commands.h"
@@ -1986,6 +1973,7 @@ int main() {
 #include <stdio.h>
 #include <string.h>
 
+#include "control_requests.h"
 static coffee_control_core_t s_core;
 #define COFFEE_CONTROL_CORE s_core
 typedef void *SemaphoreHandle_t;
@@ -2016,7 +2004,16 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t lock, uint32_t timeout) {
         return 1;
     }
     assert(timeout == portMAX_DELAY);
-    if (++acquisitions == 2 && fault == CONTROL_BUSY) return 0;
+    if (++acquisitions == 2) {
+        if (fault == CONTROL_BUSY) return 0;
+        if (fault == REATTACHED) {
+            // Complete a real handoff before resuming the old request.
+            assert(coffee_control_close(&s_core, "service-session") == COFFEE_CONTROL_OK);
+            assert(coffee_control_open_with_role(&s_core, "replacement", "runtime-a",
+                "profile-a", 1, 1500, 60000, true) == COFFEE_CONTROL_OK);
+            assert(coffee_control_request_ledger_reset(&coffee_uart.control_ledger, "replacement"));
+        }
+    }
     assert(!s_control_lock_held);
     s_control_lock_held = true;
     return 1;
@@ -2028,12 +2025,15 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t lock) {
         tx_held[port] = false;
         return 1;
     }
-    assert(s_control_lock_held);
+    assert(s_control_lock_held && !state_held);
+    if (fault == NORMAL && acquisitions >= 2) {
+        // The workers must see both route changes before unlock.
+        for (unsigned d=0; d<2; ++d)
+            assert(((coffee_control_owned_mask() >> d) & 1) ==
+                coffee_control_direction_enabled(&s_core, d));
+    }
     s_control_lock_held = false;
     return 1;
-}
-void control_sync_owned_mask_locked(void) {
-    assert(s_control_lock_held);
 }
 static bool s_admit_result;
 static uint32_t s_admit_calls;
@@ -2042,22 +2042,21 @@ uint64_t esp_timer_get_time(void) { return s_now_us; }
 bool coffee_data_plane_pump_strength_auto_stop_admit(
     const char *shot_id, uint32_t owner_id, uint32_t run_generation,
     uint32_t lifecycle_epoch, uint64_t admitted_us);
-static bool control_session_matches_locked(const char *id) {
-    assert(s_control_lock_held);
-    return !(fault == REATTACHED && acquisitions > 1) &&
-        strcmp(id, "service-session") == 0;
-}
-static bool control_request_fingerprint(uint8_t op, const uint8_t *meta, size_t meta_len,
+uint64_t coffee_brew_tick(void) { return s_now_us; }
+bool coffee_control_hash(const uint8_t prefix[9], const uint8_t *meta, size_t meta_len,
         const uint8_t *payload, size_t bytes, uint8_t digest[32]) {
-    assert(meta == NULL && meta_len == 0 && bytes == 9 && !s_control_lock_held);
+    (void)meta;
+    const uint8_t op=prefix[0];
+    const uint8_t expected[9] = {5,0,0,0,0,9,0,0,0};
+    assert(!memcmp(prefix, expected, 9) && meta_len == 0 && bytes == 9 && !s_control_lock_held);
     assert(op == 5 && !memcmp(payload, "CSG1", 4));
     memset(digest, 0, 32);
     digest[0] = op;
     digest[1] = payload[4];
     return true;
 }
-static void coffee_data_plane_pump_strength_startup_notify(void) {}
-''' + "\n".join((handler_types, receipt, settlement, publish, admission_helpers, cancel, handler)) + r'''
+void coffee_data_plane_pump_strength_startup_notify(void) {}
+''' + ports + r'''
 
 bool coffee_data_plane_pump_strength_auto_stop_admit(
     const char *shot_id, uint32_t owner_id, uint32_t run_generation,
@@ -2155,7 +2154,7 @@ static bool feed_gicar(coffee_control_core_t *core, uint64_t *clock,
         (event.output[button->offset] & button->mask) == 0;
 }
 
-static void init_core(void) {
+static void reset_core(bool service) {
     coffee_control_core_init(&COFFEE_CONTROL_CORE);
     assert(coffee_control_request_ledger_reset(&coffee_uart.control_ledger, "service-session"));
     coffee_uart.control_lock = (SemaphoreHandle_t)(uintptr_t)1;
@@ -2165,8 +2164,11 @@ static void init_core(void) {
     acquisitions = 0;
     assert(coffee_control_open_with_role(&COFFEE_CONTROL_CORE,
         "service-session", "runtime-a", "profile-a", 1, 1000, 60000,
-        true) == COFFEE_CONTROL_OK);
+        service) == COFFEE_CONTROL_OK);
+    control_sync_owned_mask_locked();
 }
+
+static void init_core(void) { reset_core(true); }
 
 static coffee_control_request_receipt_t submit(const coffee_control_service_request_t *request) {
     const uint8_t digest[32] = {5, COFFEE_CONTROL_SERVICE_PROGRAM};
@@ -2240,7 +2242,7 @@ int main(int argc, char **argv) {
                 "-I", str(ROOT / "firmware/native_transport"),
                 "-I", str(ROOT / "tools/native_transport"),
                 str(harness_path),
-                *rust_link_args(),
+                *rust_link_args(feature="requests-host", discard_unused=True),
                 "-o", str(executable)], cwd=ROOT, text=True,
                 capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0,

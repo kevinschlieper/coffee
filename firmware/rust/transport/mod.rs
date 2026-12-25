@@ -6,7 +6,7 @@ mod profile;
 mod command {
     include!(concat!(env!("OUT_DIR"), "/command_admission.rs"));
 }
-mod receipt_adapter;
+pub(crate) mod receipt_adapter;
 pub(crate) use receipt_adapter::locked as with_commands_locked;
 mod receipts;
 pub(crate) mod run;
