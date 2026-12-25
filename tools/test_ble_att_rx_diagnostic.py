@@ -392,7 +392,7 @@ int main(void) {{
             tmp = Path(directory)
             (tmp / "birth.inc").write_text(source[birth_start:birth_end])
             (tmp / "gap.inc").write_text(source[connect:end])
-            current = source.index("static bool link_diag_event_is_current(")
+            current = source.index("bool coffee_scale_actual(")
             params = source.index("static void link_diag_copy_params(", current)
             actual = source.index("static void link_diag_record_actual_event(", params)
             (tmp / "link.inc").write_text(

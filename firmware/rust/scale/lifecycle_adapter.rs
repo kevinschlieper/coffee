@@ -54,6 +54,7 @@ unsafe extern "C" fn coffee_scale_lifecycle_begin_attempt_locked(generation: u32
     unsafe { locked(|o| o.begin_attempt(generation)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_link_diag_current_locked(
     handle: u16,

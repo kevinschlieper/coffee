@@ -4,21 +4,13 @@ static uint16_t uuid16_value(const ble_uuid_any_t *uuid) {
 }
 
 #ifdef COFFEE_BLE_ATT_RX_DIAG
-static bool link_diag_event_is_current(uint16_t handle, uint32_t generation,
-                                       bool allow_pending_attempt) {
-    portENTER_CRITICAL(&owner_mux);
-    bool current = coffee_scale_link_diag_current_locked(handle, generation,
-                                             allow_pending_attempt);
-    portEXIT_CRITICAL(&owner_mux);
-    return current;
-}
-
-static bool link_diag_actual_connection(uint16_t handle,
-        coffee_scale_link_diag_actual_t *actual) {
+bool coffee_scale_actual(coffee_scale_link_diag_event_t *event) {
+    uint16_t handle = event->connection_handle;
+    coffee_scale_link_diag_actual_t *actual = &event->data.actual;
     struct ble_gap_conn_desc desc = { 0 };
     /* Called from the GAP callback without owner_mux; the pinned NimBLE API
      * takes its own host lock while reading the live descriptor. */
-    if (actual == NULL || ble_gap_conn_find(handle, &desc) != 0) return false;
+    if (ble_gap_conn_find(handle, &desc) != 0) return false;
     actual->interval = desc.conn_itvl;
     actual->latency = desc.conn_latency;
     actual->supervision_timeout = desc.supervision_timeout;
@@ -45,7 +37,6 @@ static void link_diag_record_update_request(uint8_t kind, uint16_t handle,
         uint32_t generation, uint64_t time_us,
         const struct ble_gap_upd_params *peer,
         const struct ble_gap_upd_params *self) {
-    if (!link_diag_event_is_current(handle, generation, true)) return;
     coffee_scale_link_diag_event_t event = { 0 };
     event.time_us = time_us;
     event.generation = generation;
@@ -59,30 +50,18 @@ static void link_diag_record_update_request(uint8_t kind, uint16_t handle,
         link_diag_copy_params(&event.data.update_request.self, self);
         event.flags |= COFFEE_SCALE_LINK_DIAG_SELF_PARAMS_VALID;
     }
-    portENTER_CRITICAL(&owner_mux);
-    if (coffee_scale_link_diag_current_locked(handle, generation, true)) {
-        (void)coffee_scale_link_diag_record(&event);
-    }
-    portEXIT_CRITICAL(&owner_mux);
+    coffee_scale_link_event(&event);
 }
 
 static void link_diag_record_actual_event(uint8_t kind, uint16_t handle,
         uint32_t generation, int32_t status, uint64_t time_us) {
-    if (!link_diag_event_is_current(handle, generation, true)) return;
     coffee_scale_link_diag_event_t event = { 0 };
     event.time_us = time_us;
     event.generation = generation;
     event.connection_handle = handle;
     event.kind = kind;
     event.status = status;
-    if (status == 0 && link_diag_actual_connection(handle, &event.data.actual)) {
-        event.flags |= COFFEE_SCALE_LINK_DIAG_ACTUAL_VALID;
-    }
-    portENTER_CRITICAL(&owner_mux);
-    if (coffee_scale_link_diag_current_locked(handle, generation, true)) {
-        (void)coffee_scale_link_diag_record(&event);
-    }
-    portEXIT_CRITICAL(&owner_mux);
+    coffee_scale_link_event(&event);
 }
 #endif
 

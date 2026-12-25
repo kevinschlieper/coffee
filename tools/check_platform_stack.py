@@ -139,6 +139,7 @@ _RADIO_WAKE = _RADIO_CLOCK | {"coffee_scale_signal_manager"}
 DIAGNOSTIC_IMPORTS = {
     "coffee_scale_probe": _RADIO_LOCK | {"coffee_scale_request_queue_ready",
         "coffee_scale_send_request_locked", "coffee_scale_signal_manager"},
+    "coffee_scale_link_event": _RADIO_LOCK | {"coffee_scale_actual"},
     "coffee_scale_birth": _RADIO_CLOCK,
     "coffee_trace_arm": _RADIO_WAKE | {"coffee_trace_allocate", "coffee_trace_release"},
     "coffee_trace_stop": _RADIO_WAKE,

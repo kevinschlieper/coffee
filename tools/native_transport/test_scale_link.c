@@ -146,7 +146,7 @@ static int startup(uint8_t command, coffee_radio_turn_t *turn) {
             .timeout_us = 5000, .timeout = TIMEOUT, .invalid = -1, .invalid_argument = -2,
             .already = ALREADY, .done = DONE, .cid = 4,
             .notify_flag = 16, .write_flag = 8,
-            .service = 1, .notify = 2, .command = 3, .cccd = 4,
+            .service = 1, .notify = 2, .command = 3, .cccd = 4, .terminate_reason = 0x13,
         };
         return 1;
     case COFFEE_RADIO_FENCE:
@@ -186,9 +186,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn,
     case COFFEE_RADIO_STOP_SCAN:
         assert(!owner_mux && turn->link.connection == 8 && turn->link.generation == 42);
         assert(coffee_scale_fence_locked(8, 42));
-        coffee_scale_link_diag_init();
-        coffee_scale_link_diag_record_termination(10100, 8, 42,
-            COFFEE_SCALE_LINK_DIAG_ORIGIN_MANUAL_SCAN, 0x13, 0);
+        assert(turn->config.terminate_reason == 0x13);
         return 0;
     case COFFEE_RADIO_RECORD:
         if (event->reason == COFFEE_SHOT_SCALE_REASON_STREAM_READY) {
@@ -475,6 +473,7 @@ int main(void) {
         memset(&seen, 0, sizeof(seen));
         coffee_scale_lifecycle_reset_host();
         assert(coffee_scale_lifecycle_request_start_locked(100));
+        coffee_scale_link_diag_init();
         coffee_scale_task(&driver);
         assert(tares == (scenario == LOCAL));
         if (scenario == EARLY) {
@@ -494,6 +493,9 @@ int main(void) {
             coffee_scale_link_diag_snapshot_t history;
             coffee_scale_link_diag_snapshot(&history);
             assert(history.status.count == 2 && !history.status.pending_active);
+            assert(history.events[0].kind == COFFEE_SCALE_LINK_DIAG_TERMINATE_ATTEMPT);
+            assert(history.events[0].origin == COFFEE_SCALE_LINK_DIAG_ORIGIN_MANUAL_SCAN);
+            assert(history.events[0].requested_reason == 0x13);
             assert(history.events[1].kind == COFFEE_SCALE_LINK_DIAG_DISCONNECT);
             assert(history.events[1].flags & COFFEE_SCALE_LINK_DIAG_TERMINATION_MATCHED);
             scale_candidate_t rows[COFFEE_BLE_MAX_CANDIDATES];

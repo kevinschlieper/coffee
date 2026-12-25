@@ -103,19 +103,18 @@ _Static_assert(sizeof(coffee_scale_link_diag_status_t) == 24U &&
                sizeof(coffee_scale_link_diag_snapshot_t) <= COFFEE_SCALE_LINK_DIAG_BYTES_MAX,
                "link diagnostic snapshot ABI");
 
-/* These helpers do not allocate or lock. The owner serializes state access
- * with owner_mux; snapshot sorting is performed after the detached copy. */
+/* The Rust callback owns the lifecycle checks around the driver lookup. */
+bool coffee_scale_actual(coffee_scale_link_diag_event_t *event);
+void coffee_scale_link_event(coffee_scale_link_diag_event_t *event);
+#ifndef __XTENSA__
 void coffee_scale_link_diag_init(void);
 bool coffee_scale_link_diag_current_locked(uint16_t handle, uint32_t generation, bool pending);
-#ifndef __XTENSA__
 void coffee_scale_link_diag_status(coffee_scale_link_diag_status_t *out);
-#endif
 uint32_t coffee_scale_link_diag_record(const coffee_scale_link_diag_event_t *event);
 void coffee_scale_link_diag_record_termination(
     uint64_t time_us,
     uint16_t connection_handle, uint32_t generation, uint8_t origin,
     uint8_t requested_reason, int32_t result);
-#ifndef __XTENSA__
 void coffee_scale_link_diag_record_disconnect(
     uint64_t time_us,
     uint16_t connection_handle, uint32_t generation, int32_t reason);
@@ -123,6 +122,7 @@ void coffee_scale_link_diag_record_termination_failure(
     uint64_t time_us,
     uint16_t connection_handle, uint32_t generation, int32_t status);
 #endif
+/* Copy under owner_mux, then sort the detached copy after release. */
 void coffee_scale_link_diag_snapshot(
     coffee_scale_link_diag_snapshot_t *snapshot);
 void coffee_scale_link_diag_sort_snapshot(

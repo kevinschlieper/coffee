@@ -16,7 +16,9 @@ mod capture_adapter;
 mod client;
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 mod client_adapter;
+#[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
 mod diagnostics;
+#[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
 mod diagnostics_adapter;
 mod gatt;
 mod handoff;

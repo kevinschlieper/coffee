@@ -98,7 +98,7 @@ class NativeOwnerSeamTests(unittest.TestCase):
         self.assertTrue(gap.rstrip().endswith("return 0;"))
         self.assertIn("link_diag_record_update_request", gap)
         actual = function_body(NATIVE,
-            "static bool link_diag_actual_connection(")
+            "bool coffee_scale_actual(")
         self.assertIn("ble_gap_conn_find(handle, &desc)", actual)
 
     def test_native_module_is_staged_and_links_the_existing_idf_bt_owner(self):

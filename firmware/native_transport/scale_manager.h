@@ -105,6 +105,7 @@ typedef struct {
     uint16_t notify;
     uint16_t command;
     uint16_t cccd;
+    uint8_t terminate_reason;
 } coffee_radio_config_t;
 
 typedef struct {

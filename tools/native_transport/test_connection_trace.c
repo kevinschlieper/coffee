@@ -29,9 +29,15 @@ struct ble_gap_conn_desc {
     uint8_t role;
     struct { uint8_t encrypted, authenticated, bonded, authorize, key_size; } sec_state;
 };
+static bool expire_attempt;
 static unsigned lookups;
 static int ble_gap_conn_find(uint16_t handle, struct ble_gap_conn_desc *desc) {
     assert(!owner_mux && handle == 0x77);
+    if (expire_attempt) {
+        portENTER_CRITICAL(&owner_mux);
+        assert(coffee_scale_lifecycle_take_connection_attempt_locked(31, false));
+        portEXIT_CRITICAL(&owner_mux);
+    }
     ++lookups;
     desc->conn_itvl = 24;
     desc->sec_state.encrypted = 1;
@@ -83,6 +89,14 @@ int main(void) {
     scale_connect();
     assert(coffee_scale_lifecycle_transition_locked(COFFEE_SCALE_CONNECTING,
         COFFEE_SCALE_STAGE_CONNECT, 11));
+    // A competing cancellation while NimBLE holds its own lock must not
+    // attach a stale descriptor to the history of the next connection.
+    assert(coffee_scale_lifecycle_begin_attempt_locked(31));
+    expire_attempt = true;
+    link_diag_record_actual_event(COFFEE_SCALE_LINK_DIAG_CONNECT, 0x77, 31, 0, 90);
+    expire_attempt = false;
+    assert(lookups == 1);
+    lookups = 0;
     assert(coffee_scale_lifecycle_begin_attempt_locked(30));
     now = 100;
     coffee_trace_receipt_t reply;

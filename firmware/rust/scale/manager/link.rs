@@ -138,7 +138,7 @@ impl Manager<'_> {
                 } else {
                     (STOP_SELECT, CONNECT_STAGE)
                 };
-                let result = self.io(command);
+                let result = self.terminate(command);
                 if result != 0 {
                     with_lifecycle(|owner| owner.fail(stage, result));
                 }
@@ -152,6 +152,24 @@ impl Manager<'_> {
         }
     }
 
+    fn terminate(&mut self, command: u8) -> i32 {
+        let status = self.io(command);
+        #[cfg(any(
+            all(target_arch = "xtensa", feature = "ble-diagnostics"),
+            feature = "scale-host"
+        ))]
+        {
+            self.io(CLOCK);
+            let origin = match command {
+                STOP_SCAN => 2,
+                STOP_SELECT => 3,
+                _ => 1,
+            };
+            super::super::diagnostics_adapter::terminated(self.turn, origin, status);
+        }
+        status
+    }
+
     #[inline(never)]
     fn retry(&mut self) {
         self.io(CLOCK);
@@ -162,7 +180,7 @@ impl Manager<'_> {
         ) {
             self.turn.link.connection = handle;
             self.turn.link.generation = generation;
-            let status = self.io(TERMINATE);
+            let status = self.terminate(TERMINATE);
             if status != 0 {
                 with_lifecycle(|owner| owner.fail(super::super::lifecycle::CONNECT_STAGE, status));
             }

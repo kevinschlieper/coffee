@@ -149,6 +149,7 @@ impl Owner {
         self.view.status.state == READY && !self.link.disconnecting
     }
 
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     pub(in crate::scale) fn diagnostic_current(
         &self,
         handle: u16,

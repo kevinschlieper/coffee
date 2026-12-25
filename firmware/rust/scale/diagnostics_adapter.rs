@@ -46,11 +46,59 @@ unsafe extern "C" fn coffee_scale_link_diag_init() {
     unsafe { locked(|s| s.history.reset()) }
 }
 
+#[cfg(any(
+    all(target_arch = "xtensa", feature = "ble-diagnostics"),
+    feature = "scale-host"
+))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_scale_link_event(event: &mut Event) {
+    use super::lifecycle_adapter::manager;
+    unsafe extern "C" {
+        safe fn coffee_scale_actual(event: &mut Event) -> bool;
+    }
+    // NimBLE takes its own lock. Never hold owner_mux across the lookup.
+    if event.receive(|e| manager(|o| e.current(o)), |e| coffee_scale_actual(e)) {
+        manager(|owner| {
+            if event.current(owner) {
+                // SAFETY: the same lock protects identity and history.
+                unsafe {
+                    locked(|state| state.history.record(*event));
+                }
+            }
+        });
+    }
+}
+
+#[cfg(any(
+    all(target_arch = "xtensa", feature = "ble-diagnostics"),
+    feature = "scale-host"
+))]
+pub(super) fn terminated(turn: &crate::snapshots::RadioTurn, origin: u8, status: i32) {
+    super::lifecycle_adapter::manager(|_| {
+        // SAFETY: history shares the lifecycle lock. Retain the identity
+        // from the request even if a callback already changed the link.
+        unsafe {
+            locked(|state| {
+                state.history.terminate(
+                    turn.now_us,
+                    turn.link.connection,
+                    turn.link.generation,
+                    origin,
+                    turn.config.terminate_reason,
+                    status,
+                )
+            })
+        }
+    });
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_link_diag_record(event: &Event) -> u32 {
     unsafe { locked(|s| s.history.record(*event)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_link_diag_record_termination(
     time: u64,

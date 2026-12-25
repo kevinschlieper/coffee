@@ -529,6 +529,8 @@ fn main() {
                     ""
                 };
                 if (prefix == "COFFEE_RECORD_" && key != "STORAGE_BYTES")
+                    || (prefix == "COFFEE_TARE_CMD_"
+                        && matches!(key, "READ" | "PLAN" | "ENQUEUED" | "BUSY"))
                     || (prefix == "COFFEE_METER_" && matches!(key, "GRAPH_RESET" | "POINT"))
                     || prefix == "COFFEE_DRIVE_"
                         && matches!(

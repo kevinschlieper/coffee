@@ -70,6 +70,38 @@ pub(super) struct Event {
     data: MaybeUninit<[u16; 8]>,
 }
 
+#[cfg(any(
+    all(target_arch = "xtensa", feature = "ble-diagnostics"),
+    feature = "scale-host"
+))]
+impl Event {
+    pub(super) fn current(&self, owner: &super::lifecycle::Owner) -> bool {
+        owner.diagnostic_current(self.handle, self.generation, true)
+    }
+
+    pub(super) fn receive(
+        &mut self,
+        current: impl FnOnce(&Self) -> bool,
+        lookup: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        match self.kind {
+            // Connect, connection update and encryption change can carry
+            // a live descriptor. A failed operation has no actual values.
+            1 | 4 | 5 if self.status == 0 => {
+                if !current(self) {
+                    return false;
+                }
+                if lookup(self) {
+                    self.flags |= 1; // ACTUAL_VALID
+                }
+            }
+            1..=5 => {}
+            _ => return false,
+        }
+        true
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(super) struct Status {

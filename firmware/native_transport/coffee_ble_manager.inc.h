@@ -17,6 +17,7 @@ int coffee_scale_startup(uint8_t command, coffee_radio_turn_t *turn) {
             .cid = BLE_L2CAP_CID_ATT, .notify_flag = BLE_GATT_CHR_F_NOTIFY,
             .write_flag = BLE_GATT_CHR_F_WRITE, .service = BOOKOO_SERVICE_UUID.value,
             .notify = BOOKOO_NOTIFY_UUID.value, .command = BOOKOO_COMMAND_UUID.value,
+            .terminate_reason = BLE_ERR_REM_USER_CONN_TERM,
             .cccd = BOOKOO_CCCD_UUID.value,
         };
         turn->now_us = (uint64_t)esp_timer_get_time();
@@ -74,9 +75,8 @@ int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn,
     }
     case COFFEE_RADIO_STOP_SCAN:
     case COFFEE_RADIO_STOP_SELECT:
-        return COFFEE_BLE_TERMINATE(turn->link.connection, turn->link.generation,
-            command == COFFEE_RADIO_STOP_SCAN ? COFFEE_SCALE_LINK_DIAG_ORIGIN_MANUAL_SCAN :
-                COFFEE_SCALE_LINK_DIAG_ORIGIN_SELECT, BLE_ERR_REM_USER_CONN_TERM);
+    case COFFEE_RADIO_TERMINATE:
+        return ble_gap_terminate(turn->link.connection, turn->config.terminate_reason);
     case COFFEE_RADIO_CONNECT: {
         ble_addr_t peer = { .type = turn->address_type };
         memcpy(peer.val, turn->address, sizeof(peer.val));
@@ -86,9 +86,6 @@ int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn,
     case COFFEE_RADIO_CLOCK:
         turn->now_us = (uint64_t)esp_timer_get_time();
         break;
-    case COFFEE_RADIO_TERMINATE:
-        return COFFEE_BLE_TERMINATE(turn->link.connection, turn->link.generation,
-            COFFEE_SCALE_LINK_DIAG_ORIGIN_RECONNECT_ERROR, BLE_ERR_REM_USER_CONN_TERM);
 #ifdef COFFEE_BLE_ATT_RX_DIAG
     case COFFEE_RADIO_READBACK:
         return ble_gattc_read(turn->link.connection, turn->handles.cccd,

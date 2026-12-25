@@ -141,25 +141,6 @@ static QueueHandle_t callback_queue;
 static QueueHandle_t request_queue;
 static TaskHandle_t manager_task_handle;
 static TaskHandle_t host_task_handle;
-#ifdef COFFEE_BLE_ATT_RX_DIAG
-
-static int coffee_ble_terminate_with_diag(
-        uint16_t connection, uint32_t generation,
-        coffee_scale_link_diag_origin_t origin, uint8_t reason) {
-    int result = ble_gap_terminate(connection, reason);
-    uint64_t time_us = (uint64_t)esp_timer_get_time();
-    portENTER_CRITICAL(&owner_mux);
-    coffee_scale_link_diag_record_termination(time_us,
-        connection, generation, (uint8_t)origin, reason, result);
-    portEXIT_CRITICAL(&owner_mux);
-    return result;
-}
-#define COFFEE_BLE_TERMINATE(connection, generation, origin, reason) \
-    coffee_ble_terminate_with_diag((connection), (generation), (origin), (reason))
-#else
-#define COFFEE_BLE_TERMINATE(connection, generation, origin, reason) \
-    ble_gap_terminate((connection), (reason))
-#endif
 static int gap_event(struct ble_gap_event *event, void *argument);
 static void startup_deadline_callback(void *argument);
 #include "coffee_ble_event_setup.inc.h"
