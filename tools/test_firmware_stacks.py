@@ -780,20 +780,17 @@ class FirmwareReceiptTests(unittest.TestCase):
         elf = Path(os.environ["COFFEE_DIAG_BUILD_PATH"]) / "micropython.elf"
         receipt = work / "stack-checks/result.json"
         verify_receipt(elf, receipt)
-        # Add a platform callback while keeping the leaf frame and its
-        # retained classification consistent. Even an approved platform
-        # import must not escape a radio diagnostic entry under owner_mux.
+        # Page reads take the radio lock. Adding the storage lock silently
+        # would nest two owners without changing the existing frame sizes.
         evidence = json.loads(receipt.read_text())["rust"]
-        diagnostic = "coffee_scale_att_trace_state"
+        diagnostic = "coffee_scale_att_trace_read"
         if diagnostic in evidence["entry_peaks_bytes"]:
             from tools.check_firmware_stacks import verify_rust_bounds
             node = next(n for n in evidence["functions"].values() if n["name"] == diagnostic)
             lock = next(pc for pc, n in evidence["platform"]["functions"].items()
                         if n["name"] == "coffee_slot_lock")
             node["platform_callees"][lock] = "coffee_slot_lock"
-            node["excludes_external_callback"] = True
-            evidence["retained_at_callback_bytes"][diagnostic] = node["frame_bytes"]
-            with self.assertRaisesRegex(ValueError, "diagnostic entry reaches a platform callback"):
+            with self.assertRaisesRegex(ValueError, "unverified coffee_scale_att_trace_read platform operations"):
                 verify_rust_bounds(evidence)
         creations = json.loads(receipt.read_text())["rust"]["platform"]["task_creations"]
         for task in ("telemetry", "touch", "display", "pump", "body"):
@@ -905,11 +902,15 @@ class FirmwareReceiptTests(unittest.TestCase):
                         rust["platform"]["uart_binding_frames"]["coffee_uart_stop_input_snapshot"] -= 16
                         rust["selected_task_paths"]["Workspace stop input"]["depth_bytes"] -= 16
                     elif change == "shot binding":
-                        # Change the helper retained by the deepest caller
-                        # and the reported sum together. Only the linked
-                        # ENTRY can distinguish these consistent numbers.
-                        rust["platform"]["shot_binding_frames"]["submit_shot_request"] -= 16
-                        rust["selected_task_paths"]["Workspace shot submission"]["depth_bytes"] -= 16
+                        # Change the helper and recompute the maximum of
+                        # all binding paths. Even if a different caller is
+                        # deeper, the linked ENTRY must expose the mismatch.
+                        from tools.check_platform_stack import shot_submission_depth
+                        frames = rust["platform"]["shot_binding_frames"]
+                        frames["submit_shot_request"] -= 16
+                        paths = rust["selected_task_paths"]
+                        paths["Workspace shot submission"]["depth_bytes"] = (
+                            shot_submission_depth(frames, paths))
                     elif change in ("capture JSONL", "thermal calibration", "queue and retry schedule"):
                         rust["selected_task_paths"]["Storage " + change]["available_bytes"] += 2048
                     elif change in rust["storage"]["native_depths"]:

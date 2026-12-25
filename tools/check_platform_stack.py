@@ -55,6 +55,7 @@ DISPATCH = PUMP_CALLBACKS
 # A review read and write share one binding. The two direct callers
 # translate their own errors. All other calls retain the common helper.
 SHOT_SUBMIT = "coffee_data_plane_shot_submit"
+PROFILE_SUBMIT = "coffee_recipe_profile_submit"
 SHOT_HELPER = "submit_shot_request"
 SHOT_BINDINGS = {
     "coffee_uart_" + name: SHOT_HELPER for name in (
@@ -66,7 +67,7 @@ SHOT_BINDINGS = {
         "stop_learning_update", "stop_learning_reset",
     )
 }
-SHOT_BINDINGS.update({"coffee_uart_recipe_profile_save": SHOT_SUBMIT,
+SHOT_BINDINGS.update({"coffee_uart_recipe_profile_save": PROFILE_SUBMIT,
                       "coffee_uart_temperature_learning_reset": SHOT_SUBMIT,
                       SHOT_HELPER: SHOT_SUBMIT})
 
@@ -194,7 +195,7 @@ DIAGNOSTIC_IMPORTS = {
     "coffee_trace_timeout": _RADIO_CLOCK | {"coffee_trace_terminate"},
 }
 DIAGNOSTIC_CLIENTS = set(DIAGNOSTIC_IMPORTS)
-IO_CLIENTS = ({"coffee_cpu_snapshot", "coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.START_JOURNAL | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
+IO_CLIENTS = ({PROFILE_SUBMIT, "coffee_cpu_snapshot", "coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.START_JOURNAL | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
               | HISTORY | FLOW | WORKSPACE | set(CONTROL) | {"coffee_command_submit",
                   "coffee_scale_tare", "coffee_scale_configure", "coffee_cycle_timer",
                   "coffee_scale_report", "coffee_ble_output_stop_snapshot"})
@@ -208,9 +209,12 @@ def shot_submission_depth(frames, paths):
     if (frames.keys() != SHOT_BINDINGS.keys() or
             any(type(n) is not int or n < 16 or n % 16 for n in frames.values())):
         raise ValueError("missing or invalid shot binding frames")
-    prefix = max(frames[name] + (frames[SHOT_HELPER] if target == SHOT_HELPER else 0)
-                 for name, target in SHOT_BINDINGS.items() if name != SHOT_HELPER)
-    return prefix + paths["Platform " + SHOT_SUBMIT]["depth_bytes"]
+    # Profile authoring allocates its detached block before submitting.
+    # Combine each entry with its actual path, including any binding helper.
+    return max(frames[name] + (
+        frames[SHOT_HELPER] + paths["Platform " + SHOT_SUBMIT]["depth_bytes"]
+        if target == SHOT_HELPER else paths["Platform " + target]["depth_bytes"])
+        for name, target in SHOT_BINDINGS.items() if name != SHOT_HELPER)
 
 
 def rom_costs():
@@ -645,14 +649,19 @@ def verify(rust):
     if paths.get("Workspace shot submission") != {
             "depth_bytes": peak, "available_bytes": PRODUCER_CAP}:
         raise ValueError("unverified workspace shot submission depth")
-    submit = reachable([roots[SHOT_SUBMIT]["address"]])
-    required = {"coffee_query_available", "coffee_query_send", "xQueueGenericSend",
-                "coffee_slot_lock", "coffee_slot_clock", "coffee_slot_free"}
-    effects = {graph[pc]["name"] for pc in submit}
-    if missing := required - effects:
-        raise ValueError(f"unverified shot submission operations: {sorted(missing)}")
-    if effects & {"coffee_db_query", "coffee_slot_alloc"}:
-        raise ValueError("shot submission bypasses the storage worker")
+    for name in (SHOT_SUBMIT, PROFILE_SUBMIT):
+        submit = reachable([roots[name]["address"]])
+        required = {"coffee_query_available", "coffee_query_send", "xQueueGenericSend",
+                    "coffee_slot_lock", "coffee_slot_clock", "coffee_slot_free"}
+        effects = {graph[pc]["name"] for pc in submit}
+        if name == PROFILE_SUBMIT:
+            required.update({"coffee_query_allocate", "heap_caps_calloc"})
+        elif "coffee_query_allocate" in effects:
+            raise ValueError("ordinary shot submission allocates a profile")
+        if missing := required - effects:
+            raise ValueError(f"unverified {name} operations: {sorted(missing)}")
+        if effects & {"coffee_db_query", "coffee_slot_alloc"}:
+            raise ValueError(f"{name} bypasses the storage worker")
     for name in HISTORY | FLOW:
         route = reachable([roots[name]["address"]])
         calls = {graph[pc]["name"] for pc in route}

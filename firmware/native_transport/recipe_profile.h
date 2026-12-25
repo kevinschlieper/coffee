@@ -118,6 +118,7 @@ typedef struct {
     uint8_t stage, pump, reason, rule, action;
 } coffee_profile_trace_entry_t;
 
+#ifndef ESP_PLATFORM
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -125,6 +126,7 @@ bool coffee_profile_program_valid(const coffee_profile_program_t *program);
 float coffee_profile_yield_target(const coffee_profile_program_t *program);
 #ifdef __cplusplus
 }
+#endif
 #endif
 
 #endif

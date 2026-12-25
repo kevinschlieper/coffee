@@ -162,44 +162,25 @@ static mp_obj_t coffee_uart_recipe_profile_save(size_t n_args, const mp_obj_t *a
     recipe.target_time_s = shot_optional_real(args[5]);
     recipe.target_temperature_c = shot_optional_real(args[6]);
     const uint32_t kind = shot_uint32(args[7], COFFEE_RECIPE_STAGES, COFFEE_RECIPE_DRAFT);
+    size_t length;
+    const char *text = mp_obj_str_get_data(args[9], &length);
     mp_buffer_info_t program;
     mp_get_buffer_raise(args[8], &program, MP_BUFFER_READ);
-    if (program.len != (kind == COFFEE_RECIPE_STAGES ? sizeof(coffee_profile_program_t) : 0))
-        mp_raise_ValueError(MP_ERROR_TEXT("invalid recipe program length"));
-    size_t length = 0;
-    const char *text = mp_obj_str_get_data(args[9], &length);
-    if (length == 0 || length > COFFEE_RECIPE_PROFILE_MAX_TEXT ||
-        text[0] != '{' || text[length - 1] != '}')
-        mp_raise_ValueError(MP_ERROR_TEXT("invalid recipe profile document"));
-    // The queued request is copied by value. Its profile pointer owns this
-    // allocation, so keep the profile first and the binding request off-stack.
-    struct RecipeWrite {
-        coffee_profile_write_t profile;
-        coffee_shot_request_t request;
-    };
-    struct RecipeWrite *write = (struct RecipeWrite *)
-        coffee_uart_binding_scratch_alloc(sizeof(*write) + length);
-    memset(write, 0, sizeof(*write));
-    coffee_profile_write_t *profile = &write->profile;
-    profile->kind = kind;
-    if (kind == COFFEE_RECIPE_STAGES) {
-        memcpy(&profile->program, program.buf, program.len);
-        if (!coffee_profile_program_valid(&profile->program)) {
-            heap_caps_free(profile);
+    uint32_t job_id;
+    switch (coffee_recipe_profile_submit(&recipe, kind, program.buf, program.len,
+                                         text, length, &job_id)) {
+        case COFFEE_PROFILE_QUEUED: break;
+        case COFFEE_PROFILE_LENGTH:
+            mp_raise_ValueError(MP_ERROR_TEXT("invalid recipe program length"));
+        case COFFEE_PROFILE_DOCUMENT:
+            mp_raise_ValueError(MP_ERROR_TEXT("invalid recipe profile document"));
+        case COFFEE_PROFILE_PROGRAM:
             mp_raise_ValueError(MP_ERROR_TEXT("invalid recipe stage program"));
-        }
-    }
-    profile->text_length = length;
-    profile->text = (char *)(write + 1);
-    memcpy((void *)profile->text, text, length);
-    recipe.profile = profile;
-    write->request.recipe = recipe;
-    write->request.kind = recipe.expected_revision == 0 ?
-        COFFEE_SHOT_REQUEST_RECIPE_CREATE : COFFEE_SHOT_REQUEST_RECIPE_REVISE;
-    const uint32_t job_id = coffee_data_plane_shot_submit(&write->request);
-    if (job_id == 0) {
-        heap_caps_free(profile);
-        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("shot storage request was rejected"));
+        case COFFEE_PROFILE_MEMORY:
+            mp_raise_msg(&mp_type_MemoryError,
+                         MP_ERROR_TEXT("native binding scratch allocation failed"));
+        default:
+            mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("shot storage request was rejected"));
     }
     return mp_obj_new_int_from_uint(job_id);
 }

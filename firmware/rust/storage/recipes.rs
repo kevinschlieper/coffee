@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 use super::sqlite_adapter::{Cursor, Store};
 use crate::{
-    brew::profile::{Program, coffee_profile_program_valid},
+    brew::profile::Program,
     snapshots::{Recipe, RecipeFields, RecipePage},
 };
 use core::{ffi::CStr, mem::MaybeUninit};
@@ -16,7 +16,7 @@ const MISUSE: i32 = 21;
 const CORRUPT: i32 = 11;
 const VICTORIA: u8 = 0;
 pub(super) const STAGES: u8 = 1;
-const DRAFT: u8 = 2;
+pub(super) const DRAFT: u8 = 2;
 type Result<T = ()> = core::result::Result<T, i32>;
 
 pub(super) struct Profile<'a> {
@@ -283,10 +283,7 @@ impl Store {
         if legacy {
             out.version = VERSION as u32;
         }
-        if (!legacy && !current)
-            || out.count != u32::from(recipe.stage_count)
-            || !coffee_profile_program_valid(Some(out))
-        {
+        if (!legacy && !current) || out.count != u32::from(recipe.stage_count) || !out.valid() {
             return Err(self.error(c"stored recipe program is invalid", CORRUPT));
         }
         Ok(())

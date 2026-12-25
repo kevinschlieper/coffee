@@ -993,8 +993,14 @@ size_t coffee_data_plane_log_files(coffee_log_file_t *files, size_t capacity);
 uint32_t coffee_data_plane_request_log_range(const char *name,
                                               uint32_t offset,
                                               uint16_t length);
-// Pass an exclusive descriptor. A nonzero job takes its optional
-// profile allocation, which can include the descriptor itself.
+// The ordinary descriptor is exclusive and must have a null profile.
+// Profile edits borrow their input bytes only for the duration of submit.
+enum {
+    COFFEE_PROFILE_QUEUED, COFFEE_PROFILE_LENGTH, COFFEE_PROFILE_DOCUMENT,
+    COFFEE_PROFILE_PROGRAM, COFFEE_PROFILE_MEMORY, COFFEE_PROFILE_UNAVAILABLE,
+};
+uint32_t coffee_recipe_profile_submit(const coffee_shot_recipe_input_t *fields, uint32_t kind,
+    const void *program, size_t size, const char *text, size_t length, uint32_t *job_id);
 uint32_t coffee_data_plane_shot_submit(coffee_shot_request_t *request);
 bool coffee_data_plane_stop_learning_status(
     coffee_stop_learning_runtime_status_t *status);

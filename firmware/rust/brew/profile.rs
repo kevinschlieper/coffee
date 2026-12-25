@@ -174,7 +174,7 @@ impl Program {
         }
     }
 
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         if self.version != 2 || !(1..=16).contains(&self.count) {
             return false;
         }
@@ -208,19 +208,25 @@ impl Program {
         }
         true
     }
+
+    #[inline(never)]
+    pub(crate) fn yield_target(&self) -> f32 {
+        self.finish
+            .iter()
+            .take(self.finish_count as usize)
+            .find(|e| e.axis == CUP_WEIGHT)
+            .map_or(0.0, |e| e.value)
+    }
 }
 
+// Standalone profile and parity harnesses use the same typed operations.
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_profile_program_valid(program: Option<&Program>) -> bool {
     program.is_some_and(Program::valid)
 }
-#[inline(never)]
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_profile_yield_target(program: Option<&Program>) -> f32 {
-    let Some(p) = program else { return 0.0 };
-    p.finish
-        .iter()
-        .take(p.finish_count as usize)
-        .find(|e| e.axis == CUP_WEIGHT)
-        .map_or(0.0, |e| e.value)
+    program.map_or(0.0, Program::yield_target)
 }

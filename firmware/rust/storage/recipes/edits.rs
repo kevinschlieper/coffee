@@ -48,8 +48,7 @@ impl RecipeFields {
                     && !p.source.is_empty()
                     && p.source.len() <= MAX_TEXT
                     && ((p.kind == u32::from(DRAFT) && p.program.version == 0)
-                        || (p.kind == u32::from(STAGES)
-                            && coffee_profile_program_valid(Some(p.program))))
+                        || (p.kind == u32::from(STAGES) && p.program.valid()))
             }
         }
     }

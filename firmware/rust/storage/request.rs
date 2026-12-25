@@ -1,7 +1,11 @@
 //! Validate queue admission once. Selection and editing stay available
 //! while a shot is live. Only the storage task borrows a profile or the DB.
 #![forbid(unsafe_code)]
-use super::request_adapter::Request;
+use super::{
+    recipes::{DRAFT, MAX_TEXT, STAGES},
+    request_adapter::{Request, queue::Pending},
+};
+use crate::{brew::profile::Program, snapshots::RecipeFields};
 include!(concat!(env!("OUT_DIR"), "/query_codes.rs"));
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,7 +82,56 @@ impl Request {
     }
 }
 
-impl super::request_adapter::queue::Pending {
+#[repr(u32)]
+pub(super) enum ProfileResult {
+    Queued = 0,
+    Length,
+    Document,
+    Program,
+    Memory,
+    Unavailable,
+}
+
+// Profile authoring is independent of the current selection and running
+// shot. This is the only producer of a queue message with owned text.
+pub(super) fn profile(
+    fields: &RecipeFields,
+    kind: u32,
+    program: &[u8],
+    source: &[u8],
+) -> Result<u32, ProfileResult> {
+    let stages = kind == u32::from(STAGES);
+    if !(stages && program.len() == size_of::<Program>()
+        || kind == u32::from(DRAFT) && program.is_empty())
+    {
+        return Err(ProfileResult::Length);
+    }
+    if source.len() > MAX_TEXT || source.first() != Some(&b'{') || source.last() != Some(&b'}') {
+        return Err(ProfileResult::Document);
+    }
+    let op = if fields.expected_revision == 0 {
+        RECIPE_CREATE
+    } else {
+        RECIPE_REVISE
+    };
+    // Preserve the binding's PSRAM preference and internal memory fallback.
+    // Copy unaligned VM bytes before reading the typed stage program.
+    let prepare = |external| Pending::profile(fields, op, kind, program, source, external);
+    let request = prepare(true)
+        .or_else(|| prepare(false))
+        .ok_or(ProfileResult::Memory)?;
+    if stages && !request.program().is_some_and(Program::valid) {
+        return Err(ProfileResult::Program);
+    }
+    let id = request.submit();
+    if id == 0 {
+        Err(ProfileResult::Unavailable)
+    } else {
+        Ok(id)
+    }
+}
+
+impl Pending {
     pub(super) fn submit(self) -> u32 {
         use super::corrections_adapter as learning;
         use crate::job_adapter::payload as jobs;
@@ -96,14 +149,14 @@ impl super::request_adapter::queue::Pending {
         let time = jobs::now();
         if matches!(kind, Stop | Temperature) {
             if let Err(message) = learning::reserve(kind, id) {
-                self.release();
+                drop(self);
                 jobs::error(id, message.to_bytes());
                 return id;
             }
         }
         if let Err(rejected) = self.send(id, time) {
             let error = c"shot storage job queue is full";
-            rejected.release();
+            drop(rejected);
             jobs::error(id, error.to_bytes());
             match kind {
                 Stop => learning::stop(None, Some(error)),

@@ -452,7 +452,7 @@ pub(crate) extern "C" fn select_recipe(
     recipe: &crate::snapshots::Recipe,
     program: &crate::brew::profile::Program,
 ) {
-    let target = crate::brew::profile::coffee_profile_yield_target(Some(program));
+    let target = program.yield_target();
     let percent = if recipe.preinfusion_enabled != 0 {
         recipe.preinfusion_start_percent
     } else {

@@ -26,12 +26,29 @@ pub(in crate::storage) struct ProfileWrite {
 }
 
 impl ProfileWrite {
+    // SAFETY: dst is disjoint and covers source.len() bytes in this same
+    // owned allocation. The worker retires the whole block after use.
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    pub(in crate::storage) unsafe fn attach(
+        &mut self,
+        kind: u32,
+        program: &[u8],
+        source: &[u8],
+        dst: *mut u8,
+    ) {
+        self.program.copy_prefix(program);
+        self.kind = kind;
+        self.text_length = source.len();
+        unsafe { dst.copy_from_nonoverlapping(source.as_ptr(), source.len()) };
+        self.text = dst;
+    }
+
     pub(in crate::storage) fn borrow(&self) -> Result<Profile<'_>, i32> {
         if self.text.is_null() || self.text_length > MAX_TEXT {
             return Err(MISUSE);
         }
-        // Either binding holds the separate profile allocation for the
-        // entire storage call. Text follows the validated fixed header.
+        // The worker owns the allocation for this entire loan. Synchronous
+        // store fixtures keep their source live until the call returns.
         Ok(Profile {
             program: &self.program,
             kind: self.kind,

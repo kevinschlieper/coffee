@@ -24,7 +24,7 @@ static std::string update_path(const char *path) {
     return resource_test::root + (path + 3);
 }
 static mbedtls_sha256_context s_usb_ota_poc_receive_hash = {};
-static constexpr int MALLOC_CAP_INTERNAL = 4, MALLOC_CAP_DMA = 8;
+static constexpr int MALLOC_CAP_DMA = 8;
 #define pdMS_TO_TICKS(ms) (ms)
 static void vTaskDelay(int ms) { g_now_us += ms * 1000ULL; }
 

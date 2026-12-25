@@ -330,16 +330,21 @@ static bool replay_machine_shot(const char *dir) {
     memset(source, ' ', sizeof(source));
     source[0] = '{';
     source[sizeof(source)-1] = '}';
-    auto *draft = static_cast<coffee_profile_write_t *>(calloc(1,sizeof(coffee_profile_write_t)));
-    assert(draft);
-    draft->kind = COFFEE_RECIPE_DRAFT;
-    draft->text = source;
-    draft->text_length = sizeof(source);
-    edit.profile = draft;
     edit.expected_revision = 0;
     strcpy(edit.id, "draft");
-    issue(COFFEE_SHOT_REQUEST_RECIPE_CREATE, "\"profile_kind\":\"draft\"");
-    edit.profile = nullptr;
+    auto submit_profile = [&](uint32_t kind, const void *program, size_t size,
+                              const char *text, size_t length) {
+        assert(coffee_recipe_profile_submit(&edit, kind, program, size, text, length,
+                                             &request.job_id) == COFFEE_PROFILE_QUEUED);
+        assert(request.job_id && job_status(request.job_id).state == 1);
+        s_query_ui_observed_job_id = request.job_id;
+        s_query_ui_observed_state = 0;
+    };
+    char document[sizeof(source)];
+    memcpy(document, source, sizeof(source));
+    submit_profile(COFFEE_RECIPE_DRAFT, nullptr, 0, document, sizeof(document));
+    memset(document, '!', sizeof(document)); // The VM is free to reuse its buffer now.
+    collect("\"profile_kind\":\"draft\"");
     strcpy(request.id, "draft");
     request.revision = 1;
     issue(COFFEE_SHOT_REQUEST_RECIPE_DETAIL, "\"profile\":{");
@@ -352,26 +357,23 @@ static bool replay_machine_shot(const char *dir) {
     // profile_save. The stored percentage follows the opening command.
     strcpy(edit.id, "drive");
     for (unsigned revision = 0; revision < 2; ++revision) {
-        auto *stages = static_cast<coffee_profile_write_t *>(calloc(1,sizeof(coffee_profile_write_t)));
-        assert(stages);
-        stages->kind = COFFEE_RECIPE_STAGES;
-        stages->text = "{}";
-        stages->text_length = 2;
-        stages->program.version = COFFEE_RECIPE_PROFILE_VERSION;
-        stages->program.stage_count = 1;
-        auto &opening = stages->program.stages[0];
+        coffee_profile_program_t program = {};
+        program.version = COFFEE_RECIPE_PROFILE_VERSION;
+        program.stage_count = 1;
+        auto &opening = program.stages[0];
         opening.pump = COFFEE_PROFILE_PUMP_DRIVE;
         opening.start = 47.5f;
         opening.end = 83.5f;
         opening.curve = revision ? COFFEE_PROFILE_CURVE_HOLD : COFFEE_PROFILE_CURVE_LINEAR;
         opening.axis = COFFEE_PROFILE_STAGE_TIME;
         opening.span = 3;
-        edit.profile = stages;
         edit.expected_revision = revision;
         edit.pump_strength_percent = 0;
-        issue(revision ? COFFEE_SHOT_REQUEST_RECIPE_REVISE : COFFEE_SHOT_REQUEST_RECIPE_CREATE,
-              revision ? "\"pump_strength_percent\":83" : "\"pump_strength_percent\":47");
-        edit.profile = nullptr;
+        alignas(coffee_profile_program_t) uint8_t bytes[sizeof(program) + 1];
+        memcpy(bytes + 1, &program, sizeof(program));
+        submit_profile(COFFEE_RECIPE_STAGES, bytes + 1, sizeof(program), "{}", 2);
+        memset(bytes, 0, sizeof(bytes));
+        collect(revision ? "\"pump_strength_percent\":83" : "\"pump_strength_percent\":47");
     }
     assert(!sd_pending && !queue.count && !storage_status().shot_queue_dropped);
     replay_stop(&sd_task);

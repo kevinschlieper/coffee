@@ -1679,6 +1679,7 @@ int main() {
             '#include "data_plane_record_clock.inc.hpp"',
             extract(source, "constexpr size_t kShotJobJsonBytes =", "\n"),
             '#include "coffee_text.h"',
+            extract_function(source, 'extern "C" void *coffee_query_allocate('),
             extract_function(source, 'extern "C" bool coffee_query_available('),
             extract_function(source, 'extern "C" bool coffee_query_send('),
             '#include "data_plane_record_queue.inc.hpp"',
@@ -1864,6 +1865,7 @@ struct BrewPumpDecisionScratch;
 constexpr size_t kJobSlots = 8;
 #define MALLOC_CAP_SPIRAM 1
 #define MALLOC_CAP_8BIT 2
+#define MALLOC_CAP_INTERNAL 4
 static uint32_t s_query_ui_wake_calls = 0;
 static uint32_t s_query_ui_observed_job_id = 0;
 static uint8_t s_query_ui_observed_state = 0;
@@ -1897,6 +1899,9 @@ extern "C" void coffee_wake_give() {
     }
 }
 static bool check_pool;
+static unsigned profile_attempts, fail_profile;
+static bool watch_profile;
+static void *profile_block;
 static unsigned pool_blocks, pool_attempts;
 static void *heap_caps_malloc(size_t bytes, uint32_t caps) {
     if (check_pool) {
@@ -1907,6 +1912,7 @@ static void *heap_caps_malloc(size_t bytes, uint32_t caps) {
     return malloc(bytes);
 }
 static void heap_caps_free(void *memory) {
+    if (memory && memory == profile_block) profile_block = nullptr;
     if (check_pool) { assert(pool_blocks && memory); --pool_blocks; }
     free(memory);
 }
@@ -1956,7 +1962,13 @@ static int xQueueReceive(coffee_shot_request_t *queue, coffee_shot_request_t *it
 static unsigned flushes;
 static bool fail_capture_allocation;
 static unsigned capture_allocations;
-static void *heap_caps_calloc(size_t count, size_t size, uint32_t) {
+static void *heap_caps_calloc(size_t count, size_t size, uint32_t caps) {
+    if (watch_profile && size >= sizeof(coffee_profile_write_t)) {
+        assert(!profile_block && count == 1);
+        assert(caps == (MALLOC_CAP_8BIT | (profile_attempts ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM)));
+        if (++profile_attempts <= fail_profile) return nullptr;
+        return profile_block = calloc(count, size);
+    }
     if (fail_capture_allocation) return nullptr;
     ++capture_allocations;
     return calloc(count, size);
@@ -2288,23 +2300,43 @@ static void learning_receipt_case() {
     assert(recovered && coffee_storage_test_query(&storage) && job_status(recovered).state == 2);
     assert(read_thermal(&model) && !model.reset_pending && !model.error[0]);
 
-    // A profile write can own the descriptor itself. Exercise both
-    // synchronous consumption before send returns and queue refusal.
-    struct Write {
-        coffee_profile_write_t profile;
-        coffee_shot_request_t descriptor;
+    // A profile owns the submitted descriptor itself. The storage worker
+    // can retire that allocation before the producer returns from send.
+    coffee_shot_recipe_input_t edit = {};
+    uint32_t profile_id = 42;
+    watch_profile = true;
+    auto save = [&]() {
+        profile_attempts = 0;
+        return coffee_recipe_profile_submit(&edit, COFFEE_RECIPE_DRAFT,
+            nullptr, 0, "{}", 2, &profile_id);
     };
+    s_shot_job_queue = nullptr;
+    assert(save() == COFFEE_PROFILE_UNAVAILABLE && !profile_id && !profile_block);
+    assert(profile_attempts == 1);
+    s_shot_job_queue = &first;
+    fail_profile = 2;
+    assert(save() == COFFEE_PROFILE_MEMORY && !profile_id && !profile_block);
+    assert(profile_attempts == 2);
+    profile_attempts = fail_profile = 0;
+    coffee_profile_program_t invalid = {};
+    assert(coffee_recipe_profile_submit(&edit, COFFEE_RECIPE_STAGES,
+        &invalid, sizeof(invalid), "{}", 2, &profile_id) == COFFEE_PROFILE_PROGRAM);
+    assert(!profile_id && !profile_block && profile_attempts == 1);
+    assert(coffee_recipe_profile_submit(&edit, COFFEE_RECIPE_STAGES,
+        nullptr, 0, "{}", 2, &profile_id) == COFFEE_PROFILE_LENGTH);
+    assert(coffee_recipe_profile_submit(&edit, COFFEE_RECIPE_DRAFT,
+        nullptr, 0, "bad", 3, &profile_id) == COFFEE_PROFILE_DOCUMENT);
+    assert(profile_attempts == 1 && !profile_id);
     for (int refuse = 0; refuse <= 1; ++refuse) {
-        auto *w = static_cast<Write *>(calloc(1,sizeof(Write)));
-        assert(w);
-        w->descriptor.kind = COFFEE_SHOT_REQUEST_RECIPE_CREATE;
-        w->descriptor.recipe.profile = &w->profile;
         reject_request = refuse;
         consume_immediately = true;
         s_shot_job_queue = &first;
-        const auto id = coffee_data_plane_shot_submit(&w->descriptor);
-        assert(id && job_status(id).kind == 5 && job_status(id).state == 3);
+        fail_profile = refuse;
+        assert(save() == COFFEE_PROFILE_QUEUED);
+        assert(profile_attempts == 1 + fail_profile && !profile_block);
+        assert(profile_id && job_status(profile_id).kind == 5 && job_status(profile_id).state == 3);
     }
+    watch_profile = false;
     reject_request = consume_immediately = false;
     s_shot_job_queue = nullptr;
 }
