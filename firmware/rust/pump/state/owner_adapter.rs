@@ -1,9 +1,11 @@
 //! Boot and status loans are scoped to the existing data-plane lock.
 //! Host fixtures use their own isolated drive and link storage.
+#[cfg(not(target_arch = "xtensa"))]
+use super::{Id, Settings, State};
 use super::{Owner, port, projection};
 use crate::snapshots::PumpStatus;
 #[cfg(not(target_arch = "xtensa"))]
-use crate::snapshots::Signals;
+use crate::snapshots::{DriveView, Inlet, Preinfusion as ShotPreinfusion, Signals};
 use core::mem::MaybeUninit;
 
 #[cfg_attr(
@@ -49,22 +51,70 @@ extern "C" fn coffee_drive_observe_idle(
 
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 pub(super) unsafe fn status_locked(owner: &Owner, out: &mut MaybeUninit<PumpStatus>) {
-    coffee_drive_status(owner, out);
-    // SAFETY: projection has fully initialized the output. The same
-    // lock covers the drive and the last published hardware reading.
+    let status = blank(out);
+    projection::status(owner, status);
+    // SAFETY: the same lock covers the drive and hardware reading.
+    unsafe { port::readings::with_link(|link| status.link = *link) }
+}
+
+fn blank(out: &mut MaybeUninit<PumpStatus>) -> &mut PumpStatus {
+    // SAFETY: the projection contains numbers and byte arrays only. Clear
+    // all fields in the caller's slot before appending model and link data.
     unsafe {
-        port::readings::with_link(|link| out.assume_init_mut().link = *link);
+        out.as_mut_ptr().write_bytes(0, 1);
+        out.assume_init_mut()
     }
 }
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
 extern "C" fn coffee_drive_status(owner: &Owner, dest: &mut MaybeUninit<PumpStatus>) {
-    projection::coffee_pump_status(&owner.drive, dest);
-    // The full output has just been initialized by the common projection.
-    let out = unsafe { dest.assume_init_mut() };
-    out.flow_model_flow_valid = owner.model.flow_valid;
-    out.flow_model_pressure_valid = owner.model.pressure_valid;
-    out.flow_model_revision = owner.model_revision;
-    out.flow_learning_state = owner.prior;
-    out.flow_learning_completed_shot_id = owner.completed;
-    out.flow_learning_completed_revision = owner.revision;
+    projection::status(owner, blank(dest));
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_pump_status(s: &State, dest: &mut MaybeUninit<PumpStatus>) {
+    projection::drive(s, blank(dest));
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_pump_view(
+    s: &State,
+    view: Option<&mut MaybeUninit<DriveView>>,
+    id: Option<&mut MaybeUninit<Id>>,
+    pre: Option<&mut MaybeUninit<ShotPreinfusion>>,
+    inlet: Option<&mut MaybeUninit<Inlet>>,
+    settings: Option<&mut MaybeUninit<Settings>>,
+) {
+    if let Some(view) = view {
+        view.write(DriveView {
+            desired_generation: s.desired_generation,
+            flow_revision: s.flow_revision,
+            shot_active: s.shot_active,
+            preinfusion_enabled: s.preinfusion.enabled,
+            idle_control: (s.idle_request_valid != 0 || s.idle_apply_pending != 0) as u8,
+            idle_apply_pending: s.idle_apply_pending,
+            interface_busy: (s.interface_request_pending != 0 || s.interface_request_active != 0)
+                as u8,
+            active_override: s.active_override,
+            reset_once: s.reset_once,
+            desired_valid: s.desired_valid,
+            desired_percent: s.desired_percent,
+            steam_ready: s.steam_ready() as u8,
+        });
+    }
+    if let Some(id) = id {
+        id.write(s.shot_id);
+    }
+    if let Some(pre) = pre {
+        pre.write(s.preinfusion.projection());
+    }
+    if let Some(inlet) = inlet {
+        inlet.write(projection::inlet_view(s));
+    }
+    if let Some(settings) = settings {
+        settings.write(s.flow_settings);
+    }
 }

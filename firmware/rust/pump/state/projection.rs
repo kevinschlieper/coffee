@@ -1,19 +1,11 @@
 //! Detached pump projections. Callers name only the outputs they need.
+#![forbid(unsafe_code)]
 use super::*;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 use crate::snapshots::Snapshot;
-#[cfg(not(target_arch = "xtensa"))]
-use crate::snapshots::{DriveView, Preinfusion as ShotPreinfusion};
 use crate::snapshots::{Inlet, PumpStatus};
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub(super) extern "C" fn coffee_pump_status(s: &State, out: &mut MaybeUninit<PumpStatus>) {
-    // All status fields are fixed arrays and numbers. Clear the output in
-    // place, including the link and fit slots filled by the publisher.
-    let d = unsafe {
-        out.as_mut_ptr().write_bytes(0, 1);
-        out.assume_init_mut()
-    };
+pub(super) fn drive(s: &State, d: &mut PumpStatus) {
     d.idle_generation = s.idle_generation;
     d.desired_generation = s.desired_generation;
     d.selected_recipe_revision = s.selected_recipe_revision;
@@ -99,6 +91,16 @@ pub(super) extern "C" fn coffee_pump_status(s: &State, out: &mut MaybeUninit<Pum
     port::copy(&mut d.error, &s.error);
 }
 
+pub(super) fn status(owner: &Owner, out: &mut PumpStatus) {
+    drive(&owner.drive, out);
+    out.flow_model_flow_valid = owner.model.flow_valid;
+    out.flow_model_pressure_valid = owner.model.pressure_valid;
+    out.flow_model_revision = owner.model_revision;
+    out.flow_learning_state = owner.prior;
+    out.flow_learning_completed_shot_id = owner.completed;
+    out.flow_learning_completed_revision = owner.revision;
+}
+
 impl State {
     pub(super) fn steam_ready(&self) -> bool {
         self.steam_mode != 0
@@ -109,47 +111,6 @@ impl State {
             && self.desired_valid != 0
             && self.desired_percent == DEFAULT
             && self.set_ack_uncertain == 0
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_pump_view(
-    s: &State,
-    view: Option<&mut MaybeUninit<DriveView>>,
-    id: Option<&mut MaybeUninit<Id>>,
-    pre: Option<&mut MaybeUninit<ShotPreinfusion>>,
-    inlet: Option<&mut MaybeUninit<Inlet>>,
-    settings: Option<&mut MaybeUninit<Settings>>,
-) {
-    if let Some(view) = view {
-        view.write(DriveView {
-            desired_generation: s.desired_generation,
-            flow_revision: s.flow_revision,
-            shot_active: s.shot_active,
-            preinfusion_enabled: s.preinfusion.enabled,
-            idle_control: (s.idle_request_valid != 0 || s.idle_apply_pending != 0) as u8,
-            idle_apply_pending: s.idle_apply_pending,
-            interface_busy: (s.interface_request_pending != 0 || s.interface_request_active != 0)
-                as u8,
-            active_override: s.active_override,
-            reset_once: s.reset_once,
-            desired_valid: s.desired_valid,
-            desired_percent: s.desired_percent,
-            steam_ready: s.steam_ready() as u8,
-        });
-    }
-    if let Some(id) = id {
-        id.write(s.shot_id);
-    }
-    if let Some(pre) = pre {
-        pre.write(s.preinfusion.projection());
-    }
-    if let Some(inlet) = inlet {
-        inlet.write(inlet_view(s));
-    }
-    if let Some(settings) = settings {
-        settings.write(s.flow_settings);
     }
 }
 
