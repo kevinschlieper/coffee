@@ -725,7 +725,10 @@ scale readings. It copies the selected recipe and UI context under the
 data-plane lock and drops the recipe borrow before sampling Wi-Fi.
 [Frame refresh](../firmware/rust/display/observe.rs)
 samples the wall clock on a new shot, projects the frame and publishes
-it before waking the UI.
+it before waking the UI. The worker now borrows the projection, layout
+and scratch buffers directly from the panel workspace. It compares
+the retained frame, acquires the layout and composes the drawing
+commands without a second render job in C++.
 
 ## What still depends on native code
 
@@ -735,7 +738,7 @@ side consists only of bindings and platform operations.
 
 | Remaining work | Representative native implementation |
 | --- | --- |
-| Display service | The [panel service](../firmware/native_transport/data_plane_display_owner.inc.hpp) still binds the render workspace to the canvas and coordinates the rotation and layout adapters. |
+| Display service | The [panel service](../firmware/native_transport/data_plane_display_owner.inc.hpp) still coordinates rotation admission, layout invalidation, completion and touch notification. |
 | BLE lifecycle | The [GAP callback](../firmware/native_transport/coffee_ble_gap_callback.inc.h) still coordinates notification admission, copy failures and wakeups. The [control binding](../firmware/native_transport/coffee_ble_control_api.inc.h) still coordinates request admission with queue submission. |
 
 The adapters must enforce initialization, alignment, lock scope and

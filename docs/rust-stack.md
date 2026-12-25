@@ -25,7 +25,7 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | Telemetry | 4,096 | 3,536 | 2,320 | 2,320 | 1,216 |
 | Scale manager | 4,096 | 3,536 | 2,768 | 2,784 | 752 |
 | Touch | 3,072 | 2,512 | 1,520 | 1,520 | 992 |
-| Display | 4,096 | 3,536 | 3,040 | 3,040 | 496 |
+| Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
 | M5 speaker mixer | 3,072 | 2,512 | 1,824 | 1,824 | 688 |
 | Recovery `app_main` | 8,704 | 6,016 | 3,536 | 3,536 | 2,480 |
 
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 305 | 1,081 | 195 | 110 | 3,428 | 133 |
-| Bluetooth diagnostics | 345 | 1,126 | 235 | 110 | 3,435 | 133 |
+| Standard | 303 | 1,082 | 193 | 110 | 3,433 | 133 |
+| Bluetooth diagnostics | 343 | 1,127 | 233 | 110 | 3,440 | 133 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -641,7 +641,7 @@ charges the caller across both operations.
 
 The [display task](../firmware/rust/display/worker/orientation.rs) checks
 the dimensions returned by the panel and selects the allocation or
-rollback operation. Its Rust peak is 848 bytes. The task borrows a
+rollback operation. The task borrows a
 292-byte update record from its private PSRAM workspace. An earlier
 build with separate input and output buffers for wrapped text reached
 896 bytes. The [overlay](../firmware/rust/display/canvas/update.rs)
@@ -662,11 +662,16 @@ under the data-plane lock and checks staleness just before rendering.
 Recording the BLE peer MTU uses 32 bytes. The Rust manager reads
 the evidence directly while checking the live connection.
 
-The linked display task retains 496 bytes of margin after
-the platform reserves.
+The worker calls refresh, layout acquisition and composition directly.
+The Rust walk now includes the frames previously separated by a C++
+callback. Its limit of 1,712 bytes adds the previous 400-byte task,
+32-byte dispatch, 128-byte service, 272-byte render and 880-byte
+composition budgets. The combined Rust peak is 1,616 bytes. The
+complete path, including drivers, uses 2,864 bytes against the unchanged
+3,040-byte ceiling. After platform reserves, 672 bytes remain.
 
-The display walk includes retained frame comparison (112 bytes),
-saving a frame (48 bytes) and the failed open path. The Rust worker
+The display walk includes inlined frame comparison,
+saving the retained frame and the failed open path. The Rust worker
 passes the diagnostic to the platform, which can only delete the
 current task on this path.
 
@@ -1131,22 +1136,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261219220845` was built from `94bc58d31d7e928886a3a48b7625f3bdb339612b`.
+Firmware `20261225094443` was built from `053e3f5a55f20f5e1d8336a77235f174ad24ac7e`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `cbb18fa9786b60221f73aa4485806311c8775755afc4ee30fcc4b87466b15dd2` |
-| `stack-checks/result.json` | `708dbdf8f09639688c6babfae0f18e5c16a26d55f136690a21abe4f9f3ced3d8` |
-| `recovery.elf` | `c1f011b126c7f3eca8b4daa4ecd9f14a74da9a954211be6a729ed38d0df47ced` |
-| `stack-checks/recovery/result.json` | `a590731bcaf1e2ba951ffd742c1df480863c0303e3c3f502a834878c782f168b` |
+| `micropython.elf` | `dd0e090ecdbef9aebcc228c8c7b392280adba0e87c0c4776238e93cb9527da3e` |
+| `stack-checks/result.json` | `c36f95cd3496ee504a42ee5a3f3ccda4131bdceb6d152f1ccc78b584793d2de1` |
+| `recovery.elf` | `bb19a45b8940c7b4b5ca8eca48f564ba64ca7ed032aba16fc1a1d56ade127e45` |
+| `stack-checks/recovery/result.json` | `88d72d5d42b40721d924866a435fce5639104c2406f74158df625c6c5088446c` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261219220245` was built from `ee7184b42995b2a443055a5c7e81d6df5da7403a`.
+Firmware `20261219222257` was built from `4fd7746611513d218756387527f88fc034f419dd`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `851d1f00e76858b596207bb797ac62c6b9c1acbd962374f425bf88fc4f476c12` |
-| `stack-checks/result.json` | `52e78f5433612467680fb4dba30e9d278fc5547be1d1a893d48e4e1c6a482538` |
-| `recovery.elf` | `b2d13d00a4d60fed873944e4e68c673343a197b8b285b3928e9ee418b7e11d2c` |
-| `stack-checks/recovery/result.json` | `f1088d7892ee475c96fc8651740ebceb2a98900bf81fc509945899d8f0770cd6` |
+| `micropython.elf` | `34a9f3f0b4b25be3d200f237e6098c6ab68e05f2707ef122ff7d7df670363a7c` |
+| `stack-checks/result.json` | `9aca3ec10284e233fdacedc96265b4dd8924bc4b273eae91c1657899fd4d80c0` |
+| `recovery.elf` | `3860b6fa56efc3de1b21e24ce995e8ddb0a93315fa0d5cdbf79cee2aa24ed336` |
+| `stack-checks/recovery/result.json` | `baef12a53d6cfc7fc4761ae06339a9e06ee82208d4211475292cb6ea4d89a2c6` |
