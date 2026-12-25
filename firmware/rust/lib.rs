@@ -72,6 +72,7 @@ mod identity_adapter;
 mod inbox;
 mod inbox_adapter;
 mod ingress;
+mod ingress_adapter;
 mod machine_adapter;
 mod math;
 mod meter;

@@ -1,8 +1,12 @@
 //! The telemetry consumer owns both partial wire frames. Headers and
 //! checksums come from the same descriptors as the forwarding owner.
+#![forbid(unsafe_code)]
 use crate::control::protocol::*;
 use crate::snapshots::RxFrame;
 include!(concat!(env!("OUT_DIR"), "/rx_commands.rs"));
+
+pub(crate) const CAPTURE_LIMIT: usize = MAX_CHUNK;
+const _: () = assert!(DISCARD != LCC && DISCARD != GICAR);
 
 #[repr(C)]
 struct Prefix<const N: usize> {
@@ -76,15 +80,11 @@ fn temperature([hi, lo, flag]: [u8; 3]) -> f32 {
         return f32::NAN;
     }
     let adc = f64::from(raw);
-    unsafe extern "C" {
-        fn pow(x: f64, y: f64) -> f64;
-        fn log(x: f64) -> f64;
-    }
     // Same newlib functions, operation order and double precision as
     // the upstream thermistor calibration.
     let ratio = (1018.15 - adc) / (adc - 1.56789);
-    let resistance = 7181.23 * unsafe { pow(ratio, 8000.0 / 8043.0) };
-    let scaled = unsafe { log(resistance / 50000.0) };
+    let resistance = 7181.23 * crate::math::pow(ratio, 8000.0 / 8043.0);
+    let scaled = crate::math::log(resistance / 50000.0);
     (1.0 / (scaled / 4018.0 + 1.0 / 298.15) - 273.15) as f32
 }
 
@@ -94,38 +94,43 @@ impl RxFrame {
     }
 }
 
-/// # Safety
-/// The sole telemetry consumer supplies an exclusive prefix buffer and
-/// detached result. A nonempty capture is readable for the supplied length
-/// and does not overlap either buffer. No pointer survives the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_telemetry_next(
-    frames: &mut Frames,
-    out: &mut RxFrame,
-    at: u64,
-    bytes: *const u8,
-    length: usize,
-    channel: u8,
-) {
-    out.used = 0;
-    out.ready = 0;
-    out.rejected = 0;
-    if channel == DISCARD || bytes.is_null() || length > MAX_CHUNK {
-        frames.gicar.length = 0;
-        frames.lcc.length = 0;
-    } else {
-        let input = unsafe { core::slice::from_raw_parts(bytes, length) };
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Channel {
+    Lcc = LCC,
+    Gicar = GICAR,
+}
+
+impl Frames {
+    pub(crate) fn discard(&mut self, out: &mut RxFrame) {
+        self.gicar.length = 0;
+        self.lcc.length = 0;
+        out.used = 0;
+        out.ready = 0;
+        out.rejected = 0;
+        out.lcc_prefix = 0;
+        out.gicar_prefix = 0;
+    }
+
+    pub(crate) fn next(&mut self, out: &mut RxFrame, at: u64, input: &[u8], channel: Channel) {
+        if input.len() > MAX_CHUNK {
+            self.discard(out);
+            return;
+        }
+        out.used = 0;
+        out.ready = 0;
+        out.rejected = 0;
         match channel {
-            LCC => {
-                frames.lcc.consume::<0>(input, at, out);
+            Channel::Lcc => {
+                self.lcc.consume::<0>(input, at, out);
                 if out.ready != 0 {
                     out.heater = out.bit(HEATER);
                     out.pump = out.bit(BREW_PATH_PUMP);
                     out.valve = out.bit(BREW_PATH_VALVE);
                 }
             }
-            GICAR => {
-                frames.gicar.consume::<1>(input, at, out);
+            Channel::Gicar => {
+                self.gicar.consume::<1>(input, at, out);
                 if out.ready != 0 {
                     out.sensor = temperature([out.bytes[8], out.bytes[9], out.bytes[10]]);
                     out.brew = out.bit(BREW_BUTTON);
@@ -133,9 +138,8 @@ pub unsafe extern "C" fn coffee_telemetry_next(
                     out.water = out.bit(HOT_WATER_BUTTON);
                 }
             }
-            _ => {}
         }
+        out.lcc_prefix = self.lcc.length;
+        out.gicar_prefix = self.gicar.length;
     }
-    out.lcc_prefix = frames.lcc.length;
-    out.gicar_prefix = frames.gicar.length;
 }

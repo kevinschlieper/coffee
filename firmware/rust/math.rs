@@ -2,6 +2,8 @@
 //! No buffers or state cross it. Keep C long at the target width.
 unsafe extern "C" {
     pub(crate) safe fn expf(x: f32) -> f32;
+    pub(crate) safe fn log(x: f64) -> f64;
+    pub(crate) safe fn pow(x: f64, y: f64) -> f64;
     pub(crate) safe fn logf(x: f32) -> f32;
     pub(crate) safe fn hypotf(x: f32, y: f32) -> f32;
     pub(crate) safe fn powf(x: f32, y: f32) -> f32;

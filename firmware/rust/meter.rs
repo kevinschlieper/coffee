@@ -1,6 +1,7 @@
 //! Heater windows, steam edges and the two aligned graph histories.
 //! The queue consumer is the only writer. The publisher borrows a fixed
 //! projection without receiving any pointer into the sample ring.
+#![forbid(unsafe_code)]
 use crate::snapshots::{MeterTurn, MeterView};
 include!(concat!(env!("OUT_DIR"), "/meter_commands.rs"));
 include!(concat!(env!("OUT_DIR"), "/steam_sources.rs"));
@@ -201,12 +202,7 @@ impl MeterView {
 
 // History starts in all-zero owner storage. No operation retains either
 // the borrowed event or the readout outside the turn.
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_telemetry_observe(
-    h: &mut History,
-    v: &mut MeterView,
-    t: &MeterTurn,
-) -> bool {
+pub(crate) fn observe(h: &mut History, v: &mut MeterView, t: &MeterTurn) -> bool {
     match t.op {
         INIT => {
             v.graph.fill(i16::MIN);
