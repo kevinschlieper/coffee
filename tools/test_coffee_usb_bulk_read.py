@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from tools.native_source import extract_function
 from tools.rust_host import rust_link_args
 
 
@@ -21,9 +22,11 @@ class CoffeeUsbBulkReadTests(unittest.TestCase):
         header = ROOT / "firmware/native_transport"
         with tempfile.TemporaryDirectory() as temporary:
             binary = Path(temporary) / "coffee-usb-bulk-read-test"
+            (Path(temporary) / "readinto.inc").write_text(extract_function(
+                (header / "coffee_usb.c").read_text(), "static mp_obj_t coffee_usb_readinto("))
             built = subprocess.run(
                 [compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
-                 "-I", str(header), str(source), str(harness), *rust_link_args(),
+                 "-I", temporary, "-I", str(header), str(source), str(harness), *rust_link_args(),
                  "-o", str(binary)],
                 capture_output=True, text=True, check=False)
             self.assertEqual(built.returncode, 0, built.stderr)

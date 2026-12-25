@@ -273,13 +273,13 @@ static mp_obj_t coffee_uart_control_inject(size_t n_args,
     char session_id[COFFEE_CONTROL_SESSION_ID_BYTES];
     copy_text_arg(session_id, sizeof(session_id), args[0], false);
     const coffee_direction_t direction = control_direction_arg(args[1]);
-    mp_buffer_info_t frame;
-    mp_get_buffer_raise(args[2], &frame, MP_BUFFER_READ);
     const uint32_t request_id = control_integer(args[3], 1, INT32_MAX,
         "control request_id is out of range");
     const uint32_t deadline_ms = control_integer(args[4],
         COFFEE_CONTROL_MIN_LEASE_MS, COFFEE_CONTROL_MAX_LEASE_MS,
         "injection deadline_ms is out of range");
+    mp_buffer_info_t frame;
+    mp_get_buffer_raise(args[2], &frame, MP_BUFFER_READ);
     if (frame.len > COFFEE_CONTROL_MAX_FRAME_BYTES)
         mp_raise_ValueError(MP_ERROR_TEXT("injected frame exceeds native byte bound"));
     coffee_control_request_receipt_t receipt = {0};

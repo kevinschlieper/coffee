@@ -18,7 +18,6 @@ extern "C" {
 uint32_t coffee_usb_ring(uint8_t *destination, uint32_t capacity);
 uint64_t coffee_usb_clock_ms(void);
 void coffee_usb_poll(void);
-void coffee_usb_yield(void);
 void coffee_usb_pause(void);
 
 typedef struct {
@@ -27,9 +26,21 @@ typedef struct {
     uint32_t yield_count;
 } coffee_usb_bulk_read_stats_t;
 
+// The Rust reader retains counts and deadlines only. Each destination
+// loan ends before any USB poll or VM event hook.
+typedef struct {
+    uint64_t opaque[3];
+} coffee_usb_drain_t;
+
+void coffee_usb_drain_start(coffee_usb_drain_t *storage, uint64_t started,
+                            uint32_t length, uint32_t timeout, bool update);
+uint8_t coffee_usb_drain_available(coffee_usb_drain_t *drain, uint8_t *destination,
+                                   uint32_t length, uint32_t *received,
+                                   coffee_usb_bulk_read_stats_t *stats);
+
+// The update owns this block for the entire transfer.
 size_t coffee_usb_bulk_read(uint8_t *destination, uint32_t length,
-                            uint32_t timeout_ms, bool update,
-                            coffee_usb_bulk_read_stats_t *stats);
+                            uint32_t timeout_ms, coffee_usb_bulk_read_stats_t *stats);
 
 #ifdef __cplusplus
 }

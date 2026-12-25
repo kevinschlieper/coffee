@@ -44,7 +44,7 @@ void coffee_usb_poll(void) {
 #endif
 }
 
-void coffee_usb_yield(void) {
+static void coffee_usb_yield(void) {
     MICROPY_EVENT_POLL_HOOK
 }
 
@@ -212,25 +212,41 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_usb_ota_poc_receive_obj,
                                            coffee_usb_ota_poc_receive);
 
 static mp_obj_t coffee_usb_readinto(size_t n_args, const mp_obj_t *args) {
+    mp_int_t timeout_ms = n_args == 2 ? mp_obj_get_int(args[1]) : 10000;
+    if (timeout_ms < 1 || timeout_ms > COFFEE_USB_MAX_TIMEOUT_MS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("USB read timeout must be 1..10000 ms"));
+    }
+    // Integer conversion can run __int__. Acquire the writable view last.
     mp_buffer_info_t destination;
     mp_get_buffer_raise(args[0], &destination, MP_BUFFER_WRITE);
     if (destination.len > COFFEE_USB_MAX_READ_BYTES) {
         mp_raise_ValueError(MP_ERROR_TEXT("USB read buffer exceeds 64 KiB"));
     }
-    mp_int_t timeout_ms = n_args == 2 ? mp_obj_get_int(args[1]) : 10000;
-    if (timeout_ms < 1 || timeout_ms > COFFEE_USB_MAX_TIMEOUT_MS) {
-        mp_raise_ValueError(MP_ERROR_TEXT("USB read timeout must be 1..10000 ms"));
-    }
-    if (mp_interrupt_char != -1) {
-        mp_raise_msg(&mp_type_OSError,
-                     MP_ERROR_TEXT("disable keyboard interrupts before binary USB input"));
-    }
 #if !MICROPY_HW_USB_CDC && !MICROPY_HW_ESP_USB_SERIAL_JTAG
     mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("USB stdin is unavailable"));
 #else
-    size_t received = coffee_usb_bulk_read(destination.buf, destination.len,
-                                           (uint32_t)timeout_ms, false, NULL);
-    return mp_obj_new_int_from_uint(received);
+    const uint32_t length = destination.len;
+    uint32_t received = 0;
+    coffee_usb_drain_t drain;
+    coffee_usb_drain_start(&drain, coffee_usb_clock_ms(), length, (uint32_t)timeout_ms, false);
+    for (;;) {
+        if (mp_interrupt_char != -1) {
+            mp_raise_msg(&mp_type_OSError,
+                         MP_ERROR_TEXT("disable keyboard interrupts before binary USB input"));
+        }
+        const uint8_t action = coffee_usb_drain_available(&drain, destination.buf,
+                                                           length, &received, NULL);
+        // Both hooks may run Python. The event hook also releases the GIL.
+        // Never resume the transfer through a pointer saved across a hook.
+        destination.buf = NULL;
+        if (action == COFFEE_DRAIN_POLL) coffee_usb_poll();
+        else if (action == COFFEE_DRAIN_VM) coffee_usb_yield();
+        else return mp_obj_new_int_from_uint(received);
+        mp_get_buffer_raise(args[0], &destination, MP_BUFFER_WRITE);
+        if (destination.len != length) {
+            mp_raise_ValueError(MP_ERROR_TEXT("USB read buffer changed size during transfer"));
+        }
+    }
 #endif
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_usb_readinto_obj, 1, 2,

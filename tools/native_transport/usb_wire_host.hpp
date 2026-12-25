@@ -13,7 +13,6 @@ static struct {
 } wire;
 
 extern "C" uint64_t coffee_usb_clock_ms() { return s_clock_us / 1000; }
-extern "C" void coffee_usb_yield() { assert(false); }
 extern "C" void coffee_usb_poll() { ++wire.polls; }
 extern "C" void coffee_usb_pause() {
     assert(!s_lock && ++wire.pauses < 100);

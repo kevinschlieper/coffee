@@ -35,7 +35,7 @@ uint8_t coffee_usb_transfer(uint32_t size, const char *sha, const char *release,
             case COFFEE_WIRE_CDC_POLL: coffee_usb_cdc_poll(); break;
             case COFFEE_WIRE_PAUSE: coffee_usb_pause(); break;
             case COFFEE_WIRE_READ:
-                value = coffee_usb_bulk_read(block, io.length, io.timeout_ms, true, &io.reads);
+                value = coffee_usb_bulk_read(block, io.length, io.timeout_ms, &io.reads);
                 break;
             default:
                 *elapsed_us = io.elapsed_us;

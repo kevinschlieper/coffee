@@ -80,9 +80,9 @@ static mp_obj_t coffee_uart_ota_upload_stream(size_t n_args, const mp_obj_t *arg
     coffee_uart_copy_ota_id(args[0], transaction_id);
     mp_int_t offset = mp_obj_get_int(args[1]);
     mp_int_t socket_fd = mp_obj_get_int(args[2]);
+    mp_int_t length = mp_obj_get_int(args[4]);
     mp_buffer_info_t prefix;
     mp_get_buffer_raise(args[3], &prefix, MP_BUFFER_READ);
-    mp_int_t length = mp_obj_get_int(args[4]);
     if (offset < 0 || offset > UINT32_MAX || socket_fd < 0 ||
             prefix.len > 512 || length < 1 || length > 1024 * 1024) {
         mp_raise_ValueError(MP_ERROR_TEXT("OTA stream is outside bounds"));
@@ -373,9 +373,9 @@ static mp_obj_t coffee_uart_usb_ota_poc_http_receive_stream(
     coffee_uart_copy_ota_id(args[0], transaction_id);
     mp_int_t offset = mp_obj_get_int(args[1]);
     mp_int_t socket_fd = mp_obj_get_int(args[2]);
+    mp_int_t length = mp_obj_get_int(args[4]);
     mp_buffer_info_t prefix;
     mp_get_buffer_raise(args[3], &prefix, MP_BUFFER_READ);
-    mp_int_t length = mp_obj_get_int(args[4]);
     if (offset < 0 || offset > UINT32_MAX || socket_fd < 0 ||
         prefix.len > 512 || length < 1 || length > 1024 * 1024 ||
         prefix.len > (size_t)length) {
