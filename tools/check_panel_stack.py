@@ -2,7 +2,7 @@
 
 GFX = "lgfx::v1::"
 BASE = GFX + "LGFXBase::"
-SPRITE, PANEL, FONT, PIXELS, OWNER = range(-1105, -1100)
+SPRITE, PANEL, FONT, PIXELS = range(-1105, -1101)
 BITS = 16
 EDGE = 320  # Both orientations of the CoreS3 320 x 240 RGB565 framebuffer.
 FILL = GFX + "Panel_Sprite::writeFillRectPreclipped("
@@ -34,7 +34,7 @@ def table(platform, cls, methods):
 
 # Supported object identities. The touch verifier checks the board probe and
 # the LCD receiver. The canvas is private to the display task through teardown.
-BUS, LIGHT, SPEAKER, EMPTY_REF, CANVAS_PAGE = range(-1125, -1120)
+BUS, LIGHT, SPEAKER, EMPTY_REF = range(-1125, -1121)
 SHARED = "std::__shared_count<(__gnu_cxx::_Lock_policy)2>::~__shared_count()"
 PLAY = "m5::Speaker_Class::_play_raw("
 ARC = BASE + "drawEllipseArc("
@@ -108,49 +108,54 @@ def bind_board(p, rules, touch):
     # dimensions and returns null. Only the separate workspace operation
     # takes the PSRAM allocation path. Check both branch destinations.
     start, size = p.by_name[OPEN]
-    body = rules.radio.reference_body(p, start, size, OPEN, 48, start, "display")
+    body = rules.radio.reference_body(p, start, size, OPEN, 32, start, "display")
     branches = {pc-start: (op, int(args[-1].split()[0], 16)-start)
                 for pc, (_, op, args) in body.items() if op == "j" or op.startswith("b")}
-    if branches != {6: ("bnez.n", 0x28), 0x25: ("j", 0x3c), 0x3a: ("bnez.n", 0x41),
-                    0x3e: ("j", 0x1a4), 0x160: ("j", 0x174)}:
+    if branches != {6: ("bnez.n", 0x29), 0x25: ("j", 0x40), 0x3e: ("bnez.n", 0x45),
+                    0x42: ("j", 0x1a4), 0x160: ("j", 0x174)}:
         offsets = ", ".join(f"{site:#x} {op} -> {dst:#x}"
                             for site, (op, dst) in sorted(branches.items()))
         raise ValueError(f"unverified display workspace branches ({offsets})")
     code = rules._instructions(p, OPEN, names, blocks=True)
-    rules._require(code, "movi a11,-24|movi a12,0x404|addmi a11,a11,0x7e00|"
-                   "movi a10,1|l32r a8,heap_caps_calloc|callx8 a8|mov a2,a10|bnez a10|"
-                   "movi a2,0", "display allocation")
-    # a4 is the sprite at +0x7b68, a5 and a7 its two field pages.
-    # Require the full zero initialization and the a13 spill/reload
-    # around memcpy and memset before trusting the empty references.
+    # The driver takes an unsigned 16-bit tail size from the exchange.
+    # a7 holds the allocation and is also the sprite at offset zero.
+    rules._require(code,
+        "l16ui a11,a2,124|movi a8,0x1c0|movi a12,0x404|add a11,a11,a8|movi a10,1|"
+        "l32r a8,heap_caps_calloc|callx8 a8|mov a7,a10|bnez a10|movi a7,0", "display allocation")
+    # Require the full initialization before using the null control
+    # blocks at offsets 200, 208 and 248 in the destructor.
     initialization = (
-        "movi a4,104|addmi a5,a10,0x7b00|addmi a4,a4,0x7b00|add a4,a10,a4|movi a12,255|movi a11,0|"
-        "addi a10,a5,104|l32r a8,memset|callx8 a8|l32r a8,base|movi a6,0|s32i a8,a5,104|"
-        "addi a3,a4,48|movi a8,-1|s32i a8,a5,132|s32i a8,a5,140|s8i a8,a5,148|s8i a8,a5,149|"
-        "s8i a8,a5,150|movi a11,16|mov a10,a3|s8i a6,a5,151|or a1,a1,a1|"
+        "movi a12,255|movi a11,0|l32r a8,memset|callx8 a8|l32r a8,base|movi a6,0|movi a4,-1|"
+        "addi a3,a7,48|s32i a8,a7,0|movi a11,16|mov a10,a3|s32i a4,a7,28|s32i a4,a7,36|"
+        "s8i a4,a7,44|s8i a4,a7,45|s8i a4,a7,46|s8i a6,a7,47|or a1,a1,a1|"
         "call8 lgfx::v1::color_conv_t::setColorDepth(lgfx::v1::color_depth_t)|movi a11,16|"
-        "addi a10,a4,80|s32i a6,a5,184|s32i a6,a5,188|s32i a6,a5,192|s32i a6,a5,196|"
-        "s32i a6,a5,200|s32i a6,a5,204|or a1,a1,a1|"
-        "call8 lgfx::v1::color_conv_t::setColorDepth(lgfx::v1::color_depth_t)|movi a9,-8|"
-        "addmi a9,a9,0x7c00|movi a10,-1|add a9,a2,a9|srli a10,a10,8|s32i a10,a9,0|movi a10,127|"
-        "addmi a7,a2,0x7c00|movi a13,1|slli a10,a10,23|l32r a11,?|s8i a13,a9,24|s32i a10,a9,8|"
-        "s32i a10,a9,12|movi a12,14|addi a10,a7,20|s32i a13,a1,0|l32r a8,memcpy|callx8 a8|"
-        "l32r a9,lgfx::v1::fonts::Font0|movi a11,0|s32i a9,a5,0x124|s32i a6,a7,44|s32i a6,a7,48|"
-        "s32i a6,a7,52|s32i a6,a7,56|movi a12,17|addi a10,a7,60|l32r a8,memset|callx8 a8|"
-        "l32r a9,wrapper|l32i a13,a1,0|s32i a9,a7,60|l32r a9,sprite_base|s32i a6,a7,80|"
-        "s32i a6,a7,84|s32i a6,a7,88|s32i a6,a7,92|s32i a6,a7,96|s8i a13,a7,100|s32i a9,a5,104|"
-        "movi a8,-1|s32i a8,a7,112|s32i a8,a7,116|l32r a8,?|movi a9,-1|s32i a8,a7,124|"
-        "l32r a8,sprite|srli a9,a9,1|s32i a8,a7,104|s32i a9,a7,108|movi a8,1|l32r a9,?|"
-        "s32i a6,a7,120|s32i a6,a7,128|s32i a8,a7,140|s32i a6,a7,132|s32i a6,a7,136|"
-        "s32i a9,a5,0x1a8|s32i a8,a7,180|s32i a6,a7,172|s32i a6,a7,176|s8i a6,a7,184|"
-        "addmi a8,a4,0x100|l16ui a11,a5,180|s32i a8,a5,108|or a10,a4,a4")
+        "addi a10,a7,80|s32i a6,a7,80|s32i a6,a7,84|s32i a6,a7,88|s32i a6,a7,92|s32i a6,a7,96|"
+        "s32i a6,a7,100|or a1,a1,a1|"
+        "call8 lgfx::v1::color_conv_t::setColorDepth(lgfx::v1::color_depth_t)|movi a8,-1|"
+        "srli a8,a8,8|s32i a8,a7,144|movi a8,127|movi a5,1|slli a8,a8,23|l32r a11,?|"
+        "movi a10,172|s8i a5,a7,168|s32i a8,a7,152|s32i a8,a7,156|movi a12,14|add a10,a7,a10|"
+        "l32r a8,memcpy|callx8 a8|l32r a8,lgfx::v1::fonts::Font0|movi a11,0|s32i a8,a7,188|"
+        "movi a8,196|add a8,a7,a8|s32i a6,a8,0|movi a8,200|add a8,a7,a8|s32i a6,a8,0|"
+        "movi a8,204|add a8,a7,a8|s32i a6,a8,0|movi a8,208|add a8,a7,a8|s32i a6,a8,0|"
+        "movi a8,212|add a10,a7,a8|movi a12,17|l32r a8,memset|callx8 a8|l32r a9,wrapper|"
+        "movi a8,244|s32i a9,a10,0|s32i a6,a10,20|s32i a6,a10,24|s32i a6,a10,28|add a8,a7,a8|"
+        "s32i a6,a8,0|movi a8,248|add a8,a7,a8|s32i a6,a8,0|l32r a8,sprite_base|s8i a5,a7,252|"
+        "s32i a8,a7,0|l32r a8,?|s32i a4,a7,0x108|s32i a4,a7,0x10c|s32i a8,a7,0x114|movi a9,-1|"
+        "l32r a8,sprite|s32i a6,a7,0x110|s32i a6,a7,0x118|srli a9,a9,1|s32i a8,a7,0x100|"
+        "s32i a9,a7,0x104|movi a8,1|l32r a9,?|s32i a6,a7,0x11c|s32i a6,a7,0x120|"
+        "s32i a8,a7,0x124|addmi a5,a7,0x100|s32i a9,a7,0x140|s32i a6,a5,68|s32i a6,a5,72|"
+        "s32i a8,a5,76|s8i a6,a5,80|l16ui a11,a7,76|s32i a5,a7,4|or a10,a7,a7|or a1,a1,a1|"
+        "call8 _ZN4lgfx2v111LGFX_Sprite13setColorDepthENS0_13color_depth_tE$isra$0")
     rules._require(code, initialization, "empty sprite resources")
-    rules._require(code, "l32r a8,canvas|mov a10,a2|s32i a8,a5,104|movi a8,1|"
-                   "s8i a8,a7,184|movi a8,0|s32i a8,a7,188|l32r a8,coffee_display_model_init|"
-                   "callx8 a8", "display canvas and model")
-    for (base, offset), targets in list(t.items()):
-        if base == SPRITE:
-            t[CANVAS_PAGE, 104 + offset] = targets
+    # Check the final vptr, nonoverlapping Rust and Wi-Fi pointers,
+    # and return of the original driver allocation.
+    rules._require(code,
+        "l32r a8,canvas|movi a11,16|s32i a8,a7,0|movi a8,1|s8i a8,a5,80|movi a8,0x1c0|"
+        "add a8,a7,a8|s32i a8,a2,128|movi a8,0x154|add a8,a7,a8|or a10,a3,a3|s32i a8,a2,132|"
+        "or a1,a1,a1|call8 lgfx::v1::color_conv_t::setColorDepth(lgfx::v1::color_depth_t)|"
+        "l16ui a11,a7,76|mov a10,a7|or a1,a1,a1|"
+        "call8 _ZN4lgfx2v111LGFX_Sprite13setColorDepthENS0_13color_depth_tE$isra$0|mov a2,a7|"
+        "retw", "display workspace")
     # On a failed sprite allocation the destructor releases three
     # initially empty shared references. Require the exact receiver of
     # each call before using the null control-block fact.
@@ -263,9 +268,9 @@ def verify_capture(p, xt):
     service = "coffee_display_capture_service"
     rgb = p.by_name["coffee_display_capture_rgb"][0]
     start, size = p.by_name[service]
-    # The ordinary platform walk checks a10 at the panel -> Rust call
-    # and resolves the palette slot in the RGB adapter. It normally
-    # reuses the Rust call graph, so also check the intervening handoff.
+    # The panel and capture service receive the same driver pointer.
+    # Also check the handoff within Rust, since the platform walk normally
+    # reuses the Rust call graph without tracking individual registers.
     for pc in (start, rgb):
         p.inputs[pc] = {"a2": frozenset([SPRITE])}
     block = p._blocks(p.elf, start + size)
@@ -282,7 +287,7 @@ def initial(name, touch):
         return {"a2": frozenset([value])}
 
     if name == "coffee_panel_service":
-        return receiver(OWNER)
+        return receiver(SPRITE)
     if name.startswith((BASE + "pushImage(", BASE + "setRotation(")):
         return receiver(touch.GRAPHICS)
     if name.startswith((GFX + "IPanel::startWrite(", GFX + "IPanel::endWrite(")):
@@ -350,21 +355,6 @@ def returned(name, facts):
 
 
 def compute(name, op, args, facts):
-    if name == "coffee_panel_service":
-        # GCC can form owner + 0x7b68 by computing the offset first.
-        if op in ("movi", "movi.n") and int(args[1], 0) == 104:
-            return "canvas_low"
-        if op == "addmi" and args[2] == "0x7b00" and facts.get(args[1]) == "canvas_low":
-            return "canvas_offset"
-        if (op in ("add", "add.n") and facts.get(args[1]) == frozenset([OWNER])
-                and facts.get(args[2]) == "canvas_offset"):
-            return frozenset([SPRITE])
-        if (op == "addmi" and args[2] == "0x7b00"
-                and facts.get(args[1]) == frozenset([OWNER])):
-            return frozenset([CANVAS_PAGE])
-        if (op in ("addi", "addi.n") and args[2] == "104"
-                and facts.get(args[1]) == frozenset([CANVAS_PAGE])):
-            return frozenset([SPRITE])
     if name.startswith(BASE + "~LGFXBase("):
         if op in ("movi", "movi.n") and int(args[1], 0) in (200, 208, 248):
             return "shared_offset"

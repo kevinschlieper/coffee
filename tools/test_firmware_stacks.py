@@ -124,19 +124,20 @@ class FirmwareReceiptTests(unittest.TestCase):
             # sprite pointer, preserving all call sites and stack sizes.
             start, size = owner.by_name[platform.panel.OPEN]
             first = offset(start)
-            store = raw.index(bytes.fromhex("626714626715626716"), first, first + size)
-            raw[store] = 0x42  # s32i a4,a7,80 instead of the saved zero
+            store = raw.index(bytes.fromhex("82a0c8"), first, first + size) + 5
+            self.assertEqual(raw[store:store + 2], bytes.fromhex("6908"))
+            raw[store] = 0x79  # s32i.n a7,a8,0 at sprite offset 200
             copy.write_bytes(raw)
             with self.assertRaisesRegex(ValueError, "unverified empty sprite resources"):
                 platform.panel.bind_board(owner, platform.ble, platform.touch)
-            raw[store] = 0x62
+            raw[store] = 0x69
             # A different source invalidates the initialization flag.
-            flag = raw.index(bytes.fromhex("d24764"), store, first + size)
+            flag = raw.index(bytes.fromhex("5247fc"), store, first + size)
             raw[flag] = 0x62  # store zero instead of one
             copy.write_bytes(raw)
             with self.assertRaisesRegex(ValueError, "unverified empty sprite resources"):
                 platform.panel.bind_board(owner, platform.ble, platform.touch)
-            raw[flag] = 0xd2
+            raw[flag] = 0x52
             copy.write_bytes(raw)
             platform.panel.bind_board(owner, platform.ble, platform.touch)
 
