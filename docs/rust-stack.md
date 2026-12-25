@@ -18,7 +18,7 @@ is the same formatter. There are 11 distinct library entries left to bound.
 
 | Fully traced entry | Allocation | Available | Standard peak | Diagnostic peak | Margin |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| UART worker, each direction | 5,120 | 4,560 | 2,080 | 2,080 | 2,480 |
+| UART worker, each direction | 5,120 | 4,560 | 2,064 | 2,064 | 2,496 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
 | Brew | 4,096 | 3,536 | 1,776 | 1,776 | 1,760 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 284 | 1,080 | 145 | 139 | 3,469 | 157 |
-| Bluetooth diagnostics | 305 | 1,110 | 156 | 149 | 3,498 | 167 |
+| Standard | 262 | 1,071 | 113 | 149 | 3,489 | 168 |
+| Bluetooth diagnostics | 283 | 1,101 | 124 | 159 | 3,518 | 178 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -852,8 +852,26 @@ Startup writes the failure detail directly into a withdrawn slot, so a
 second copy of the message does not occupy the attachment stack.
 
 Initial [machine binding](../firmware/rust/boot.rs) uses 112 bytes in
-Rust. [Control admission](../firmware/rust/control/admission.rs) uses
-256 bytes, including replacement of the request ledger.
+Rust. The [control entries](../firmware/rust/control/requests.rs)
+below include the reachable mutex, clock, transmit, queue and digest
+operations in both images. Opening a session replaces the receipt
+ledger under the same mutex. The fingerprint and publication calls run
+sequentially. These figures start at the native entry and exclude the VM
+caller's frames.
+
+| Control operation | Rust peak | With platform calls |
+| --- | ---: | ---: |
+| Open | 256 | 640 |
+| Publish plan | 528 | 816 |
+| Publish service | 512 | 688 |
+| Inject | 256 | 1,328 |
+| Renew | 176 | 1,296 |
+| Close | 608 | 1,360 |
+| Read receipt | 80 | 592 |
+| Poll | 96 | 608 |
+| Read status | 96 | 608 |
+| Fingerprint plan | 48 | 1,248 |
+| Fingerprint service | 48 | 1,248 |
 
 [Workspace attachment](../firmware/rust/client/workspace.rs)
 uses 416 bytes in Rust and 2,560 including platform calls.
@@ -922,10 +940,10 @@ The check reads the task creation arguments from the linked
 A parked worker reuses its original stack on every grant.
 
 Each [UART worker](../firmware/rust/transport/worker.rs) uses
-832 bytes in Rust and 2,080 bytes including the linked driver calls.
+816 bytes in Rust and 2,064 bytes including the linked driver calls.
 The check requires paths through command execution, route publication,
-input processing, service, completion and the platform locks. Route
-publication uses 64 Rust bytes.
+input processing, service, completion and the platform locks. The worker and client paths share the same route commit under the UART
+state lock.
 
 Diagnostic build `20261219080114` failed the internal limit. The worker
 kept its transfer, raw bytes and control event on the stack, reaching
@@ -1172,22 +1190,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225123555` was built from `1ecc02fa0b05d3b017d2da836a835cf929deae03`.
+Firmware `20261225132513` was built from `66e4c8dc5be05ec1f28495c904a5b496da66be05`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `15338c6ca1a467cc8ba6f2aaa198b261903ebe2288c4f12fd26a512c0efa2986` |
-| `stack-checks/result.json` | `49902db8e6e87148db1542f10b82cf76b2268981e3b357b133a2a110cfaff0a3` |
-| `recovery.elf` | `f2ee8c608e835cecfeb3c2c995bbe18fe41b921089b2723f978bcfb4b17801c4` |
-| `stack-checks/recovery/result.json` | `f9048645226f5ec3ea47f18a3ff6ebd50c0580fc8b0aa53db9a39e0986ef66ea` |
+| `micropython.elf` | `c5493c52905079f77dbe0c44b547cd3b892507b2172d41a78cf353f18c213b98` |
+| `stack-checks/result.json` | `483363046686f723660ff2329b4ffd1121e1c940015cb93ca552f336ca323039` |
+| `recovery.elf` | `57842044566089c4395920f09e1583404b8f8ed96b18514702b46004e69b3f34` |
+| `stack-checks/recovery/result.json` | `8f27b39a2f4f718a985077e418bcafa675f3b0afda0030fe5170812e3401b0bf` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225123430` was built from `73fab33d6dd1e3559f85e15931b6305093139a68`.
+Firmware `20261225132501` was built from `27f30d57a2f86e2c0577b5dd7b096a28928815bd`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `83f6ac05981a35e06a93dec781a4008a68426a1dbc10166a07aac662eb18ebfe` |
-| `stack-checks/result.json` | `2c9d8f3276ebcb6f8c56e659086fb3d388e44c12abf67c85038808ad2e08537a` |
-| `recovery.elf` | `ca385c231b0103d37d0979fbff504a591830f186575978375074408adf8f4d35` |
-| `stack-checks/recovery/result.json` | `ce1efe268ff9d5137ee2c2a15e33e9340220766abdb86e19ca7966c6d4a25f0a` |
+| `micropython.elf` | `a5097ddd21d32c9986e68f04fd52861b939c5152e059c860a8a68192e47523af` |
+| `stack-checks/result.json` | `939bb0c1ab23c3d0dce1a48172b5c6d1fc37c7da6099967fde11af9fc3f55d37` |
+| `recovery.elf` | `f9287a56eec854bb2feba1d865902a439973e59b73f92e719d73f9d2836ba4eb` |
+| `stack-checks/recovery/result.json` | `8c9ad92bbe95693bb462813ca46e0eb8890cd54882ab0762125f4c80391fbd59` |

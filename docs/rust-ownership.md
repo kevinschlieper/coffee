@@ -265,6 +265,21 @@ checks the identity fields, generation and lease before replacing the
 request ledger. The open and the ledger change share one lock. A rejected
 open preserves the current session's receipts.
 
+[Control requests](../firmware/rust/control/requests.rs) reserve the
+affected directions and let pending transmissions settle outside the
+control mutex. Rust takes the transmit locks, rechecks the session and
+commits the [receipt](../firmware/rust/control/ledger.rs). A matching
+retry returns the stored result. Reusing the ID with different content
+or retrying an evicted ID cannot repeat a command. A failed second lock
+releases the first one. A rejected automatic stop cancels its button
+program before the next frame can select it. Cleaning cancels a pending
+stop through the same owner.
+
+The [startup prime](../firmware/rust/control/prime_lease.rs) also checks
+the active run after settlement. Its timeout and release belong to the
+admitted generation. Preinfusion uses the production service claim and
+rechecks the shot before publishing the result.
+
 The [machine identity](../firmware/rust/identity.rs) stores fixed copies
 of the runtime ID and three revisions. Replacing the runtime cancels its
 queued display wake, invalidates the learning state and resets the pump
@@ -347,10 +362,10 @@ error. The transaction verifies the partition before selecting it for boot.
 
 ## Lifetime rules
 
-- The device header exposes an incomplete [control type](../firmware/rust/control/runtime.rs).
-  Rust pairs a program with its payload and handles interpreter detachment.
-  Detachment preserves a live session and in-flight injection. Closing
-  a session preserves partially received stock frames. Workers return their
+- The [control owner](../firmware/rust/control/storage_adapter.rs) retains
+  one PSRAM allocation and a fixed ledger in internal RAM. Only Rust can
+  borrow them. Detaching a workspace revokes its authority. Closing the
+  session preserves partially received stock frames. Workers return their
   lease and park between sessions.
 - [Brew control](../firmware/rust/control/brew.rs) acquires and renews
   the heater, pump, valve and button leases. A renewal must still match
@@ -826,9 +841,8 @@ records a failure.
 ## Remaining native boundaries
 
 The telemetry worker still sequences the individual publication calls
-in C++. The UART control bridge still coordinates locks, claims and
-request receipts. The VM audit and the move to a combined replay with
-only platform substitutions are in progress.
+in C++. The VM audit and the move to a combined replay with only platform
+substitutions are in progress.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan
