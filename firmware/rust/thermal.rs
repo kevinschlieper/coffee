@@ -1,18 +1,16 @@
 //! Replay delayed heater and water inputs into a two-parameter thermal fit.
 //! The storage owner supplies the history buffer. Preserve the sample order
 //! and the C model's f32 dynamics followed by f64 least-squares accumulation.
+#![forbid(unsafe_code)]
 pub(crate) mod live;
 
 use crate::math::{expf, llround, lrint, sqrt};
-use core::ffi::c_char;
 
 const CAPACITY: f32 = 998.218_6;
 const IDLE: f32 = 0.038_938_053;
 const INLET: f32 = 22.0;
 pub(crate) mod trial;
 use crate::snapshots::{ModelFit as Fit, ThermalSample as Sample};
-#[cfg(not(target_arch = "xtensa"))]
-use core::mem::MaybeUninit;
 use trial::*;
 #[repr(C)]
 struct History {
@@ -63,8 +61,7 @@ const _: () = {
     assert!(core::mem::offset_of!(Workspace, aa) == 840);
 };
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_thermal_fit_reason_name(reason: u8) -> *const c_char {
+pub(super) fn reason_name(reason: u8) -> &'static core::ffi::CStr {
     match reason {
         ACCEPTED => c"accepted",
         INSUFFICIENT => c"insufficient_support",
@@ -77,7 +74,6 @@ pub extern "C" fn coffee_thermal_fit_reason_name(reason: u8) -> *const c_char {
         9 => c"delay_unidentifiable_gain_updated",
         _ => c"not_fitted",
     }
-    .as_ptr()
 }
 
 fn seconds(us: u64) -> f32 {
@@ -89,45 +85,5 @@ impl Workspace {
         // Called once on the fresh, zeroed PSRAM allocation.
         self.delay = delay;
         self.request = request;
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_temperature_model_fit_reset(
-    out: Option<&mut MaybeUninit<Workspace>>,
-    delay: u32,
-    request: u64,
-) {
-    let Some(out) = out else { return };
-    // The accumulator and its ring consist exclusively of numbers.
-    let w = unsafe {
-        out.as_mut_ptr().write_bytes(0, 1);
-        out.assume_init_mut()
-    };
-    w.configure(delay, request);
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_temperature_model_fit_observe(
-    w: Option<&mut Workspace>,
-    at: u64,
-    s: Option<&Sample>,
-) {
-    if let (Some(w), Some(s)) = (w, s) {
-        observe(w, at, s);
-    }
-}
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_temperature_model_fit_finish(
-    w: Option<&Workspace>,
-    fit: Option<&mut Fit>,
-) -> bool {
-    if let (Some(w), Some(fit)) = (w, fit) {
-        finish(w, fit)
-    } else {
-        false
     }
 }

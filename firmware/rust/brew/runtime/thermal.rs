@@ -172,10 +172,12 @@ impl Runtime {
             input.now_us,
             input.sensor_rx_us,
             input.sensor_temperature_c,
-            heater_duty,
-            water_g_s,
-            heater_valid,
-            water_valid,
+            crate::thermal::live::Drive {
+                heater: heater_duty,
+                water: water_g_s,
+                heater_valid,
+                water_valid,
+            },
         );
         model.loading = u8::from(model.active != 0 && model.admission != 0 && !self.shot_active);
         let normal_start = if snapshot.native_request.preinfusion_enabled != 0 {

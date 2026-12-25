@@ -2,7 +2,6 @@
 //! water lags travel through the integration loop. The 320-slot history
 //! remains in the brew owner's static storage.
 use super::{CAPACITY, IDLE, INLET, expf, lrint, seconds};
-use core::mem::MaybeUninit;
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::offset_of;
 
@@ -26,11 +25,11 @@ struct Slot {
 #[cfg_attr(not(target_arch = "xtensa"), repr(C))]
 pub struct Model {
     history: [Slot; SLOTS],
-    pub(crate) head: u16,
-    pub(crate) len: u16,
-    pub(crate) next: u64,
-    pub(crate) updated: u64,
-    pub(crate) sensor_at: u64,
+    head: u16,
+    len: u16,
+    next: u64,
+    updated: u64,
+    sensor_at: u64,
     pub(crate) expires: u64,
     pub(crate) requested: u64,
     pub(crate) admission: u64,
@@ -42,10 +41,10 @@ pub struct Model {
     pub(crate) water_tau: u32,
     pub(crate) revision: u32,
     pub(crate) heater_lag: f32,
-    pub(crate) water_lag: f32,
+    water_lag: f32,
     pub(crate) temperature: f32,
-    pub(crate) initial_heater: f32,
-    pub(crate) initial_water: f32,
+    initial_heater: f32,
+    initial_water: f32,
     pub(crate) planned_water: f32,
     pub(crate) projected: f32,
     pub(crate) gain: f32,
@@ -82,6 +81,15 @@ const _: () = {
     assert!(offset_of!(Model, initialized) == 5309);
 };
 
+/// One heater and water observation. Missing measurements carry the
+/// same fallback inputs used when starting a new history.
+pub(crate) struct Drive {
+    pub(crate) heater: f32,
+    pub(crate) water: f32,
+    pub(crate) heater_valid: bool,
+    pub(crate) water_valid: bool,
+}
+
 struct Step {
     heater: f32,
     water: f32,
@@ -111,14 +119,73 @@ impl Model {
         feature = "brew-host",
         feature = "machine-host"
     ))]
-    // Model and its fixed history contain only integers and floats.
-    pub(crate) const EMPTY: Self = unsafe { core::mem::zeroed() };
+    pub(crate) const EMPTY: Self = Self {
+        history: [const {
+            Slot {
+                at: 0,
+                heater: 0,
+                water: 0,
+                heater_valid: 0,
+                water_valid: 0,
+                #[cfg(not(target_arch = "xtensa"))]
+                reserved: [0; 2],
+            }
+        }; SLOTS],
+        head: 0,
+        len: 0,
+        next: 0,
+        updated: 0,
+        sensor_at: 0,
+        expires: 0,
+        requested: 0,
+        admission: 0,
+        start: 0,
+        end: 0,
+        heater_delay: 0,
+        heater_tau: 0,
+        water_delay: 0,
+        water_tau: 0,
+        revision: 0,
+        heater_lag: 0.0,
+        water_lag: 0.0,
+        temperature: 0.0,
+        initial_heater: 0.0,
+        initial_water: 0.0,
+        planned_water: 0.0,
+        projected: 0.0,
+        gain: 0.0,
+        target: 0.0,
+        output: 0.0,
+        time: 0.0,
+        bloom: 0.0,
+        previous_demand: 0.0,
+        previous_duty: 0.0,
+        base: 0.0,
+        sensitivity: 0.0,
+        recipe: [0; 33],
+        initialized: 0,
+        #[cfg(not(target_arch = "xtensa"))]
+        complete: 0,
+        active: 0,
+        loading: 0,
+        latched: 0,
+        previous_valid: 0,
+        preinfusion: 0,
+        cached: 0,
+        configured: 0,
+        learned: 0,
+    };
 
     fn slot(&self, offset: usize) -> &Slot {
         &self.history[(self.head as usize + offset) % SLOTS]
     }
 
-    fn interpolate(&self, at: u64, heater: bool) -> Option<f32> {
+    #[cfg(not(target_arch = "xtensa"))]
+    pub(crate) fn has_history(&self) -> bool {
+        self.len != 0
+    }
+
+    pub(crate) fn interpolate(&self, at: u64, heater: bool) -> Option<f32> {
         if self.len == 0 {
             return None;
         }
@@ -151,7 +218,13 @@ impl Model {
         Some(before + (after - before) * fraction)
     }
 
-    fn push(&mut self, at: u64, heater: f32, water: f32, heater_valid: bool, water_valid: bool) {
+    fn push(&mut self, at: u64, drive: &Drive) {
+        let Drive {
+            heater,
+            water,
+            heater_valid,
+            water_valid,
+        } = *drive;
         if at == 0 || (self.len != 0 && at <= self.slot(self.len as usize - 1).at) {
             return;
         }
@@ -171,9 +244,9 @@ impl Model {
         s.water_valid = water_valid as u8;
     }
 
-    fn sample(&mut self, now: u64, heater: f32, water: f32, heater_valid: bool, water_valid: bool) {
+    fn sample(&mut self, now: u64, drive: &Drive) {
         if self.len == 0 {
-            self.push(now, heater, water, heater_valid, water_valid);
+            self.push(now, drive);
             self.next = now.wrapping_add(STEP);
             return;
         }
@@ -182,7 +255,7 @@ impl Model {
         }
         // A gap longer than MAX_AGE resets the history before sampling.
         while now >= self.next {
-            self.push(self.next, heater, water, heater_valid, water_valid);
+            self.push(self.next, drive);
             let Some(next) = self.next.checked_add(STEP) else {
                 self.next = 0;
                 break;
@@ -245,41 +318,7 @@ impl Model {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_thermal_update(
-    m: &mut Model,
-    now: u64,
-    sensor_at: u64,
-    temperature: f32,
-    heater: f32,
-    water: f32,
-    heater_valid: bool,
-    water_valid: bool,
-) {
-    update(
-        m,
-        now,
-        sensor_at,
-        temperature,
-        heater,
-        water,
-        heater_valid,
-        water_valid,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn update(
-    m: &mut Model,
-    now: u64,
-    sensor_at: u64,
-    temperature: f32,
-    heater: f32,
-    water: f32,
-    heater_valid: bool,
-    water_valid: bool,
-) {
+pub(crate) fn update(m: &mut Model, now: u64, sensor_at: u64, temperature: f32, drive: Drive) {
     if now == 0
         || sensor_at == 0
         || sensor_at > now
@@ -295,15 +334,15 @@ pub(crate) fn update(
             m.cached = 0;
         }
         m.temperature = temperature;
-        m.heater_lag = heater;
-        m.water_lag = water;
-        m.initial_heater = heater;
-        m.initial_water = water;
+        m.heater_lag = drive.heater;
+        m.water_lag = drive.water;
+        m.initial_heater = drive.heater;
+        m.initial_water = drive.water;
         m.updated = now;
         m.sensor_at = sensor_at;
         m.next = now.wrapping_add(STEP);
         m.initialized = 1;
-        m.sample(now, heater, water, heater_valid, water_valid);
+        m.sample(now, &drive);
     } else if now > m.updated {
         let mut cursor = m.updated;
         let mut state = m.initial();
@@ -316,7 +355,7 @@ pub(crate) fn update(
         m.heater_lag = state.heater;
         m.water_lag = state.water;
         m.updated = now;
-        m.sample(now, heater, water, heater_valid, water_valid);
+        m.sample(now, &drive);
     }
     if sensor_at > m.sensor_at {
         m.temperature = temperature;
@@ -324,42 +363,8 @@ pub(crate) fn update(
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_thermal_history_value(
-    m: &Model,
-    at: u64,
-    heater: bool,
-    fallback: f32,
-    out: &mut MaybeUninit<f32>,
-) -> bool {
-    if m.len == 0 {
-        return false;
-    }
-    let value = m.interpolate(at, heater);
-    out.write(value.unwrap_or(fallback));
-    value.is_some()
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_thermal_coast(
-    model: Option<&Model>,
-    now: u64,
-    peak: Option<&mut MaybeUninit<f32>>,
-    end: Option<&mut MaybeUninit<f32>>,
-) -> bool {
-    let (Some(m), Some(peak)) = (model, peak) else {
-        return false;
-    };
-    if let Some(value) = coast(m, now, end) {
-        peak.write(value);
-        return true;
-    }
-    false
-}
-
-pub(crate) fn coast(m: &Model, now: u64, end: Option<&mut MaybeUninit<f32>>) -> Option<f32> {
+/// Peak after coast and temperature at the end of the heater delay.
+pub(crate) fn coast(m: &Model, now: u64) -> Option<(f32, f32)> {
     let horizon = u64::from(m.heater_delay);
     if m.initialized == 0
         || m.configured == 0
@@ -398,9 +403,6 @@ pub(crate) fn coast(m: &Model, now: u64, end: Option<&mut MaybeUninit<f32>>) -> 
             highest = temperature;
         }
     }
-    if let Some(end) = end {
-        end.write(temperature);
-    }
     if lag > IDLE {
         let ratio = lag / IDLE;
         let tail = m.gain * seconds(u64::from(m.heater_tau)) * (lag - IDLE - IDLE * logf(ratio));
@@ -412,19 +414,7 @@ pub(crate) fn coast(m: &Model, now: u64, end: Option<&mut MaybeUninit<f32>>) -> 
             highest = future;
         }
     }
-    Some(highest)
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_thermal_project(
-    model: Option<&mut Model>,
-    now: u64,
-    start: u64,
-    end: u64,
-) -> f32 {
-    let Some(m) = model else { return f32::NAN };
-    project(m, now, start, end)
+    Some((highest, temperature))
 }
 
 pub(crate) fn project(m: &mut Model, now: u64, start: u64, end: u64) -> f32 {
@@ -454,18 +444,6 @@ pub(crate) fn project(m: &mut Model, now: u64, start: u64, end: u64) -> f32 {
     m.cached = 1;
     m.expires = now.wrapping_add(STEP);
     state.temperature
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_thermal_feedforward(
-    model: Option<&Model>,
-    now: u64,
-    start: u64,
-    end: u64,
-) -> f32 {
-    let Some(m) = model else { return 0.0 };
-    feedforward(m, now, start, end)
 }
 
 pub(crate) fn feedforward(m: &Model, now: u64, start: u64, end: u64) -> f32 {

@@ -134,6 +134,7 @@ mod scale;
 mod storage;
 mod temperature;
 mod thermal;
+mod thermal_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "wake-host"))]
 mod wake;
 mod wake_adapter;

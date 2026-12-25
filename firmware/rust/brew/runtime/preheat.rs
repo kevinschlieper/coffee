@@ -185,7 +185,7 @@ impl Runtime {
             if input.sensor_rx_us <= self.last_control_sample_rx_us {
                 demand = self.applied_duty();
             } else {
-                let forecast = coast(&self.thermal_model, input.now_us, None);
+                let forecast = coast(&self.thermal_model, input.now_us).map(|(peak, _)| peak);
                 let forecast_valid = forecast.is_some();
                 let coast_peak_c = forecast.unwrap_or(f32::NAN);
                 if self.preheat_warmup_stage == Warmup::Heating {
