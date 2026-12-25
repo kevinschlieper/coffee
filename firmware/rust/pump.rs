@@ -6,6 +6,8 @@ mod controller;
 #[cfg(not(target_arch = "xtensa"))]
 mod controller_host;
 pub(crate) mod learn;
+#[cfg(not(target_arch = "xtensa"))]
+mod learn_host;
 mod port;
 pub(crate) mod state;
 #[cfg(any(target_arch = "xtensa", feature = "sqlite-host"))]

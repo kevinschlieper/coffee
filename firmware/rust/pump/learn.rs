@@ -1,10 +1,8 @@
 //! Shot-local pump learning. Pressure and drive use separate bounded
 //! histories. All 21 candidate delays must admit an observation before
 //! any QR accumulator changes.
-#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
+#![forbid(unsafe_code)]
 use super::{Error, Model, Settings};
-#[cfg(not(target_arch = "xtensa"))]
-use core::mem::MaybeUninit;
 
 use crate::math::{hypotf, logf};
 
@@ -138,55 +136,26 @@ impl Learning {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_learning_state_valid(s: Option<&Learning>) -> bool {
-    s.is_some_and(Learning::valid)
+// A change on any of these axes invalidates both histories. The
+// independently fitted, shot-local statistics survive an interruption.
+#[derive(Clone, Copy)]
+pub(super) struct Stream {
+    pub(super) revision: u32,
+    pub(super) generation: u32,
+    pub(super) epoch: u32,
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_learning_state_default(
-    s: Option<&Settings>,
-    out: Option<&mut MaybeUninit<Learning>>,
-) {
-    if let (Some(s), Some(out)) = (s, out) {
-        // Both learning buffers contain only numbers and arrays of numbers.
-        let prior = unsafe {
-            out.as_mut_ptr().write_bytes(0, 1);
-            out.assume_init_mut()
-        };
-        prior.configure(s);
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_learner_reset(
-    out: Option<&mut MaybeUninit<Learner>>,
-    revision: u32,
-    generation: u32,
-    epoch: u32,
-    prior: Option<&Learning>,
-    s: Option<&Settings>,
-) {
-    let Some(out) = out else { return };
-    let learner = unsafe {
-        out.as_mut_ptr().write_bytes(0, 1);
-        out.assume_init_mut()
-    };
-    learner.reset(revision, generation, epoch, prior, s);
+// Error tracking and learning must use the same sample and bounds.
+#[derive(Clone, Copy)]
+pub(super) struct Sample {
+    pub(super) observed: f32,
+    pub(super) received: u64,
+    pub(super) minimum: u64,
+    pub(super) limit: i32,
 }
 
 impl Learner {
-    pub(super) fn reset(
-        &mut self,
-        revision: u32,
-        generation: u32,
-        epoch: u32,
-        prior: Option<&Learning>,
-        s: Option<&Settings>,
-    ) {
+    pub(super) fn reset(&mut self, stream: Stream, prior: Option<&Learning>, s: Option<&Settings>) {
         // Reset the owner's bounded history in place, never via a stack copy.
         self.clear_storage();
         if let Some(prior) = prior.filter(|p| p.valid()) {
@@ -194,24 +163,38 @@ impl Learner {
         } else if let Some(s) = s {
             self.candidate.configure(s);
         }
-        self.context(revision, generation, epoch);
+        self.context(stream);
     }
 }
 
 impl Learner {
-    fn context(&mut self, revision: u32, generation: u32, epoch: u32) {
+    fn context(
+        &mut self,
+        Stream {
+            revision,
+            generation,
+            epoch,
+        }: Stream,
+    ) {
         self.revision = revision;
         self.generation = generation;
         self.epoch = epoch;
         self.valid = 1;
     }
-    fn matches(&self, revision: u32, generation: u32, epoch: u32) -> bool {
+    fn matches(
+        &self,
+        Stream {
+            revision,
+            generation,
+            epoch,
+        }: Stream,
+    ) -> bool {
         self.valid != 0
             && self.revision == revision
             && self.generation == generation
             && self.epoch == epoch
     }
-    fn clear(&mut self, revision: u32, generation: u32, epoch: u32) {
+    pub(super) fn clear(&mut self, stream: Stream) {
         // Keep the candidate and all per-shot QR statistics in place.
         self.next = 0;
         self.len = 0;
@@ -223,20 +206,7 @@ impl Learner {
         self.last_update = 0;
         self.scale_seq = 0;
         self.pressure_seq = 0;
-        self.context(revision, generation, epoch);
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_learner_clear_history(
-    l: Option<&mut Learner>,
-    revision: u32,
-    generation: u32,
-    epoch: u32,
-) {
-    if let Some(l) = l {
-        l.clear(revision, generation, epoch);
+        self.context(stream);
     }
 }
 
@@ -244,60 +214,61 @@ fn interrupted(at: u64, previous: u64) -> bool {
     previous != 0 && (at <= previous || at - previous > 500_000)
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_pump_flow_learner_record_prediction(
-    l: Option<&mut Learner>,
-    flow: f32,
-    pressure: i32,
-    at: u64,
-    seq: u32,
-    revision: u32,
-    generation: u32,
-    epoch: u32,
-    valid: bool,
-    ramp: bool,
-    excluded: bool,
-) -> bool {
-    let Some(l) = l else { return false };
-    if !valid || at == 0 || !flow.is_finite() || flow < 0.0 || pressure < 0 {
-        l.clear(revision, generation, epoch);
-        return false;
+impl Learner {
+    pub(super) fn record(
+        &mut self,
+        stream: Stream,
+        flow: f32,
+        pressure: i32,
+        at: u64,
+        seq: u32,
+        valid: bool,
+        ramp: bool,
+        excluded: bool,
+    ) -> bool {
+        if !valid || at == 0 || !flow.is_finite() || flow < 0.0 || pressure < 0 {
+            self.clear(stream);
+            return false;
+        }
+        let same = self.matches(stream);
+        if same && ((seq != 0 && seq == self.pressure_seq) || at == self.last_pressure) {
+            return false;
+        }
+        if !same || interrupted(at, self.last_pressure) {
+            self.clear(stream);
+        }
+        if seq != 0 {
+            self.pressure_seq = seq;
+        }
+        self.last_pressure = at;
+        let Some(slot) = self.pressures.get_mut(self.pressure_next as usize) else {
+            return false;
+        };
+        slot.at = at;
+        slot.pressure = pressure;
+        slot.eligible = ramp as u8;
+        slot.blocked = excluded as u8;
+        self.pressure_next = (self.pressure_next + 1) % 96;
+        if self.pressure_len < 96 {
+            self.pressure_len += 1;
+        }
+        if !ramp
+            || excluded
+            || (self.last_history != 0 && at.wrapping_sub(self.last_history) < 100_000)
+        {
+            return false;
+        }
+        let Some(slot) = self.history.get_mut(self.next as usize) else {
+            return false;
+        };
+        *slot = Prediction { at, flow, pressure };
+        self.next = (self.next + 1) % 64;
+        if self.len < 64 {
+            self.len += 1;
+        }
+        self.last_history = at;
+        true
     }
-    let same = l.matches(revision, generation, epoch);
-    if same && ((seq != 0 && seq == l.pressure_seq) || at == l.last_pressure) {
-        return false;
-    }
-    if !same || interrupted(at, l.last_pressure) {
-        l.clear(revision, generation, epoch);
-    }
-    if seq != 0 {
-        l.pressure_seq = seq;
-    }
-    l.last_pressure = at;
-    let Some(slot) = l.pressures.get_mut(l.pressure_next as usize) else {
-        return false;
-    };
-    slot.at = at;
-    slot.pressure = pressure;
-    slot.eligible = ramp as u8;
-    slot.blocked = excluded as u8;
-    l.pressure_next = (l.pressure_next + 1) % 96;
-    if l.pressure_len < 96 {
-        l.pressure_len += 1;
-    }
-    if !ramp || excluded || (l.last_history != 0 && at.wrapping_sub(l.last_history) < 100_000) {
-        return false;
-    }
-    let Some(slot) = l.history.get_mut(l.next as usize) else {
-        return false;
-    };
-    *slot = Prediction { at, flow, pressure };
-    l.next = (l.next + 1) % 64;
-    if l.len < 64 {
-        l.len += 1;
-    }
-    l.last_history = at;
-    true
 }
 
 // Iterate oldest to newest without copying either ring onto the caller's stack.
@@ -346,10 +317,10 @@ impl Pressure {
 }
 
 #[derive(Default)]
-struct Lookup {
-    flow: Option<f32>,
-    pressure: Option<f32>,
-    valid: bool,
+pub(super) struct Lookup {
+    pub(super) flow: Option<f32>,
+    pub(super) pressure: Option<f32>,
+    pub(super) valid: bool,
 }
 
 impl Learner {
@@ -362,7 +333,7 @@ impl Learner {
         };
         before.eligible() && after.is_none_or(Pressure::eligible)
     }
-    fn pressure(&self, at: u64) -> Option<f32> {
+    pub(super) fn pressure(&self, at: u64) -> Option<f32> {
         let (before, after) = bracket(self.pressure_samples(), at)?;
         let value = before.pressure as f32;
         let Some(after) = after else {
@@ -379,7 +350,7 @@ impl Learner {
         Some(value + fraction * after.pressure.wrapping_sub(before.pressure) as f32)
     }
 
-    fn clear_window(&self, from: u64, to: u64, limit: i32) -> bool {
+    pub(super) fn clear_window(&self, from: u64, to: u64, limit: i32) -> bool {
         if from > to || !self.eligible(from) || !self.eligible(to) {
             return false;
         }
@@ -405,7 +376,7 @@ impl Learner {
         true
     }
 
-    fn lookup(&self, at: u64) -> Lookup {
+    pub(super) fn lookup(&self, at: u64) -> Lookup {
         let Some((before, after)) = bracket(samples(&self.history, self.next, self.len), at) else {
             return Lookup::default();
         };
@@ -457,112 +428,66 @@ impl Learner {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_pressure_at(
-    l: Option<&Learner>,
-    at: u64,
-    out: Option<&mut MaybeUninit<f32>>,
-) -> bool {
-    let (Some(out), Some(value)) = (out, l.and_then(|l| l.pressure(at))) else {
-        return false;
-    };
-    out.write(value);
-    true
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_pressure_window_clear(
-    l: Option<&Learner>,
-    from: u64,
-    to: u64,
-    limit: i32,
-) -> bool {
-    l.is_some_and(|l| l.clear_window(from, to, limit))
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_history_at(
-    l: Option<&Learner>,
-    at: u64,
-    flow: Option<&mut MaybeUninit<f32>>,
-    pressure: Option<&mut MaybeUninit<f32>>,
-) -> bool {
-    let (Some(l), Some(flow), Some(pressure)) = (l, flow, pressure) else {
-        return false;
-    };
-    // Keep the original partial output contract for a blocked window.
-    let result = l.lookup(at);
-    if let Some(value) = result.flow {
-        flow.write(value);
-    }
-    if let Some(value) = result.pressure {
-        pressure.write(value);
-    }
-    result.valid
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_pump_flow_error_observe(
-    error: Option<&mut Error>,
-    history: Option<&Learner>,
-    model: Option<&Model>,
-    settings: Option<&Settings>,
-    prior: Option<&Learning>,
-    observed: f32,
-    received: u64,
-    minimum: u64,
-    limit: i32,
-) -> bool {
-    let (Some(e), Some(l), Some(m), Some(s)) = (error, history, model, settings) else {
-        return false;
-    };
-    if !observed.is_finite()
-        || observed <= 0.05
-        || observed > 10.0
-        || received == 0
-        || (e.received != 0 && received.saturating_sub(e.received) < LEARNING_PERIOD)
-    {
-        return false;
-    }
-    let Some((free, pressure)) = l.delayed(received, u64::from(s.delay) * 1000, minimum, limit)
-    else {
-        return false;
-    };
-    let maximum = m.flow_at(100.0);
-    if free <= 0.0 || !maximum.is_finite() || maximum <= 0.0 {
-        return false;
-    }
-    let x = logf(free / maximum);
-    let z = -pressure / 1000.0;
-    let obs = logf(observed / maximum) - (s.exponent * x + s.coefficient * z);
-    let noise = s.noise * s.noise;
-    let mut variance = 0.15 * 0.15;
-    if e.received == 0 {
-        if let Some(p) = prior.filter(|p| p.valid != 0) {
-            let cov = x * x * p.nn + 2.0 * x * z * p.nk + z * z * p.kk;
-            if cov > 0.0 {
-                variance += cov;
-            }
+impl Error {
+    pub(super) fn observe(
+        &mut self,
+        l: &Learner,
+        m: &Model,
+        s: &Settings,
+        prior: Option<&Learning>,
+        Sample {
+            observed,
+            received,
+            minimum,
+            limit,
+        }: Sample,
+    ) -> bool {
+        if !observed.is_finite()
+            || observed <= 0.05
+            || observed > 10.0
+            || received == 0
+            || (self.received != 0 && received.saturating_sub(self.received) < LEARNING_PERIOD)
+        {
+            return false;
         }
-    } else {
-        variance = e.variance + 0.05 * 0.05 * ((received - e.received) as f32 / 1_000_000.0);
+        let Some((free, pressure)) = l.delayed(received, u64::from(s.delay) * 1000, minimum, limit)
+        else {
+            return false;
+        };
+        let maximum = m.flow_at(100.0);
+        if free <= 0.0 || !maximum.is_finite() || maximum <= 0.0 {
+            return false;
+        }
+        let x = logf(free / maximum);
+        let z = -pressure / 1000.0;
+        let obs = logf(observed / maximum) - (s.exponent * x + s.coefficient * z);
+        let noise = s.noise * s.noise;
+        let mut variance = 0.15 * 0.15;
+        if self.received == 0 {
+            if let Some(p) = prior.filter(|p| p.valid != 0) {
+                let cov = x * x * p.nn + 2.0 * x * z * p.nk + z * z * p.kk;
+                if cov > 0.0 {
+                    variance += cov;
+                }
+            }
+        } else {
+            variance =
+                self.variance + 0.05 * 0.05 * ((received - self.received) as f32 / 1_000_000.0);
+        }
+        if !obs.is_finite()
+            || !variance.is_finite()
+            || !noise.is_finite()
+            || variance <= 0.0
+            || noise <= 0.0
+        {
+            return false;
+        }
+        let gain = variance / (variance + noise);
+        self.log_ratio += gain * (obs - self.log_ratio);
+        self.variance = (noise / (variance + noise)) * variance;
+        self.received = received;
+        true
     }
-    if !obs.is_finite()
-        || !variance.is_finite()
-        || !noise.is_finite()
-        || variance <= 0.0
-        || noise <= 0.0
-    {
-        return false;
-    }
-    let gain = variance / (variance + noise);
-    e.log_ratio += gain * (obs - e.log_ratio);
-    e.variance = (noise / (variance + noise)) * variance;
-    e.received = received;
-    true
 }
 // Keep the triangular factor in its packed order. A Givens rotation
 // eliminates one coordinate of the new row without allocating a matrix.
@@ -593,92 +518,81 @@ fn accumulate([aa, ab, ay, bb, by, yy]: &mut [f32; 6], x: f32, mut z: f32, mut y
     let _ = rotate(yy, y);
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_pump_flow_learner_update(
-    learner: Option<&mut Learner>,
-    settings: Option<&Settings>,
-    observed: f32,
-    received: u64,
-    minimum: u64,
-    limit: i32,
-    maximum: f32,
-    revision: u32,
-    generation: u32,
-    epoch: u32,
-    seq: u32,
-    valid: bool,
-    manual: bool,
-) -> bool {
-    let (Some(l), Some(s)) = (learner, settings.filter(|s| s.valid())) else {
-        return false;
-    };
-    if !valid || manual || received == 0 || seq == 0 || !(0.0..=10.0).contains(&observed) {
-        return false;
-    }
-    if !l.matches(revision, generation, epoch) || interrupted(received, l.last_observation) {
-        l.clear(revision, generation, epoch);
-    }
-    if seq == l.scale_seq {
-        return false;
-    }
-    l.scale_seq = seq;
-    l.last_observation = received;
-    if observed <= 0.05
-        || !maximum.is_finite()
-        || maximum <= 0.0
-        || (l.last_update != 0 && received.saturating_sub(l.last_update) < LEARNING_PERIOD)
-    {
-        return false;
-    }
-    let y = logf(observed / maximum);
-    let variance = s.noise * s.noise;
-    if !y.is_finite() || !variance.is_finite() || variance <= 0.0 {
-        return false;
-    }
-    // Gate the whole row set before touching any factor. This is the only
-    // scratch buffer. The larger rolling histories stay in caller storage.
-    let mut delayed = [(0.0, 0.0); DELAYS];
-    for (index, row) in delayed.iter_mut().enumerate() {
-        let Some((flow, pressure)) = l.delayed(received, index as u64 * 250_000, minimum, limit)
-        else {
-            return false;
-        };
-        if flow <= 0.0 || flow > maximum || pressure < 0.0 {
+impl Learner {
+    pub(super) fn update(
+        &mut self,
+        stream: Stream,
+        s: &Settings,
+        Sample {
+            observed,
+            received,
+            minimum,
+            limit,
+        }: Sample,
+        maximum: f32,
+        seq: u32,
+        valid: bool,
+        manual: bool,
+    ) -> bool {
+        if !s.valid()
+            || !valid
+            || manual
+            || received == 0
+            || seq == 0
+            || !(0.0..=10.0).contains(&observed)
+        {
             return false;
         }
-        let x = logf(flow / maximum);
-        let z = -pressure / 1000.0;
-        if !x.is_finite() || !z.is_finite() {
+        if !self.matches(stream) || interrupted(received, self.last_observation) {
+            self.clear(stream);
+        }
+        if seq == self.scale_seq {
             return false;
         }
-        *row = (x, z);
+        self.scale_seq = seq;
+        self.last_observation = received;
+        if observed <= 0.05
+            || !maximum.is_finite()
+            || maximum <= 0.0
+            || (self.last_update != 0
+                && received.saturating_sub(self.last_update) < LEARNING_PERIOD)
+        {
+            return false;
+        }
+        let y = logf(observed / maximum);
+        let variance = s.noise * s.noise;
+        if !y.is_finite() || !variance.is_finite() || variance <= 0.0 {
+            return false;
+        }
+        // Gate the whole row set before touching any factor. This is the only
+        // scratch buffer. The larger rolling histories stay in caller storage.
+        let mut delayed = [(0.0, 0.0); DELAYS];
+        for (index, row) in delayed.iter_mut().enumerate() {
+            let Some((flow, pressure)) =
+                self.delayed(received, index as u64 * 250_000, minimum, limit)
+            else {
+                return false;
+            };
+            if flow <= 0.0 || flow > maximum || pressure < 0.0 {
+                return false;
+            }
+            let x = logf(flow / maximum);
+            let z = -pressure / 1000.0;
+            if !x.is_finite() || !z.is_finite() {
+                return false;
+            }
+            *row = (x, z);
+        }
+        for (factor, &(x, z)) in self.fit.moments.iter_mut().zip(&delayed) {
+            accumulate(factor, x, z, y);
+        }
+        self.fit.observations = self.fit.observations.wrapping_add(1);
+        self.candidate.observations = self.candidate.observations.saturating_add(1);
+        self.candidate.independent = self.candidate.independent.saturating_add(1);
+        self.last_update = received;
+        self.updated = 1;
+        true
     }
-    for (factor, &(x, z)) in l.fit.moments.iter_mut().zip(&delayed) {
-        accumulate(factor, x, z, y);
-    }
-    l.fit.observations = l.fit.observations.wrapping_add(1);
-    l.candidate.observations = l.candidate.observations.saturating_add(1);
-    l.candidate.independent = l.candidate.independent.saturating_add(1);
-    l.last_update = received;
-    l.updated = 1;
-    true
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_learner_promote(
-    learner: Option<&Learner>,
-    settings: Option<&Settings>,
-    out: Option<&mut MaybeUninit<Learning>>,
-) -> bool {
-    let (Some(l), Some(_), Some(out)) = (learner, settings, out) else {
-        return false;
-    };
-    let Some(promoted) = l.promote() else {
-        return false;
-    };
-    out.write(promoted);
-    true
 }
 
 impl Learner {

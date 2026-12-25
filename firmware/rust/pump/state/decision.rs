@@ -29,6 +29,16 @@ struct Input<'a> {
     fresh: bool,
 }
 
+impl Input<'_> {
+    fn stream(&self, revision: u32) -> learn::Stream {
+        learn::Stream {
+            revision,
+            generation: self.m.scale_generation,
+            epoch: self.shot.shot_scale_epoch,
+        }
+    }
+}
+
 pub(super) fn copy_id(out: &mut Id, src: &Id) -> bool {
     for (a, &b) in out.iter_mut().zip(src) {
         *a = b;

@@ -268,9 +268,7 @@ impl Runtime {
         }
         if self.model_changed || changed || self.settings_revision != p.flow_revision {
             self.learner.reset(
-                p.flow_revision,
-                i.m.scale_generation,
-                i.shot.shot_scale_epoch,
+                i.stream(p.flow_revision),
                 Some(&self.prior),
                 Some(&p.flow_settings),
             );

@@ -26,9 +26,7 @@ impl Runtime {
         } else {
             self.handoff = Detector::default();
             self.learner.reset(
-                p.flow_revision,
-                m.scale_generation,
-                i.shot.shot_scale_epoch,
+                i.stream(p.flow_revision),
                 Some(&self.prior),
                 Some(&p.flow_settings),
             );
@@ -117,15 +115,13 @@ impl Runtime {
         } else {
             f32::NAN
         };
-        learn::coffee_pump_flow_learner_record_prediction(
-            Some(&mut self.learner),
+        let stream = i.stream(p.flow_revision);
+        self.learner.record(
+            stream,
             free,
             m.filtered_pressure_mbar,
             m.pressure_received_us,
             m.pressure_sequence,
-            p.flow_revision,
-            m.scale_generation,
-            shot.shot_scale_epoch,
             pressure,
             f.ramp != 0,
             excluded,
@@ -136,32 +132,26 @@ impl Runtime {
                 && f.qualified != 0
                 && m.scale_received_us >= f.qualified_at
                 && eligible;
-            let minimum = shot.cup_onset_us.wrapping_add(5_000_000);
-            let observed = m.reported_flow_cg_s as f32 / 100.0;
+            let sample = learn::Sample {
+                observed: m.reported_flow_cg_s as f32 / 100.0,
+                received: m.scale_received_us,
+                minimum: shot.cup_onset_us.wrapping_add(5_000_000),
+                limit: threshold,
+            };
             if valid && !staged {
-                learn::coffee_pump_flow_error_observe(
-                    Some(&mut f.error),
-                    Some(&self.learner),
-                    Some(&self.model),
-                    Some(&f.settings),
+                f.error.observe(
+                    &self.learner,
+                    &self.model,
+                    &f.settings,
                     Some(&self.prior),
-                    observed,
-                    m.scale_received_us,
-                    minimum,
-                    threshold,
+                    sample,
                 );
             }
-            learn::coffee_pump_flow_learner_update(
-                Some(&mut self.learner),
-                Some(&f.settings),
-                observed,
-                m.scale_received_us,
-                minimum,
-                threshold,
+            self.learner.update(
+                stream,
+                &f.settings,
+                sample,
                 self.model.flow_at(100.0),
-                p.flow_revision,
-                m.scale_generation,
-                shot.shot_scale_epoch,
                 m.scale_sequence,
                 valid,
                 p.active_override != 0,
