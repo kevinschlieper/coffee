@@ -104,10 +104,55 @@ bool coffee_uart_pending_rx(unsigned port, uint32_t *out) {
     *out = 0;
     return true;
 }
-bool coffee_uart_pop_command(unsigned port, uint32_t *out) {
+bool coffee_uart_pop_command(void *queue, uint32_t *out) {
     (void)out;
-    assert(port < 2 && !locked);
+    assert(!locked && (queue == &commands[0] || queue == &commands[1]));
     return false;
+}
+
+int uart_port_io(uint8_t op, unsigned port, void *member, void *group,
+                 void **output, void *event) {
+    assert(!locked && port < 2 && !*output);
+    switch (op) {
+    case COFFEE_PAIR_ALLOC_COMMANDS:
+        assert(!commands[port]);
+        commands[port] = true;
+        *output = &commands[port];
+        break;
+    case COFFEE_PAIR_ALLOC_SET:
+        assert(!groups[port]);
+        groups[port] = true;
+        *output = &groups[port];
+        break;
+    case COFFEE_PAIR_INSTALL_DRIVER:
+        assert(!ports[port]);
+        ports[port] = true;
+        *output = &ports[port];
+        break;
+    case COFFEE_PAIR_ADD_EVENTS: case COFFEE_PAIR_REMOVE_EVENTS:
+        assert(member == &ports[port] && group == &groups[port]);
+        break;
+    case COFFEE_PAIR_ADD_COMMANDS: case COFFEE_PAIR_REMOVE_COMMANDS:
+        assert(member == &commands[port] && group == &groups[port]);
+        break;
+    case COFFEE_PAIR_TAKE_EVENT:
+        assert(member == &ports[port] && event);
+        return -1;
+    case COFFEE_PAIR_FREE_SET:
+        assert(member == &groups[port] && groups[port]);
+        groups[port] = false;
+        break;
+    case COFFEE_PAIR_FREE_COMMANDS:
+        assert(!group && member == &commands[port] && commands[port]);
+        commands[port] = false;
+        break;
+    case COFFEE_PAIR_DELETE_DRIVER:
+        assert(!group && !commands[port] && ports[port]);
+        ports[port] = false;
+        break;
+    default: break;
+    }
+    return 0;
 }
 
 int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
@@ -119,22 +164,6 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
         latched = 0;
         break;
 #endif
-    case COFFEE_PAIR_ALLOC_COMMANDS:
-        assert(!coffee_uart.command_queues[port]);
-        coffee_uart.command_queues[port] = &core;
-        break;
-    case COFFEE_PAIR_FREE_COMMANDS:
-        coffee_uart.command_queues[port] = NULL;
-        break;
-    case COFFEE_PAIR_ALLOC_SET:
-        assert(!coffee_uart.worker_queue_sets[port]);
-        coffee_uart.worker_queue_sets[port] = &core;
-        break;
-    case COFFEE_PAIR_FREE_SET:
-        coffee_uart.worker_queue_sets[port] = NULL;
-        break;
-    case COFFEE_PAIR_TAKE_EVENT:
-        return -1;
 #ifndef COFFEE_SHOT_REPLAY
     case COFFEE_PAIR_COMMIT:
         if (!coffee_uart_commit_run()) return COFFEE_ERR_BUSY;
@@ -153,12 +182,16 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
         break;
 #endif
     case COFFEE_PAIR_WAIT_RETRY:
-        assert(ms && !coffee_uart.command_queues[0] && !coffee_uart.command_queues[1]);
+        assert(ms && !commands[0] && !commands[1] && !ports[0] && !ports[1]);
         return replay_park(&supervisor, OWNER_RETRY);
     case COFFEE_PAIR_RETRY_CLEANUP:
         abort();
     default:
-        // Driver setup, both task leases and empty queue operations succeed.
+#ifndef COFFEE_SHOT_REPLAY
+        assert(op == COFFEE_PAIR_DRAIN_PORT);
+#else
+        abort();
+#endif
         break;
     }
     return 0;

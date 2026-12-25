@@ -108,6 +108,8 @@ type Frame = extern "C" fn(u32, u8, &mut Access) -> i32;
 
 pub(super) struct Endpoint {
     direction: u32,
+    #[cfg(target_arch = "xtensa")]
+    pub(super) queues: super::lifecycle::queues_adapter::Receiver,
     #[cfg(not(target_arch = "xtensa"))]
     service: Service,
     #[cfg(not(target_arch = "xtensa"))]
@@ -124,6 +126,10 @@ fn run_flags() -> u8 {
 impl Endpoint {
     #[inline(always)]
     pub(super) fn io(&self, op: u8, transfer: &mut UartTransfer) -> i32 {
+        #[cfg(target_arch = "xtensa")]
+        if matches!(op, WAIT | POLL | CANCEL) {
+            return self.queues.next(op, transfer);
+        }
         #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
         match op {
             TAKE => return i32::from(super::lifecycle::lease_adapter::start(self.port())),
@@ -324,6 +330,7 @@ pub extern "C" fn coffee_uart_worker_task(direction: *mut core::ffi::c_void) {
     // IDF passes an integer task argument, never a pointer into the
     // supervisor's stack or a borrowed session descriptor.
     run_worker(Endpoint {
+        queues: Default::default(),
         direction: direction.addr() as u32,
     });
 }

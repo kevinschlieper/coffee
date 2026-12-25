@@ -154,14 +154,31 @@ extern "C" bool coffee_uart_pending_rx(unsigned, uint32_t *out) {
     *out = 0;
     return true;
 }
-extern "C" bool coffee_uart_pop_command(unsigned, uint32_t *) {
+extern "C" bool coffee_uart_pop_command(void *, uint32_t *) {
     assert(!state_locked);
     return false;
+}
+extern "C" int uart_port_io(uint8_t op, unsigned port, void *, void *, void **out, void *) {
+    static bool tokens[2][3];
+    assert(!state_locked && port < 2);
+    switch (op) {
+    case COFFEE_PAIR_ALLOC_COMMANDS: *out = &tokens[port][0]; break;
+    case COFFEE_PAIR_ALLOC_SET: *out = &tokens[port][1]; break;
+    case COFFEE_PAIR_INSTALL_DRIVER: *out = &tokens[port][2]; break;
+    case COFFEE_PAIR_TAKE_EVENT: return -1;
+    case COFFEE_PAIR_DELETE_DRIVER:
+        if (starts[port]) assert(!*starts[port] && !*completions[port]);
+        ++teardown;
+        break;
+    default: break;
+    }
+    return 0;
 }
 extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg) {
     assert(!state_locked);
     assert(reserved == COFFEE_PORT_MASK && launches == 2);
     (void)arg;
+    (void)port;
     switch (op) {
     case COFFEE_PAIR_RESET:
         granted = false;
@@ -171,7 +188,6 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
             attempt == 6 ? COFFEE_WORKER_IO_STOPPING :
             attempt == 8 ? COFFEE_WORKER_IO_COMMITTED | COFFEE_WORKER_IO_STOPPING : 0;
         return 0;
-    case COFFEE_PAIR_TAKE_EVENT: return -1;
     case COFFEE_PAIR_WAIT_OWNER:
         assert(published().state == COFFEE_STATE_RUNNING && published().worker_mask == 3);
         // A second boot request cannot touch an active pair.
@@ -189,10 +205,6 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
         ++retries;
         coffee_test_uart_worker(1, service, frame, no_tx);
         return 0;
-    case COFFEE_PAIR_DELETE_DRIVER:
-        if (starts[port]) assert(!*starts[port] && !*completions[port]);
-        ++teardown;
-        return 0;
     case COFFEE_PAIR_WAIT_RETRY:
         assert(teardown == 2 * (attempt + 1));
         if (attempt < 3) {
@@ -206,15 +218,6 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
         if (attempt == 7) assert(waits == 2 && reads == 1 && errors == 1 && finishes == 4);
         if (attempt == 8) assert(!waits && reads == 1 && samples && finishes == 5);
         return ++attempt < 9;
-    case COFFEE_PAIR_SETUP: case COFFEE_PAIR_ALLOC_COMMANDS:
-    case COFFEE_PAIR_ALLOC_SET: case COFFEE_PAIR_ADD_COMMANDS:
-    case COFFEE_PAIR_INSTALL_DRIVER: case COFFEE_PAIR_MASK:
-    case COFFEE_PAIR_EVENTS_EMPTY: case COFFEE_PAIR_ADD_EVENTS:
-    case COFFEE_PAIR_PINS: case COFFEE_PAIR_INVERT: case COFFEE_PAIR_ENABLE:
-    case COFFEE_PAIR_DISCARD_RX: case COFFEE_PAIR_SELECT_NEXT:
-    case COFFEE_PAIR_COMMANDS_EMPTY: case COFFEE_PAIR_SET_EMPTY:
-    case COFFEE_PAIR_REMOVE_EVENTS: case COFFEE_PAIR_REMOVE_COMMANDS:
-    case COFFEE_PAIR_FREE_SET: case COFFEE_PAIR_FREE_COMMANDS:
     case COFFEE_PAIR_DRAIN_PORT: case COFFEE_PAIR_STOP_WORKERS:
     case COFFEE_PAIR_COMMIT: case COFFEE_PAIR_FAULT_CODE:
         return 0;

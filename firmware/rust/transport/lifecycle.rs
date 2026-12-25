@@ -46,6 +46,8 @@ mod host;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 pub(super) mod lease_adapter;
 mod port;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(super) mod queues_adapter;
 mod startup;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 pub(crate) mod startup_adapter;

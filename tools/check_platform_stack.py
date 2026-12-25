@@ -1229,7 +1229,7 @@ def verify(rust):
     required = {*_CONTROL_LOCK, "coffee::client::workspace::stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_set_bits",
                 "coffee_uart_ticks", "coffee_control_transmit",
                 "coffee_uart_give", "coffee_uart_take",
-                "coffee::brew::stop::invalidate", "coffee_uart_tx_io", "coffee_uart_wait_bits", "uart_tx_chars", "uart_read_bytes", "coffee_uart_worker_io", "coffee_uart_frame_io",
+                "coffee::brew::stop::invalidate", "coffee_uart_tx_io", "coffee_uart_wait_bits", "uart_tx_chars", "uart_read_bytes", "receive_worker_member", "coffee_uart_worker_io", "coffee_uart_frame_io",
                 "coffee_control_complete_event", "coffee_control_authorize_event",
                 "<coffee::transport::worker_adapter::Endpoint>::transmit",
                 "<coffee::transport::worker_adapter::Endpoint>::enqueue",

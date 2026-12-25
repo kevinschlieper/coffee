@@ -66,11 +66,7 @@ struct FakeSet {
 using QueueHandle_t = void *;
 using QueueSetHandle_t = FakeSet *;
 using QueueSetMemberHandle_t = void *;
-struct {
-    QueueHandle_t events[COFFEE_TRANSPORT_PORTS] = {};
-    QueueHandle_t command_queues[COFFEE_TRANSPORT_PORTS] = {};
-    QueueSetHandle_t worker_queue_sets[COFFEE_TRANSPORT_PORTS] = {};
-} coffee_uart;
+static bool driver_live[2], set_live[2], commands_live[2];
 static std::vector<FakeSet *> known_sets;
 static unsigned disable_calls = 0;
 static unsigned flush_calls = 0;
@@ -162,7 +158,7 @@ static BaseType_t xQueueRemoveFromSet(QueueSetMemberHandle_t member,
                                       QueueSetHandle_t) {
     ++remove_attempts;
     // A failed driver install leaves only the command queue attached.
-    if (coffee_uart.events[0] || coffee_uart.events[1]) {
+    if (driver_live[0] || driver_live[1]) {
         assert(mask_sequence != 0 && flush_sequence > mask_sequence);
     } else {
         assert(static_cast<FakeQueue *>(member)->is_command && !flush_calls);
@@ -217,24 +213,30 @@ static int uart_param_config(int id, uart_config_t *config) {
 static void *xQueueCreate(unsigned depth, size_t item_size) {
     assert(depth == 8 && item_size == sizeof(coffee_uart_transfer_t));
     auto &queue = command_queue[allocating];
-    queue.is_command = true;
+    assert(!commands_live[allocating]);
+    commands_live[allocating] = queue.is_command = true;
     return &queue;
 }
 static FakeSet *xQueueCreateSet(unsigned depth) {
     assert(depth == 16);
+    assert(!set_live[allocating]);
+    set_live[allocating] = true;
     return &queue_set[allocating];
 }
 static void vQueueDelete(void *queue) {
     for (int id = 0; id < 2; ++id) {
         if (queue == &queue_set[id]) {
+            assert(set_live[id]);
+            set_live[id] = false;
             assert(!command_queue[id].in_set && !event_queue[id].in_set &&
                    queue_set[id].ready.empty());
             ++destroyed;
             return;
         }
         if (queue == &command_queue[id]) {
-            assert(!coffee_uart.worker_queue_sets[id] &&
+            assert(!set_live[id] && commands_live[id] &&
                    command_queue[id].commands.empty());
+            commands_live[id] = false;
             ++destroyed;
             return;
         }
@@ -245,6 +247,8 @@ static int uart_driver_install(int id, int rx, int tx, int length, void **out, i
     assert(rx == 512 && tx == 0 && length == 8);
     *out = &event_queue[id];
     if (fail_install) return ESP_FAIL;
+    assert(!driver_live[id]);
+    driver_live[id] = true;
     ++installed;
     push_member_event(&event_queue[id], uart_event_t{UART_DATA, 3});
     return ESP_OK;
@@ -278,10 +282,12 @@ static int uart_intr_config(int id, const uart_intr_config_t *config) {
     return fail_enable ? ESP_FAIL : ESP_OK;
 }
 static int uart_driver_delete(int id) {
-    assert(!coffee_uart.worker_queue_sets[id] && !coffee_uart.command_queues[id]);
+    assert(!set_live[id] && !commands_live[id] && driver_live[id]);
     assert(!event_queue[id].in_set && event_queue[id].events.empty());
     ++deletions;
-    return cleanup && deletions == 1 ? ESP_FAIL : ESP_OK;
+    if (cleanup && deletions == 1) return ESP_FAIL;
+    driver_live[id] = false;
+    return ESP_OK;
 }
 
 #include "coffee_uart_port.inc.h"
@@ -343,7 +349,8 @@ static int service(uint8_t op, unsigned port, uint32_t arg, const coffee_lifecyc
     case COFFEE_PAIR_COMMIT: case COFFEE_PAIR_FAULT_CODE:
         return 0;
     default:
-        return uart_port_io(op, port, arg);
+        (void)port; (void)arg;
+        assert(false); return -1;
     }
 }
 
@@ -353,8 +360,7 @@ static void run() {
     assert(!coffee_profile_requested() && flash_reads == 1);
     coffee_test_uart_supervisor_ports(service);
     for (int i = 0; i < 2; ++i) {
-        assert(!coffee_uart.events[i] && !coffee_uart.worker_queue_sets[i] &&
-               !coffee_uart.command_queues[i]);
+        assert(!driver_live[i] && !set_live[i] && !commands_live[i]);
     }
     if (installed) {
         assert(last_disabled_mask == (COFFEE_UART_DEFAULT_INTR_MASK |

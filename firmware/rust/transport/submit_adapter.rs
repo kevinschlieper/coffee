@@ -63,9 +63,9 @@ impl Producer {
         item: &mut UartTransfer,
         begin: impl FnOnce(&mut Commands, u8) -> Dispatch,
     ) -> Dispatch {
-        let mut target = null_mut();
-        let flags = self.io(SNAPSHOT, Some(item), &mut target) as u8;
-        // SAFETY: SNAPSHOT acquires the same UART state lock used by
+        self.signal(LOCK);
+        let (target, flags) = super::lifecycle::queues_adapter::sender(item.direction);
+        // SAFETY: LOCK acquires the same UART state lock used by
         // the workers. A reservation pins the queue until finish().
         let decision = unsafe {
             let client =

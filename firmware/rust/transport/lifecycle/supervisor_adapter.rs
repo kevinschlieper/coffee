@@ -14,8 +14,6 @@ pub(super) struct Board<'a> {
 unsafe extern "C" {
     #[link_name = "coffee_uart_pending_rx"]
     pub(super) safe fn pending_rx(port: u32, bytes: &mut u32) -> bool;
-    #[link_name = "coffee_uart_pop_command"]
-    pub(super) safe fn pop_command(port: u32, ticket: &mut u32) -> bool;
     safe fn coffee_uart_supervisor_io(op: u8, port: u32, timeout_ms: u32) -> i32;
 }
 

@@ -122,7 +122,9 @@ uint8_t coffee_command_submit(unsigned direction, const uint8_t *bytes, size_t l
 void coffee_machine_boot(void);
 void coffee_uart_supervisor_task(void *arg);
 bool coffee_uart_pending_rx(unsigned port, uint32_t *out);
-bool coffee_uart_pop_command(unsigned port, uint32_t *ticket);
+bool coffee_uart_pop_command(void *commands, uint32_t *ticket);
+int uart_port_io(uint8_t operation, unsigned port, void *member, void *group,
+                 void **output, void *record);
 int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
                                uint32_t timeout_ms);
 #ifndef ESP_PLATFORM

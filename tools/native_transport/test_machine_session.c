@@ -12,7 +12,6 @@
 #include <stdlib.h>
 
 typedef void *QueueHandle_t, *QueueSetHandle_t, *SemaphoreHandle_t, *TaskHandle_t, *EventGroupHandle_t;
-typedef int portMUX_TYPE;
 #include "generated_commands.h"
 #include "uart_worker.h"
 #define COFFEE_PORT_MASK 3
@@ -21,9 +20,8 @@ typedef int portMUX_TYPE;
 #define pdTRUE 1
 #define portMAX_DELAY 0
 #include "client_commands.h"
-#include "state.h"
-
-static coffee_uart_state_t coffee_uart;
+// Only driver state. Rust publishes and withdraws the handles.
+static bool commands[2], groups[2], ports[2];
 static coffee_control_core_t core;
 static bool control_held, fail_control, tx_held[2];
 static void *tx_mutex[2];
@@ -209,7 +207,7 @@ static unsigned submissions;
 static bool complete_during_submit;
 static int xQueueSend(void *queue, const coffee_uart_transfer_t *item, int wait) {
     assert(queue && item->length && !locked && !wait);
-    assert(item->direction<2 && queue == coffee_uart.command_queues[item->direction]);
+    assert(item->direction<2 && queue == &commands[item->direction] && commands[item->direction]);
     assert(item->run_generation == 7);
     ++submissions;
     if (complete_during_submit) {

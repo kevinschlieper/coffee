@@ -9,7 +9,7 @@ int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
         (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(timeout_ms));
         return 1;
     default:
-        return uart_port_io(operation, port, timeout_ms);
+        return ESP_ERR_INVALID_ARG;
     }
     return COFFEE_OK;
 }

@@ -1,17 +1,17 @@
 static void state_lock(void) {
-    portENTER_CRITICAL(&coffee_uart.state_mux);
+    portENTER_CRITICAL(&uart_state_mux);
 }
 
 static void state_unlock(void) {
-    portEXIT_CRITICAL(&coffee_uart.state_mux);
+    portEXIT_CRITICAL(&uart_state_mux);
 }
 
 static void capture_lock(void) {
-    portENTER_CRITICAL(&coffee_uart.capture_mux);
+    portENTER_CRITICAL(&uart_capture_mux);
 }
 
 static void capture_unlock(void) {
-    portEXIT_CRITICAL(&coffee_uart.capture_mux);
+    portEXIT_CRITICAL(&uart_capture_mux);
 }
 
 void coffee_uart_set_bits(void *events, uint32_t bits) {

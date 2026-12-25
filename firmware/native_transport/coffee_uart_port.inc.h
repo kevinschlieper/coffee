@@ -65,10 +65,9 @@ bool coffee_uart_pending_rx(unsigned port, uint32_t *out) {
     return true;
 }
 
-bool coffee_uart_pop_command(unsigned port, uint32_t *ticket) {
+bool coffee_uart_pop_command(void *commands, uint32_t *ticket) {
     coffee_uart_transfer_t command;
-    if (port >= COFFEE_TRANSPORT_PORTS ||
-        xQueueReceive(coffee_uart.command_queues[port], &command, 0) != pdTRUE)
+    if (xQueueReceive((QueueHandle_t)commands, &command, 0) != pdTRUE)
         return false;
     *ticket = command.id;
     return true;
@@ -77,45 +76,46 @@ bool coffee_uart_pop_command(unsigned port, uint32_t *ticket) {
 #ifdef ESP_PLATFORM
 __attribute__((optimize("no-jump-tables"), noinline, noclone))
 #endif
-static int uart_port_io(uint8_t operation, unsigned port, uint32_t index) {
-    static uart_event_t saved[COFFEE_UART_EVENT_QUEUE];
+int uart_port_io(uint8_t operation, unsigned port, void *member, void *group,
+                 void **output, void *record) {
+#ifdef ESP_PLATFORM
+    _Static_assert(sizeof(uart_event_t) <= 3 * sizeof(size_t) &&
+        _Alignof(uart_event_t) <= _Alignof(size_t), "opaque UART event slot");
+#endif
     coffee_uart_config_t config;
     if ((operation == COFFEE_PAIR_SETUP || operation == COFFEE_PAIR_PINS ||
          operation == COFFEE_PAIR_INVERT) && !coffee_uart_port_config(port, &config))
         return ESP_FAIL;
     const uart_port_t id = (uart_port_t)port;
-    QueueSetHandle_t set = coffee_uart.worker_queue_sets[port];
-    QueueHandle_t commands = coffee_uart.command_queues[port];
-    QueueHandle_t events = coffee_uart.events[port];
+    QueueSetHandle_t set = (QueueSetHandle_t)group;
+    QueueHandle_t queue = (QueueHandle_t)member;
     switch (operation) {
     case COFFEE_PAIR_SETUP:
         return uart_port_setup(port, &config);
     case COFFEE_PAIR_ALLOC_COMMANDS:
-        coffee_uart.command_queues[port] = xQueueCreate(
-            COFFEE_COMMAND_QUEUE_DEPTH, sizeof(coffee_uart_transfer_t));
-        return coffee_uart.command_queues[port] ? ESP_OK : ESP_ERR_NO_MEM;
+        *output = xQueueCreate(COFFEE_COMMAND_QUEUE_DEPTH, sizeof(coffee_uart_transfer_t));
+        return *output ? ESP_OK : ESP_ERR_NO_MEM;
     case COFFEE_PAIR_ALLOC_SET:
-        coffee_uart.worker_queue_sets[port] = xQueueCreateSet(COFFEE_WORKER_QUEUE_SET_DEPTH);
-        return coffee_uart.worker_queue_sets[port] ? ESP_OK : ESP_ERR_NO_MEM;
+        *output = xQueueCreateSet(COFFEE_WORKER_QUEUE_SET_DEPTH);
+        return *output ? ESP_OK : ESP_ERR_NO_MEM;
     case COFFEE_PAIR_ADD_COMMANDS:
-        return xQueueAddToSet((QueueSetMemberHandle_t)commands, set) == pdPASS ? ESP_OK : ESP_FAIL;
+    case COFFEE_PAIR_ADD_EVENTS:
+        return queue && xQueueAddToSet((QueueSetMemberHandle_t)queue, set) == pdPASS ? ESP_OK : ESP_FAIL;
     case COFFEE_PAIR_INSTALL_DRIVER: {
-        QueueHandle_t queue = NULL;
+        QueueHandle_t events = NULL;
         int result = uart_driver_install(id, COFFEE_RX_RING_BYTES, 0,
-            COFFEE_UART_EVENT_QUEUE, &queue, 0);
-        if (result == ESP_OK) coffee_uart.events[port] = queue;
+            COFFEE_UART_EVENT_QUEUE, &events, 0);
+        *output = events;
         return result;
     }
     case COFFEE_PAIR_MASK:
         return uart_disable_intr_mask(id, COFFEE_UART_EVENT_INTR_MASK);
     case COFFEE_PAIR_TAKE_EVENT:
-        if (!events || index >= COFFEE_UART_EVENT_QUEUE) return ESP_ERR_INVALID_ARG;
-        return xQueueReceive(events, &saved[index], 0) == pdTRUE ? ESP_OK : ESP_FAIL;
+        return queue && xQueueReceive(queue, record, 0) == pdTRUE ? ESP_OK : ESP_FAIL;
     case COFFEE_PAIR_EVENTS_EMPTY:
-        return !events || !uxQueueMessagesWaiting(events) ? ESP_OK : ESP_FAIL;
-    case COFFEE_PAIR_ADD_EVENTS:
-        if (!events) return ESP_FAIL;
-        return xQueueAddToSet((QueueSetMemberHandle_t)events, set) == pdPASS ? ESP_OK : ESP_FAIL;
+    case COFFEE_PAIR_COMMANDS_EMPTY:
+    case COFFEE_PAIR_SET_EMPTY:
+        return !queue || !uxQueueMessagesWaiting(queue) ? ESP_OK : ESP_FAIL;
     case COFFEE_PAIR_PINS:
         return uart_set_pin(id, config.tx, config.rx,
                             UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
@@ -123,40 +123,23 @@ static int uart_port_io(uint8_t operation, unsigned port, uint32_t index) {
         return uart_set_line_inverse(id, (config.invert_rx ? UART_SIGNAL_RXD_INV : 0) |
                                         (config.invert_tx ? UART_SIGNAL_TXD_INV : 0));
     case COFFEE_PAIR_REPLAY:
-        if (index >= COFFEE_UART_EVENT_QUEUE) return ESP_ERR_INVALID_ARG;
-        return xQueueSend(events, &saved[index], 0) == pdTRUE ? ESP_OK : ESP_FAIL;
+        return xQueueSend(queue, (const uart_event_t *)record, 0) == pdTRUE ? ESP_OK : ESP_FAIL;
     case COFFEE_PAIR_ENABLE:
         return uart_port_enable(port);
     case COFFEE_PAIR_DISCARD_RX:
         return uart_flush_input(id);
-    case COFFEE_PAIR_SELECT_NEXT: {
-        QueueSetMemberHandle_t member = xQueueSelectFromSet(set, 0);
-        if (member == NULL) return 0;
-        if (member == (QueueSetMemberHandle_t)events) return 1;
-        if (member == (QueueSetMemberHandle_t)commands) return 2;
-        return -1;
-    }
-    case COFFEE_PAIR_COMMANDS_EMPTY:
-        return !uxQueueMessagesWaiting(commands) ? ESP_OK : ESP_FAIL;
-    case COFFEE_PAIR_SET_EMPTY:
-        return !uxQueueMessagesWaiting((QueueHandle_t)set) ? ESP_OK : ESP_FAIL;
+    case COFFEE_PAIR_SELECT_NEXT:
+        *output = xQueueSelectFromSet(set, 0);
+        return ESP_OK;
     case COFFEE_PAIR_REMOVE_EVENTS:
-        return xQueueRemoveFromSet((QueueSetMemberHandle_t)events, set) == pdPASS ? ESP_OK : ESP_FAIL;
     case COFFEE_PAIR_REMOVE_COMMANDS:
-        return xQueueRemoveFromSet((QueueSetMemberHandle_t)commands, set) == pdPASS ? ESP_OK : ESP_FAIL;
+        return xQueueRemoveFromSet((QueueSetMemberHandle_t)queue, set) == pdPASS ? ESP_OK : ESP_FAIL;
     case COFFEE_PAIR_FREE_SET:
-        vQueueDelete((QueueHandle_t)set);
-        coffee_uart.worker_queue_sets[port] = NULL;
-        return ESP_OK;
     case COFFEE_PAIR_FREE_COMMANDS:
-        vQueueDelete(commands);
-        coffee_uart.command_queues[port] = NULL;
+        vQueueDelete(queue);
         return ESP_OK;
-    case COFFEE_PAIR_DELETE_DRIVER: {
-        int result = uart_driver_delete(id);
-        if (result == ESP_OK) coffee_uart.events[port] = NULL;
-        return result;
-    }
+    case COFFEE_PAIR_DELETE_DRIVER:
+        return uart_driver_delete(id);
     default:
         return ESP_ERR_INVALID_ARG;
     }

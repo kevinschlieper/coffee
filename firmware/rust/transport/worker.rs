@@ -36,6 +36,8 @@ impl Endpoint {
             if self.io(TAKE, transfer) == 0 {
                 return;
             }
+            #[cfg(target_arch = "xtensa")]
+            self.queues.acquire(self.port());
             let mut lease = Lease {
                 endpoint: self,
                 transfer,

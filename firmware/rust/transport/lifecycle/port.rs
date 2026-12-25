@@ -27,7 +27,7 @@ impl Io<'_> {
                 }
                 TAKE_COMMAND => {
                     let mut ticket = 0;
-                    if !supervisor_adapter::pop_command(self.port, &mut ticket) {
+                    if !queues_adapter::pop(self.port, &mut ticket) {
                         return -1;
                     }
                     receipt_adapter::change(|commands| commands.cancel(index, ticket));
@@ -40,13 +40,15 @@ impl Io<'_> {
                     }
                     // Credit only the successful flush. A failed operation
                     // leaves this port live for a later teardown attempt.
-                    let result = self.board.io(op, self.port, arg);
+                    let result = queues_adapter::operate(op, self.port, arg);
                     if result == OK {
                         traffic_adapter::discarded(index, pending);
                     }
                     return result;
                 }
-                _ => {}
+                ALLOC_START | ALLOC_DONE | FREE_START | FREE_DONE | SPAWN_WORKER | GRANT_WORKER => {
+                }
+                _ => return queues_adapter::operate(op, self.port, arg),
             }
         }
         self.board.io(op, self.port, arg)

@@ -20,10 +20,9 @@ void coffee_uart_lock_state(bool enter) {
 }
 
 // A queue-set notification must be consumed from exactly that member.
-static int receive_worker_member(unsigned direction, uint8_t operation,
-                                  coffee_uart_transfer_t *transfer) {
-    QueueSetHandle_t set = coffee_uart.worker_queue_sets[direction];
-    QueueHandle_t commands = coffee_uart.command_queues[direction];
+int receive_worker_member(QueueSetHandle_t set, QueueHandle_t commands,
+                          QueueHandle_t events, uint8_t operation,
+                          coffee_uart_transfer_t *transfer) {
     if (set == NULL || commands == NULL) return COFFEE_WORKER_IO_BAD_MEMBER;
     QueueSetMemberHandle_t selected = xQueueSelectFromSet(
         set, operation == COFFEE_WORKER_IO_POLL ? 0 : pdMS_TO_TICKS(20));
@@ -31,7 +30,6 @@ static int receive_worker_member(unsigned direction, uint8_t operation,
     if (selected == (QueueSetMemberHandle_t)commands)
         return xQueueReceive(commands, transfer, 0) == pdTRUE ?
             COFFEE_WORKER_IO_COMMAND : COFFEE_WORKER_IO_BAD_MEMBER;
-    QueueHandle_t events = coffee_uart.events[direction];
     uart_event_t event;
     if (selected != (QueueSetMemberHandle_t)events ||
         xQueueReceive(events, &event, 0) != pdTRUE)
@@ -63,18 +61,13 @@ int coffee_uart_frame_io(unsigned direction, uint8_t operation,
     }
 }
 
-// The only entry from the receive task. Queue handles stay in their IDF
-// adapter and may be used only between a start grant and completion.
+// Worker primitives independent of session queues.
 int coffee_uart_worker_io(unsigned direction, uint8_t operation,
                           coffee_uart_transfer_t *transfer) {
     switch (operation) {
     case COFFEE_WORKER_IO_SAMPLE:
         // IDF reports the minimum unused bytes on this task's stack.
         return (int)uxTaskGetStackHighWaterMark(NULL);
-    case COFFEE_WORKER_IO_WAIT:
-    case COFFEE_WORKER_IO_POLL:
-    case COFFEE_WORKER_IO_CANCEL:
-        return receive_worker_member(direction, operation, transfer);
     case COFFEE_WORKER_IO_ENTER:
         state_lock();
         return 1;

@@ -34,8 +34,6 @@ def session_object(path, *, replay=False):
     source = read_native_source("coffee_uart.c")
     # The supervisor and test client rendezvous only at RTOS waits.
     # The same control core frames bytes on both sides of reset.
-    types = source[source.index("typedef struct {\n    QueueHandle_t events["):
-                   source.index("static coffee_uart_state_t coffee_uart =")]
     functions = (
         "void coffee_uart_lock_state(bool enter) {",
         "bool coffee_signal_take(",
@@ -44,7 +42,6 @@ def session_object(path, *, replay=False):
         "uint32_t coffee_uart_ticks(",
         "bool coffee_control_transmit(",
     )
-    (path / "state.h").write_text(types)
     (path / "owner.h").write_text("\n".join(
             extract_function(source, signature) for signature in functions))
     output = path / "session.o"
