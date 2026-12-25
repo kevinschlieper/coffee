@@ -1,7 +1,10 @@
 //! Boot owns the allocation for the life of the machine. Only detached
 //! batches cross into the workspace and the brew worker.
 use super::{BATCH, Batch, Event, EventRing, Record};
-use crate::snapshots::{RxFrame, Signals};
+use crate::{
+    ingress::Channel,
+    snapshots::{RxFrame, Signals},
+};
 use core::{
     mem::MaybeUninit,
     ptr::{self, NonNull},
@@ -69,13 +72,8 @@ fn publish(event: &Event) {
 }
 
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn coffee_machine_event_frame(
-    frame: &RxFrame,
-    kind: u8,
-    record: Option<&Record>,
-) {
-    if let Some(event) = record.and_then(|r| Event::frame(frame, kind, r)) {
+pub(crate) fn frame(frame: &RxFrame, channel: Channel, record: Option<&Record>) {
+    if let Some(event) = record.and_then(|r| Event::frame(frame, channel, r)) {
         publish(&event);
     }
 }
@@ -93,11 +91,13 @@ pub(crate) extern "C" fn coffee_data_plane_machine_events(
     limit: u8,
     batch: Option<&mut MaybeUninit<Batch>>,
 ) -> bool {
-    let Some(batch) = batch.filter(|_| limit <= BATCH) else {
-        return false;
-    };
-    let out = Batch::clear(batch);
-    locked(|ring| {
-        ring.read(after, limit, out);
-    })
+    batch.is_some_and(|out| read(after, limit, out).is_some())
+}
+
+pub(crate) fn read(after: u32, limit: u8, out: &mut MaybeUninit<Batch>) -> Option<&Batch> {
+    if limit > BATCH {
+        return None;
+    }
+    let out = Batch::clear(out);
+    locked(|ring| ring.read(after, limit, out)).then_some(out)
 }

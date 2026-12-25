@@ -18,7 +18,7 @@ use core::{
 };
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
-use crate::transport::capture::events_adapter::coffee_data_plane_machine_events;
+use crate::transport::capture::events_adapter::read as read_events;
 use crate::transport::capture::{BATCH, Batch};
 use core::mem::MaybeUninit;
 
@@ -28,12 +28,17 @@ impl Events {
         // SAFETY: only this task can access the block passed to spawn.
         // The returned loan ends before another read can reuse it.
         let out = unsafe { self.0.as_mut()?.as_mut() };
-        if !coffee_data_plane_machine_events(cursor, BATCH, Some(out)) {
-            return None;
-        }
-        // SAFETY: success initializes the batch before dropping the lock.
-        Some(unsafe { out.assume_init_ref() })
+        read_events(cursor, BATCH, out)
     }
+}
+
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-events-host")))]
+fn read_events(cursor: u32, limit: u8, out: &mut MaybeUninit<Batch>) -> Option<&Batch> {
+    if !coffee_data_plane_machine_events(cursor, limit, Some(out)) {
+        return None;
+    }
+    // SAFETY: the isolated brew fixture initializes the whole batch on success.
+    Some(unsafe { out.assume_init_ref() })
 }
 
 #[cfg(not(any(target_arch = "xtensa", feature = "signal-host")))]

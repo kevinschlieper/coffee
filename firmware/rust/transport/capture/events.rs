@@ -51,7 +51,7 @@ impl EventRing {
 #[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
 mod publication {
     use super::Event;
-    use crate::{snapshots::RxFrame, transport::capture::Record};
+    use crate::{ingress::Channel, snapshots::RxFrame, transport::capture::Record};
 
     const RX: u8 = 1;
     const FRAME_READY: u8 = 2;
@@ -92,16 +92,15 @@ mod publication {
 
         pub(in crate::transport::capture) fn frame(
             frame: &RxFrame,
-            kind: u8,
+            channel: Channel,
             record: &Record,
         ) -> Option<Self> {
             if frame.ready == 0 {
                 return None;
             }
-            let length = match kind {
-                1 => crate::control::COMMAND_BYTES,
-                2 => frame.bytes.len(),
-                _ => return None,
+            let length = match channel {
+                Channel::Lcc => crate::control::COMMAND_BYTES,
+                Channel::Gicar => frame.bytes.len(),
             };
             let mut out = Self {
                 direction: record.direction,

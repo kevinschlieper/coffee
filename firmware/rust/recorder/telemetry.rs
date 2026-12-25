@@ -33,11 +33,7 @@ pub(crate) struct State {
 
 fn publish_frame(_frame: &RxFrame, _channel: Channel, _record: Option<&Record>) {
     #[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
-    crate::transport::capture::events_adapter::coffee_machine_event_frame(
-        _frame,
-        _channel as u8,
-        _record,
-    );
+    crate::transport::capture::events_adapter::frame(_frame, _channel, _record);
 }
 
 impl State {

@@ -4,6 +4,25 @@ use crate::{
     meter::{self, History},
     snapshots::{MeterTurn, MeterView, RxFrame},
 };
+
+fn decode_channel(value: u8) -> Option<Channel> {
+    [Channel::Lcc, Channel::Gicar]
+        .into_iter()
+        .find(|c| *c as u8 == value)
+}
+
+#[cfg(feature = "machine-events-host")]
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn coffee_machine_event_frame(
+    frame: &RxFrame,
+    kind: u8,
+    record: Option<&crate::transport::capture::Record>,
+) {
+    if let Some(channel) = decode_channel(kind) {
+        crate::transport::capture::events_adapter::frame(frame, channel, record);
+    }
+}
+
 /// # Safety
 /// The sole telemetry consumer supplies an exclusive prefix buffer and
 /// detached result. A nonempty capture is readable for the supplied length
@@ -17,10 +36,8 @@ pub unsafe extern "C" fn coffee_telemetry_next(
     length: usize,
     channel: u8,
 ) {
-    let channel = match channel {
-        x if x == Channel::Lcc as u8 => Channel::Lcc,
-        x if x == Channel::Gicar as u8 => Channel::Gicar,
-        _ => return frames.discard(out),
+    let Some(channel) = decode_channel(channel) else {
+        return frames.discard(out);
     };
     if bytes.is_null() || length > crate::ingress::CAPTURE_LIMIT {
         return frames.discard(out);

@@ -1273,7 +1273,7 @@ def verify(rust):
     required = {"coffee_brew_enter", "coffee_brew_leave", "<coffee::identity::Identity>::record",
                 "coffee_telemetry_receive", "coffee_telemetry_signal", "coffee_telemetry_depth",
                 "coffee::startup::worker", "coffee_diagnostic_stack", "coffee_ble_output_stop_snapshot",
-                "coffee_machine_event_frame", "coffee_slot_lock",
+                "coffee::transport::capture::events_adapter::frame", "coffee_slot_lock",
                 "coffee_event_space", "coffee_event_send",
                 "coffee_cycle_timer", "coffee_pump_notify",
                 "coffee_record_random", "coffee_record_clock", "coffee_record_wall",

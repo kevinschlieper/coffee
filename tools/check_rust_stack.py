@@ -406,7 +406,7 @@ ROOTS = OTA_COMMON | {
     "coffee_uart_storage_queue_snapshot",
     "coffee_uart_worker_task",
     "coffee_uart_supervisor_task",
-    "coffee_machine_event_frame", "coffee_data_plane_machine_events", "coffee_subscription_next",
+    "coffee_data_plane_machine_events", "coffee_subscription_next",
     "coffee_owner_claim_mask", "coffee_uart_boot",
     "coffee_builtin_frame_validate", "coffee_builtin_frame_repair", "coffee_builtin_frame_make",
     "coffee_builtin_frame_decode_with_sensor_adc", "coffee_builtin_signal_decode", "coffee_builtin_signal_encode",
