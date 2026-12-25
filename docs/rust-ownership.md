@@ -789,8 +789,8 @@ device. Publishing the selection and waking the manager happen after unlock.
 The [touch worker](../firmware/rust/display/touch.rs) owns polling, pause
 and wake decisions, gesture history and event delivery. The
 [rotation adapter](../firmware/rust/display/rotation_adapter.rs) owns task
-registration and the initial request. The driver updates M5 and returns
-touch samples. Rust rechecks the geometry before publishing a sample.
+registration and the initial request. The task selects a 20 ms period
+and reports startup progress. The driver updates M5 and returns samples. Rust rechecks the geometry before publishing a sample.
 
 The [radio startup owner](../firmware/rust/scale/start.rs) reserves both
 queues, checks controller memory and arms the start deadline. A failed
@@ -802,6 +802,11 @@ The [link adapter](../firmware/rust/scale/diagnostics_adapter.rs) checks
 the generation on both sides of the NimBLE descriptor lookup. A cancelled
 attempt during that lookup leaves no stale connection details in history.
 The Rust manager records the reason and result of each termination attempt.
+It owns scan settings, connection timeout, the setup deadline, [GATT
+requests](../firmware/rust/scale/gatt.rs) and their arguments. The
+[NimBLE replay](../tools/native_transport/scale_gatt_replay.h) checks the
+driver calls with the production adapter in both build variants.
+The manager submits sensor events through a reusable inbox message.
 
 ## VM handoffs
 
@@ -825,8 +830,11 @@ short final trace rejects the frame and the next valid parse can reuse
 the slot.
 
 [Soft reset](../firmware/native_transport/coffee_uart_system_api.inc.h)
-waits for these six native operations to finish before reclaiming
-abandoned replies and detaching. The separate owner wait uses only
+calls the [Rust detach owner](../firmware/rust/vm_adapter.rs) with the
+GIL held. Each of the six tracked call sites completes its native work
+before reacquiring the GIL. Once the count is zero the owner retires
+abandoned replies, then detaches the client. If a call is still in flight
+after eight seconds the owner retains the replies and the board resets. The separate owner wait uses only
 a timeout and a machine-lifetime wake primitive. It holds no client
 authority, VM memory or parser reservation across the wait.
 
@@ -852,9 +860,17 @@ on the same UART run must acquire fresh inputs. A passive machine shot
 keeps its clock, recorded ID and recipe through that change. A transport
 stop or an owner-managed shot follows the teardown path.
 
-C++ still assembles the client and display snapshots. The VM audit and
-the move to a combined replay with only platform substitutions are in
-progress.
+The [brew reader](../firmware/rust/brew/observation_adapter.rs) and
+[display projection](../firmware/rust/display/projection_adapter.rs)
+take scoped views of the machine. Only detached data reaches the caller.
+The [clock owner](../firmware/rust/clock.rs) handles network changes,
+time synchronization and recovery from startup errors. The driver runs
+the selected operation on the TCP/IP thread.
+
+The UART supervisor and device diagnostics still need a native ownership
+review. The combined replay below covers the shot path. Separate host
+witnesses cover radio, touch and rendering. Board timing and physical VM
+restarts need CoreS3 validation.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan

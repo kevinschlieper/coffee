@@ -20,11 +20,11 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | UART worker, each direction | 5,120 | 4,560 | 2,080 | 2,080 | 2,480 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
-| Brew | 4,096 | 3,536 | 1,824 | 1,824 | 1,712 |
+| Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
 | Telemetry | 4,096 | 3,536 | 1,648 | 1,648 | 1,888 |
-| Scale manager | 4,096 | 3,536 | 2,752 | 2,768 | 768 |
-| Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
+| Scale manager | 4,096 | 3,536 | 2,608 | 2,640 | 896 |
+| Touch | 3,072 | 2,512 | 1,536 | 1,536 | 976 |
 | Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
 | M5 speaker mixer | 3,072 | 2,512 | 1,824 | 1,824 | 688 |
 | Recovery `app_main` | 8,704 | 6,016 | 3,536 | 3,536 | 2,480 |
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 217 | 1,042 | 88 | 129 | 3,483 | 168 |
-| Bluetooth diagnostics | 238 | 1,072 | 99 | 139 | 3,512 | 178 |
+| Standard | 213 | 1,039 | 77 | 136 | 3,486 | 177 |
+| Bluetooth diagnostics | 234 | 1,069 | 88 | 146 | 3,515 | 187 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -709,7 +709,7 @@ enter and leave the UI mutex, sample geometry and publish the frame
 metadata. Each bound starts at the native entry and excludes the caller.
 The display task's bound includes copying the retained layout into
 the renderer and invalidating it on rotation. The Rust snapshot entry
-uses 64 bytes before driver calls.
+uses 80 bytes before driver calls.
 
 | Layout operation | Rust peak | With platform calls | Remaining of 3,072 |
 | --- | ---: | ---: | ---: |
@@ -763,9 +763,13 @@ now owns discovery, connection attempts, subscription and recovery.
 Diagnostic build `20261219213723` reached 912 Rust bytes on a GATT
 retry. Keeping candidate parsing and disconnect cancellation in separate
 calls reduced the manager peak to 768 Rust bytes in build `20261219214049`.
-The manager now receives a single callback record directly into its
-704-byte static slot. Including drivers, it uses 2,752 bytes in the standard image
-and 2,768 in the diagnostic image. The manager releases GATT and command
+Direct submission to the telemetry inbox initially took 1,136 Rust
+bytes, exceeding the 880-byte budget. With a reusable item in the
+manager slot, negotiation still reached 912. Retaining both the item
+and the GATT state in the manager's exclusive slot increased its
+static size from 704 to 1,064 bytes in both images. The manager now
+uses 752 Rust bytes in the standard image and 784 in the diagnostic
+image. Including drivers, it reaches 2,608 and 2,640 respectively. The manager releases GATT and command
 scratch before it starts recovery. The [startup owner](../firmware/rust/scale/start.rs)
 manages queue reservations, a deadline and task creation. The manager
 then starts NimBLE. The [callback adapter](../firmware/rust/scale/handoff_adapter.rs)
@@ -780,14 +784,14 @@ means the operation is available only in the diagnostic image.
 
 | Operation | Standard Rust | Standard combined | Diagnostic Rust | Diagnostic combined |
 | --- | ---: | ---: | ---: | ---: |
-| Start | 688 | 1,232 | 688 | 1,232 |
+| Start | 848 | 1,360 | 848 | 1,360 |
 | Startup timeout | 240 | 304 | 240 | 304 |
 | Notification | 224 | 336 | 224 | 336 |
 | Queue callback | 80 | 608 | 96 | 608 |
-| Configure | 528 | 1,072 | 528 | 1,072 |
-| Scan | 640 | 1,184 | 640 | 1,184 |
-| Select | 640 | 1,184 | 640 | 1,184 |
-| Tare | 576 | 1,120 | 576 | 1,120 |
+| Configure | 688 | 1,200 | 688 | 1,200 |
+| Scan | 800 | 1,312 | 800 | 1,312 |
+| Select | 800 | 1,312 | 800 | 1,312 |
+| Tare | 736 | 1,248 | 736 | 1,248 |
 | Brew timer | 288 | 416 | 288 | 416 |
 | Status | 304 | 416 | 304 | 416 |
 | Stop sample | 64 | 176 | 64 | 176 |
@@ -875,7 +879,7 @@ caller's frames.
 
 [Workspace attachment](../firmware/rust/client/workspace.rs)
 uses 416 bytes in Rust and 2,560 including platform calls.
-Detach uses 656 and 1,056 bytes respectively. The verifier follows
+Detach uses 672 and 1,072 bytes respectively. The verifier follows
 startup, failed installation cleanup, control revocation and receipt
 drain. The [startup transaction](../firmware/rust/boot.rs) alone uses
 368 Rust bytes. The [task check](../tools/check_telemetry_stack.py)
@@ -896,7 +900,7 @@ offline verifier checks the frame against the linked unwind information.
 | Workspace operation | Binding | Native with drivers | Total bytes | Remaining |
 | --- | ---: | ---: | ---: | ---: |
 | Workspace attachment | 320 | 2,560 | 2,880 | 192 |
-| Workspace detachment | 32 | 1,056 | 1,088 | 1,984 |
+| Workspace detachment | 32 | 1,072 | 1,104 | 1,968 |
 | Workspace command submission | 96 | 800 | 896 | 2,176 |
 | Workspace UART stop | 32 | 1,088 | 1,120 | 1,952 |
 | Workspace stop input | 672 | 192 | 864 | 2,208 |
@@ -907,23 +911,28 @@ Python argument decoding, result allocation, exception handling and
 logging outside these handoffs still need separate bounds.
 
 The [identity owner](../firmware/rust/identity.rs) uses 176 bytes in Rust to
-bind the client. The recorder takes a detached copy under the data-plane lock.
+bind the client, 368 with drivers. The recorder takes a detached copy under the data-plane lock.
 The [sleep and sound setters](../firmware/rust/display/settings.rs) each use
-32 bytes. These figures exclude the calling workspace and its VM stack.
+32 bytes. The [clock callback](../firmware/rust/clock_adapter.rs)
+uses 32 bytes and reaches 576 with the display wake. The
+[VM reply release](../firmware/rust/vm_adapter.rs) uses 32 bytes and
+reaches 208 with the deallocator. These figures exclude caller frames
+in the workspace, VM or time service.
 
-The [sensor queue](../firmware/rust/inbox.rs) uses 432 bytes in Rust
-for scale and 384 for pressure. With platform calls they
-reach 976 and 912 bytes respectively. The checker follows both
-tasks to the queue and verifies the wake call on the scale path.
-[Scale quality events](../firmware/rust/scale/quality.rs) use the same
-classification in the recorder and the Bluetooth callbacks. The [submission path](../firmware/rust/inbox.rs)
-reaches 400 bytes in Rust and 944 bytes including the queue and wake.
-[Live publication](../firmware/rust/scale/publication.rs) reaches 752 bytes
-including the second wake after a changed snapshot.
-The manager path includes [brew timer writes](../firmware/rust/scale/timer.rs),
-tare submission and deadline selection. The separate manual tare admission
-entry uses 96 bytes in Rust. Including the zero-wait queue send, it reaches
-640 bytes in both images.
+The [sensor queue](../firmware/rust/inbox.rs) uses a reusable message
+in the scale manager and a local one for workspace submissions. The
+[quality checks](../firmware/rust/scale/quality.rs) classify readings
+for both the recorder and Bluetooth callbacks. The manager path also
+includes [brew timer writes](../firmware/rust/scale/timer.rs), tare
+submission and deadline selection.
+
+| Submission | Rust peak | With platform calls |
+| --- | ---: | ---: |
+| Scale from the manager | 208 | 720 |
+| Scale from the workspace | 560 | 1,072 |
+| Pressure | 384 | 912 |
+| [Live publication](../firmware/rust/scale/publication.rs) including wake | 240 | 752 |
+
 The manager releases the lock before writing to the radio or recording
 the outcome. The 3,072-byte native entry allowance excludes the VM caller.
 
@@ -1096,7 +1105,7 @@ readback through the scanner and hash, and checks that confirmation
 reaches journal persistence and boot marking independently of image copying.
 The complete brew task has a separate
 1,952-byte limit checked both internally and after the platform join.
-Its peak is 1,824 bytes. The standalone cycle frame has its own 1,024-byte
+Its peak is 1,792 bytes in Rust and 1,840 with platform calls. The standalone cycle frame has its own 1,024-byte
 ceiling.
 
 [Flow debug settings](../firmware/rust/pump/state/capture.rs) have
@@ -1195,22 +1204,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225142349` was built from `a7f53350670570381c0cb6e748fb727d52592514`.
+Firmware `20261225150127` was built from `502c80b152114dc88b31c61b399c27cb9168dc9e`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `67550498d48c3a7fd2042386357cbc80a71c8cad0f46c24cb2165bab224b2dba` |
-| `stack-checks/result.json` | `5e59ccc55fe75482bfe2f25c819ee2fe70937db5a4a2e8d48ec4f24fde8cf948` |
-| `recovery.elf` | `3de15c61c14024bb77224d8f56dc82af420d99cafacc5c092af6bf16eca3d868` |
-| `stack-checks/recovery/result.json` | `d0fc5bb88801b825050ad76a0726a2d1086685d481c766265b832f326363c236` |
+| `micropython.elf` | `e0d676a6e05d866ae0629e4da954c8f8ca692ebf991c109b42d934571bd9a8d2` |
+| `stack-checks/result.json` | `7d1d978eae9566fb48658a2390de2d844e977dc353e8558933c7313e2a193fd4` |
+| `recovery.elf` | `02601b0af6c99a528e95252aaee555697b7983c67e16a239aab466128ac9d574` |
+| `stack-checks/recovery/result.json` | `0c8ff557928426694df488d0853f7a0588cf25e8c3fbf42ee8cb09d92aa2df0f` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225142327` was built from `b7a5a69c96ba68d43eed72d77d2c516d100506c1`.
+Firmware `20261225150103` was built from `d315ae2078a6f0a03f77a92ffb92090069018ba9`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `1a937e1c48dce5eea9f675fd773765507c70d313a05918a16faaa33bc371005a` |
-| `stack-checks/result.json` | `01de99228f61a0732141d6a7ad2ae48ef3593f072f660dbb2de93338bda8183f` |
-| `recovery.elf` | `89226a799023b77345c7b260d511aa7e9b3ee52216a6ff9bf984d770f10b8ec6` |
-| `stack-checks/recovery/result.json` | `43d28940f6dc66ce4c72eb27a76dffdeef4f279b118e904da9ff333af72b0de0` |
+| `micropython.elf` | `0ab125f3fa12c52e3a189b8214f2840ab24c342bbb25fd72f0705df56c01b5eb` |
+| `stack-checks/result.json` | `9bb98ed9b23cbb97addfc907df8cccb43cba98e468f70c64562e5d50af751d49` |
+| `recovery.elf` | `e1e170fd4b066b80f1420da3ed4a8a1fa5a7a0beed103140adebe437a2c3c8e3` |
+| `stack-checks/recovery/result.json` | `4730c68ca31c25a2e609c65b53f84e37aee542878ccfc0adde204816eb063c43` |
