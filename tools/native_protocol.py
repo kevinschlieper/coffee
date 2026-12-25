@@ -1,4 +1,4 @@
-"""Host adapter that invokes the generated production C codec with ctypes."""
+"""Host adapter that invokes the production Rust codec with ctypes."""
 
 import ctypes
 import os
@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+from tools.rust_host import rust_link_args
 from firmware.lcc_builtin_protocol import BUILTIN_FRAME_ROWS, BUILTIN_SIGNAL_ROWS
 
 
@@ -33,7 +34,7 @@ def _build_library():
                "-fPIC", "-I", str(NATIVE)]
     command.extend(["-dynamiclib"] if sys.platform == "darwin" else ["-shared"])
     command.extend([str(TEST_NATIVE / "protocol_codec_test_adapter.c"),
-                    "-o", str(output)])
+                    *rust_link_args(), "-o", str(output)])
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
                             timeout=60)
     if result.returncode != 0:
@@ -43,7 +44,7 @@ def _build_library():
 
 
 class NativeProtocolCodec:
-    """Expose the same typed operations as coffee_uart over generated C code."""
+    """Expose the same typed operations as coffee_uart over the Rust owner."""
 
     def __init__(self):
         self._work, self._library = _build_library()

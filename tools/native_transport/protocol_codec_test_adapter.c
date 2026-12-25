@@ -1,4 +1,4 @@
-/* Test-only ctypes exports for the production generated native codec. */
+/* Test-only ctypes exports for the production Rust codec. */
 #include "builtin_protocol.h"
 
 int coffee_test_protocol_validate(const char *name, const uint8_t *frame,

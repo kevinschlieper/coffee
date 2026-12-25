@@ -14,6 +14,8 @@ pub(crate) use prime::coffee_control_startup_prime_generated_command_allowed as 
 pub(crate) use runtime::coffee_control_sync_receipt as sync_receipt;
 pub(crate) use sessions::finish_injection;
 
+pub(crate) mod codec;
+mod codec_adapter;
 mod ledger;
 #[cfg(not(target_arch = "xtensa"))]
 mod ledger_adapter;

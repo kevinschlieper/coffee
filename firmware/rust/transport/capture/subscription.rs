@@ -55,16 +55,7 @@ pub struct Cursor {
     decoded: bool,
 }
 
-fn sensor_adc(bytes: &[u8]) -> i32 {
-    let Some(&[high, low, carry]) = bytes.get(8..11) else {
-        return -1;
-    };
-    if high > 127 || low > 127 || !matches!(carry, 0 | 127) {
-        return -1;
-    }
-    let raw = (i32::from(high) << 8) + i32::from(low) + if carry == 127 { 128 } else { 0 };
-    if (2..1019).contains(&raw) { raw } else { -1 }
-}
+use crate::control::codec::sensor_adc;
 
 impl Event {
     fn frames(&self) -> Result<[&[u8]; 2], ()> {

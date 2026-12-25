@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from firmware.lcc_protocol import builtin_registry
 from firmware import lcc_protocol
 from firmware.machine_data import MachineDataError, MachineDataService, MachineDataSubscription
+from tools.rust_host import rust_link_args
 from tools.native_protocol import NATIVE_PROTOCOL
 from tools.native_events import NATIVE_MACHINE_EVENTS
 
@@ -97,6 +98,7 @@ class BuiltinProtocolSchemaTests(unittest.TestCase):
                 compiler, "-std=c99", "-Wall", "-Wextra", "-Werror",
                 "-I", str(NATIVE),
                 str(ROOT / "tools/native_transport/test_builtin_protocol.c"),
+                *rust_link_args(),
                 "-o", str(binary)], cwd=ROOT, text=True, capture_output=True,
                 timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

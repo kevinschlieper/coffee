@@ -2,6 +2,9 @@
 use super::{Descriptor, Signal};
 
 #[rustfmt::skip]
+pub const FRAME_INDEX: [usize; 2] = [0, 1];
+
+#[rustfmt::skip]
 pub const FRAMES: &[(Descriptor, &[u8])] = &[
     // lcc_command
     (Descriptor {
