@@ -1,7 +1,5 @@
 static mp_obj_t coffee_uart_stop(void) {
-    if (coffee_uart.supervisor && !stop_or_fault_requested()) {
-        request_owner_stop();
-    }
+    coffee_uart_request_stop();
     return coffee_uart_status_dict();
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(coffee_uart_stop_obj, coffee_uart_stop);

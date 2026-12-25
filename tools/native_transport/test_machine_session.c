@@ -258,6 +258,11 @@ coffee_brew_command_result_t coffee_brew_runtime_command(
 }
 
 #endif
+static unsigned owner_stops;
+void coffee_workspace_wake_owner(void) {
+    assert(!locked && coffee_uart.supervisor && !active_run());
+    ++owner_stops;
+}
 static unsigned retries;
 static void xTaskNotifyGive(void *task) {
     assert(!locked && task == coffee_uart.supervisor);
@@ -314,7 +319,7 @@ void replay_retry_pair(void) {
     const uint32_t previous = active_run();
     assert(previous);
     replay_step(&supervisor, OWNER_RETRY);
-    assert(!active_run() && coffee_uart_retry(first, profile));
+    assert(!active_run() && coffee_client_retry(first, profile));
     replay_step(&supervisor, OWNER_RUNNING);
     assert(active_run() == previous + 1 && generated_command_running());
 }
@@ -323,6 +328,8 @@ void replay_client_begin(void) {
 #else
 static void replay_client_begin(void) {
 #endif
+    coffee_uart_request_stop();
+    assert(!owner_stops);
     assert(coffee_machine_attach(first, profile) == MACHINE_BOOT_FAILED);
     assert(coffee_machine_detach());
     coffee_machine_boot();
@@ -332,8 +339,10 @@ static void replay_client_begin(void) {
     state_lock();
     for (unsigned i = 1; i <= 4; ++i)
         assert(coffee_uart_run_reset_locked() == i);
-    assert(coffee_uart_run_stop_locked(0) == 4);
     state_unlock();
+    coffee_uart_request_stop();
+    coffee_uart_request_stop();
+    assert(owner_stops == 1);
     assert(!coffee_uart_commit_run() && !active_run() && !generated_command_running());
     // A failed control reset must not install a queue or grant a lease.
     // Previously the supervisor ignored RESET's result and went on to start.
@@ -371,12 +380,12 @@ static void replay_client_begin(void) {
     data_available = true;
     assert(coffee_machine_attach(first, profile) == MACHINE_ATTACHED && current_run().capture_sequence_cutoff == 50);
     assert(coffee_identity_matches_locked(first));
-    assert(!coffee_uart_retry(first, profile));
+    assert(!coffee_client_retry(first, profile));
     // A real owner fault revokes the first pair before a client can retry.
     replay_step(&supervisor, OWNER_RETRY);
     assert(!active_run() && !generated_command_running());
-    assert(!coffee_uart_retry(second, profile) && !coffee_uart_retry(first, other));
-    assert(coffee_uart_retry(first, profile) && retries == 1);
+    assert(!coffee_client_retry(second, profile) && !coffee_client_retry(first, other));
+    assert(coffee_client_retry(first, profile) && retries == 1);
     replay_step(&supervisor, OWNER_RUNNING);
     assert(active_run() == 7 && generated_command_running());
 }

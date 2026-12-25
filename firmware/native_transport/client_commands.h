@@ -33,7 +33,8 @@ bool coffee_client_snapshot(coffee_lifecycle_t *lifecycle,
 #ifndef ESP_PLATFORM
 bool coffee_uart_commit_run(void);
 #endif
-bool coffee_client_retry(bool booted, const char id[65], const char expected[65]);
+bool coffee_client_retry(const char id[65], const char expected[65]);
+void coffee_uart_request_stop(void);
 bool coffee_session_id_valid(const char session[64]);
 #ifndef ESP_PLATFORM
 bool coffee_client_may_open(const char session[64], const char profile[65],

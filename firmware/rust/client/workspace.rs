@@ -187,6 +187,28 @@ pub(crate) fn attach(id: &Id, expected: &Id) -> u8 {
     }
 }
 
+pub(crate) fn retry(id: &Id, expected: &Id) -> bool {
+    let booted = port::booted();
+    let profile = port::profile();
+    let current =
+        port::with_run(|client, run| client.retry(booted, run.lifecycle(), profile, id, expected));
+    if current {
+        port::wake_retry();
+    }
+    current
+}
+
+// A VM stop is idempotent. Withdraw the generation in the same critical
+// section as the phase check, before entering any other owner.
+pub(crate) fn request_stop() {
+    if port::booted() {
+        if let Some(generation) = crate::transport::run_adapter::request_stop() {
+            finish_stop(generation, 0);
+            port::wake_owner();
+        }
+    }
+}
+
 fn revoke(reason: &core::ffi::CStr, source: &core::ffi::CStr) {
     let Some(id) = crate::control::Core::session_snapshot() else {
         return;
@@ -202,8 +224,12 @@ fn revoke(reason: &core::ffi::CStr, source: &core::ffi::CStr) {
 
 // Never call another owner while the UART state lock is held. A second
 // fault still wakes the supervisor but cannot overwrite the first code.
+#[inline(never)]
 pub(crate) fn stop_workers(code: u8) {
-    let generation = port::stop(code);
+    finish_stop(port::stop(code), code);
+}
+
+fn finish_stop(generation: u32, code: u8) {
     port::invalidate(generation, Boundary::Transport);
     if code == 0 {
         revoke(c"uart_stopped", c"coffee_uart.request_workers_stop");

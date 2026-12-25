@@ -65,6 +65,17 @@ unsafe extern "C" fn coffee_uart_lifecycle_locked(
     out.write(unsafe { locked(|run| run.snapshot()) });
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(crate) fn request_stop() -> Option<u32> {
+    crate::client_adapter::workspace::with_run(|_, run| {
+        if run.flags() & super::worker_adapter::STOPPING != 0 {
+            return None;
+        }
+        // SAFETY: the same lock covers both disjoint slots.
+        Some(unsafe { traffic_adapter::locked(|counters| run.stop(0, counters)) })
+    })
+}
+
 // Only the supervisor can cross the generation boundary. A failed
 // reset leaves the previous generation and all its counters intact.
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
@@ -95,6 +106,7 @@ unsafe extern "C" fn coffee_uart_run_commit_locked() -> u32 {
 pub(crate) unsafe extern "C" fn coffee_uart_run_stop_locked(fault: u8) -> u32 {
     unsafe { locked(|run| traffic_adapter::locked(|traffic| run.stop(fault, traffic))) }
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_run_flags_locked() -> u8 {
     unsafe { locked(|run| run.flags()) }

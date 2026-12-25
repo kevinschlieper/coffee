@@ -1,15 +1,5 @@
 #include "coffee_uart_boot.inc.h"
 
-static bool coffee_uart_retry(const char *runtime_id, const char *profile_revision) {
-    state_lock();
-    const bool current = coffee_client_retry(coffee_uart.supervisor != NULL,
-        runtime_id, profile_revision);
-    state_unlock();
-    if (!current) return false;
-    xTaskNotifyGive(coffee_uart.supervisor);
-    return true;
-}
-
 static mp_obj_t coffee_uart_uart_capture_settings(size_t n_args,
                                                  const mp_obj_t *args) {
     int32_t error = ESP_OK;
@@ -98,7 +88,7 @@ static mp_obj_t coffee_uart_start(mp_obj_t profile, mp_obj_t runtime) {
     char revision[65], runtime_id[65];
     copy_text_arg(revision, sizeof(revision), profile, true);
     copy_text_arg(runtime_id, sizeof(runtime_id), runtime, false);
-    if (!coffee_uart_retry(runtime_id, revision))
+    if (!coffee_client_retry(runtime_id, revision))
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("UART retry unavailable for this runtime"));
     return mp_const_none;
 }

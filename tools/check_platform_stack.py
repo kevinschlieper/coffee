@@ -77,7 +77,7 @@ UART_BINDINGS = {
     "coffee_uart_data_start": ("Workspace attachment", "coffee_machine_attach"),
     "coffee_uart_native_soft_reset_cleanup": ("Workspace detachment", "coffee_machine_detach"),
     "coffee_uart_enqueue_command": ("Workspace command submission", "coffee_command_submit"),
-    "coffee_uart_stop": ("Workspace UART stop", "coffee_uart_stop_workers"),
+    "coffee_uart_stop": ("Workspace UART stop", "coffee_uart_request_stop"),
     "coffee_uart_stop_input_snapshot": ("Workspace stop input", "coffee_uart_copy_current_stop_input"),
 }
 
@@ -162,8 +162,8 @@ HISTORY = {"coffee_history_restore", "coffee_history_settings", "coffee_history_
 FLOW = {"coffee_flow_restore", "coffee_flow_set"}
 # Generated command submission includes the state and control locks,
 # the pump wake after preemption, and the queue handoff.
-WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_stop_workers",
-             "coffee_client_snapshot", "coffee_vm_reply_release"}
+WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_request_stop",
+             "coffee_client_snapshot", "coffee_client_retry", "coffee_vm_reply_release"}
 # These callbacks run outside the manager task. Check each synchronous
 # path including queue access and notification. The caller must supply
 # the space at entry, including when that caller is the NimBLE host.
@@ -714,8 +714,11 @@ def verify(rust):
             ("coffee_vm_reply_release", {"coffee_slot_free"}),
             ("coffee_uart_copy_current_stop_input",
              {"coffee_uart_lock_state", "coffee::brew::stop::read"}),
-            ("coffee_uart_stop_workers",
-             {"coffee_uart_lock_state", "coffee::brew::stop::invalidate",
+            ("coffee_client_retry",
+             {"coffee_uart_lock_state", "coffee_workspace_booted", "coffee_workspace_wake_retry"}),
+            ("coffee_uart_request_stop",
+             {"coffee_workspace_booted", "coffee_workspace_wake_owner",
+              "coffee_uart_lock_state", "coffee::brew::stop::invalidate",
               "coffee_signal_take", "coffee_signal_give", "coffee::brew::runtime::mail::revoke",
               "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_wake_stop"})):
         callers = reachable([roots[entry]["address"]])
@@ -1176,7 +1179,7 @@ def verify(rust):
         raise ValueError(f"unverified UART supervisor operations: {sorted(missing)}")
     worker = reachable([roots["coffee_uart_worker_task"]["address"]])
     destinations = {target for pc in worker for target in graph[pc]["callees"]}
-    required = {"coffee_uart_stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_wake_stop",
+    required = {"coffee::client::workspace::stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_wake_stop",
                 "coffee::brew::stop::invalidate", "coffee_uart_tx_io", "uart_tx_chars", "uart_read_bytes", "coffee_uart_worker_io", "coffee_uart_frame_io",
                 "coffee_control_complete_event", "coffee_control_authorize_event",
                 "<coffee::transport::worker_adapter::Endpoint>::transmit",

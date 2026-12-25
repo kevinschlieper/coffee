@@ -137,7 +137,7 @@ impl Endpoint {
             }
             RUNNING => return i32::from(crate::client_adapter::workspace::running()),
             TX_FAULT => {
-                crate::client_adapter::workspace::coffee_uart_stop_workers(transfer.fault);
+                crate::client::workspace::stop_workers(transfer.fault);
                 return 1;
             }
             _ => {}

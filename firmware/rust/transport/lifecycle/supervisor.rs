@@ -35,7 +35,7 @@ impl Driver for Board<'_> {
                 return crate::client_adapter::workspace::with_run(|_, run| i32::from(run.fault()));
             }
             STOP_WORKERS => {
-                crate::client_adapter::workspace::coffee_uart_stop_workers(0);
+                crate::client::workspace::stop_workers(0);
                 return OK;
             }
             _ => {}

@@ -14,14 +14,6 @@ static void capture_unlock(void) {
     portEXIT_CRITICAL(&coffee_uart.capture_mux);
 }
 
-static bool stop_or_fault_requested(void) {
-    bool requested;
-    state_lock();
-    requested = (coffee_uart_run_flags_locked() & COFFEE_WORKER_IO_STOPPING) != 0;
-    state_unlock();
-    return requested;
-}
-
 void coffee_uart_wake_stop(bool fault) {
     if (coffee_uart.control_events != NULL) {
         xEventGroupSetBits(coffee_uart.control_events,
@@ -29,8 +21,7 @@ void coffee_uart_wake_stop(bool fault) {
     }
 }
 
-static void request_owner_stop(void) {
-    coffee_uart_stop_workers(0);
+void coffee_workspace_wake_owner(void) {
     if (coffee_uart.control_events != NULL) {
         xEventGroupSetBits(coffee_uart.control_events, COFFEE_EVENT_OWNER_STOP);
     }

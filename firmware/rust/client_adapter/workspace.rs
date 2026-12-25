@@ -26,6 +26,10 @@ unsafe extern "C" {
         reason: *const u8,
         source: *const u8,
     );
+    #[link_name = "coffee_workspace_wake_retry"]
+    pub(crate) safe fn wake_retry();
+    #[link_name = "coffee_workspace_wake_owner"]
+    pub(crate) safe fn wake_owner();
     #[link_name = "coffee_uart_wake_stop"]
     pub(crate) safe fn wake_stop(fault: bool);
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
@@ -108,6 +112,7 @@ pub(crate) fn revoke(
     unsafe { coffee_brew_runtime_revoke(id, reason.as_ptr().cast(), source.as_ptr().cast()) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[inline(never)]
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn coffee_uart_stop_workers(code: u8) {

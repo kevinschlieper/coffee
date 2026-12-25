@@ -43,7 +43,6 @@ def session_object(path, *, replay=False):
         "void coffee_control_wait_tick(",
         "bool coffee_control_transmit(",
     )
-    functions += ("static bool coffee_uart_retry(",)
     (path / "state.h").write_text(types)
     (path / "owner.h").write_text("\n".join(
             extract_function(source, signature) for signature in functions))
