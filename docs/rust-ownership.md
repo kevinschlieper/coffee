@@ -19,12 +19,26 @@ creation call returns. Only a failed launch releases the native
 reservation. Session cleanup returns the pair to the same supervisor,
 so the workspace cannot take a port between retries.
 
+[Rust boot](../firmware/rust/transport/lifecycle/startup_adapter.rs)
+retains the supervisor handle only after successful creation. A failed
+launch cannot be notified even if FreeRTOS filled the output handle.
+The [event group](../firmware/rust/transport/lifecycle/events.rs) survives
+retries. The supervisor clears it only after resetting the run. Both
+workers observe the start and stop bits, and only the supervisor consumes
+the owner notifications.
+
 [Data-plane startup](../firmware/rust/boot.rs) runs on the attaching
 thread. Only one caller can enter at a time. Rust binds the queues before
 the storage task can run and publishes them to producers only after a
 successful launch. If the launch fails, Rust withdraws the history rows
 and queue handles. The [startup adapter](../firmware/rust/boot_adapter.rs)
 deletes each queue before freeing its backing array.
+
+Rust installs the [control wake latch](../firmware/rust/wake_adapter.rs),
+[telemetry milestone](../firmware/rust/recorder/mail_adapter.rs),
+[UI mailbox mutex](../firmware/rust/display/mailbox_adapter.rs) and
+[capture mutex](../firmware/rust/display/capture_adapter.rs) once. A
+failed allocation can be retried without replacing a live handle.
 
 The [storage ports](../firmware/rust/storage/ports_adapter.rs) keep
 the event, query, log and update queues private until the worker enters
@@ -801,9 +815,12 @@ The VM copies the stage inputs before submitting the display context.
 Rust normalizes the chart times before publishing them.
 
 The [rotation worker](../firmware/rust/display/worker/orientation.rs)
-rechecks the pending token and touch availability after acquiring the
-UI mutex. It restores the previous canvas on allocation failure and
-invalidates the layout only after successful replacement. Completion
+checks whether the UI is busy before changing the panel. It releases
+the UI mutex over hardware operations and sprite allocation. At commit
+it checks for a newly installed mailbox and invalidates the previous
+layout while holding the current mutex. The [rotation replay](../tools/test_display_capture.py)
+publishes an old frame during sprite allocation. That frame cannot
+survive a successful rotation. A failed rotation restores the canvas. Completion
 captures the touch task under the data-plane lock and signals it after
 unlocking. A newer pending request keeps touch paused.
 
@@ -956,7 +973,10 @@ The [brew launcher](../firmware/rust/brew/runtime/mail.rs) allocates its
 event batch in PSRAM and reserves the mutex before starting the task.
 Failed creation releases the mutex and the batch. A successful launch
 gives one worker the batch for its lifetime. Each event read borrows
-that batch through processing. The [supervisor replay](../tools/native_transport/uart_scheduler.h)
+that batch through processing. The [mailbox](../firmware/rust/brew/runtime/mail_adapter/management.rs)
+publishes the worker and producer mutex together. A submission cannot
+enter a half-started mailbox. The task stack query copies its permanent
+handle before calling FreeRTOS. The [supervisor replay](../tools/native_transport/uart_scheduler.h)
 faults and restarts an actual port pair.
 
 The [startup journal](../firmware/rust/startup.rs) owns the boot sequence,

@@ -20,12 +20,12 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | UART worker, each direction | 5,120 | 4,560 | 2,000 | 2,000 | 2,560 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
-| Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
+| Brew | 4,096 | 3,536 | 1,872 | 1,872 | 1,664 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
-| Telemetry | 4,096 | 3,536 | 1,664 | 1,664 | 1,872 |
+| Telemetry | 4,096 | 3,536 | 1,648 | 1,648 | 1,888 |
 | Scale manager | 4,096 | 3,536 | 2,608 | 2,656 | 880 |
 | Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
-| Display | 4,096 | 3,536 | 2,896 | 2,896 | 640 |
+| Display | 4,096 | 3,536 | 2,880 | 2,880 | 656 |
 | M5 speaker mixer | 3,072 | 2,512 | 1,824 | 1,824 | 688 |
 | Recovery `app_main` | 8,704 | 6,016 | 3,536 | 3,536 | 2,480 |
 
@@ -629,8 +629,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 200 | 1,080 | 60 | 140 | 3,520 | 189 |
-| Bluetooth diagnostics | 220 | 1,109 | 64 | 156 | 3,555 | 205 |
+| Standard | 200 | 1,084 | 59 | 141 | 3,524 | 190 |
+| Bluetooth diagnostics | 220 | 1,113 | 63 | 157 | 3,559 | 206 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -669,9 +669,9 @@ The worker calls refresh, layout acquisition and composition directly.
 The Rust walk now includes the frames previously separated by a C++
 callback. Its limit of 1,712 bytes adds the previous 400-byte task,
 32-byte dispatch, 128-byte service, 272-byte render and 880-byte
-composition budgets. The combined Rust peak including rotation is 1,648 bytes. The
-complete path, including drivers, uses 2,896 bytes against the unchanged
-3,040-byte ceiling. After platform reserves, 640 bytes remain.
+composition budgets. The combined Rust peak including rotation is 1,632 bytes. The
+complete path, including drivers, uses 2,880 bytes against the unchanged
+3,040-byte ceiling. After platform reserves, 656 bytes remain.
 
 The display walk includes inlined frame comparison,
 saving the retained frame and the failed open path. The Rust worker
@@ -712,21 +712,21 @@ enter and leave the UI mutex, sample geometry and publish the frame
 metadata. Each bound starts at the native entry and excludes the caller.
 The display task's bound includes copying the retained layout into
 the renderer and invalidating it on rotation. The Rust snapshot entry
-uses 80 bytes before driver calls.
+uses 80 bytes in Rust and 624 bytes including drivers.
 
 | Layout operation | Rust peak | With platform calls | Remaining of 3,072 |
 | --- | ---: | ---: | ---: |
 | UI storage startup | 32 | 352 | 2,720 |
 | Record UI failure | 32 | 144 | 2,928 |
 | Validate | 256 | 320 | 2,752 |
-| Submit | 304 | 640 | 2,432 |
+| Submit | 304 | 672 | 2,400 |
 
 The [screenshot owner](../firmware/rust/display/capture.rs) lends its
 RGB buffer to the panel only during a copy. The display task's bound
 includes the service entry, PSRAM allocation, the canvas read and
 publication. The checker traces the private canvas through Rust to the
 RGB adapter and resolves the palette method on the linked sprite.
-The service uses 176 bytes in Rust. The task calls the
+The service uses 176 bytes in Rust and 656 with drivers. The task calls the
 Rust capture owner directly after transfer and after rotation. The
 rotation path waits up to 20 milliseconds for the capture mutex.
 The task also signals UI wake after the blank frame transfer. Each
@@ -736,10 +736,10 @@ and interpreter frames.
 
 | Screenshot operation | Rust peak | With platform calls | Remaining |
 | --- | ---: | ---: | ---: |
-| Request | 208 | 656 | 2,416 |
-| Status | 208 | 656 | 2,416 |
-| Read | 208 | 656 | 2,416 |
-| Release | 208 | 656 | 2,416 |
+| Request | 208 | 688 | 2,384 |
+| Status | 208 | 688 | 2,384 |
+| Read | 224 | 704 | 2,368 |
+| Release | 208 | 688 | 2,384 |
 
 The storage task now calls
 the Rust workers directly. Its internal limit combines the former 224-byte
@@ -787,17 +787,17 @@ means the operation is available only in the diagnostic image.
 
 | Operation | Standard Rust | Standard combined | Diagnostic Rust | Diagnostic combined |
 | --- | ---: | ---: | ---: | ---: |
-| Start | 848 | 1,360 | 848 | 1,360 |
+| Start | 848 | 1,392 | 848 | 1,392 |
 | Startup timeout | 240 | 304 | 240 | 304 |
 | Host sync | 192 | 720 | 224 | 736 |
 | Host reset | 192 | 720 | 224 | 736 |
 | Host exit | 224 | 752 | 256 | 768 |
 | Notification | 224 | 336 | 224 | 336 |
 | Queue callback | 64 | 592 | 96 | 608 |
-| Configure | 688 | 1,200 | 688 | 1,200 |
-| Scan | 800 | 1,312 | 800 | 1,312 |
-| Select | 800 | 1,312 | 800 | 1,312 |
-| Tare | 736 | 1,248 | 736 | 1,248 |
+| Configure | 688 | 1,232 | 688 | 1,232 |
+| Scan | 800 | 1,344 | 800 | 1,344 |
+| Select | 800 | 1,344 | 800 | 1,344 |
+| Tare | 736 | 1,280 | 736 | 1,280 |
 | Brew timer | 288 | 432 | 288 | 432 |
 | Status | 304 | 416 | 304 | 416 |
 | Stop sample | 64 | 176 | 64 | 176 |
@@ -861,7 +861,7 @@ These figures begin at the native entry and exclude the interpreter.
 
 The [machine event ring](../firmware/rust/transport/capture/events_adapter.rs)
 uses 7,440 bytes of PSRAM for the lifetime of the machine. Publishing
-a frame reaches 576 bytes in Rust. Reading a detached batch uses 80
+a frame reaches 576 bytes in Rust and 1,152 with drivers. Reading a detached batch uses 80
 bytes in Rust and 176 with drivers. Pressure status uses 224 and 240
 bytes respectively. The startup error reader uses 48 and 144 bytes.
 Startup writes the failure detail directly into a withdrawn slot, so a
@@ -941,7 +941,7 @@ The [identity owner](../firmware/rust/identity.rs) uses 176 bytes in Rust to
 bind the client, 368 with drivers. The recorder takes a detached copy under the data-plane lock.
 The [sleep and sound setters](../firmware/rust/display/settings.rs) each use
 32 bytes. The [clock callback](../firmware/rust/clock_adapter.rs)
-uses 32 bytes and reaches 576 with the display wake. The
+uses 32 bytes and reaches 608 with the display wake. The
 [VM reply release](../firmware/rust/vm_adapter.rs) uses 32 bytes and
 reaches 208 with the deallocator. These figures exclude caller frames
 in the workspace, VM or time service.
@@ -955,15 +955,15 @@ submission and deadline selection.
 
 | Submission | Rust peak | With platform calls |
 | --- | ---: | ---: |
-| Scale from the manager | 208 | 720 |
-| Scale from the workspace | 560 | 1,072 |
-| Pressure | 384 | 912 |
-| [Live publication](../firmware/rust/scale/publication.rs) including wake | 240 | 752 |
+| Scale from the manager | 208 | 752 |
+| Scale from the workspace | 560 | 1,104 |
+| Pressure | 368 | 896 |
+| [Live publication](../firmware/rust/scale/publication.rs) including wake | 240 | 784 |
 
 The manager releases the lock before writing to the radio or recording
 the outcome. The 3,072-byte native entry allowance excludes the VM caller.
 
-The [wake latch](../firmware/rust/wake.rs) reaches 576 bytes
+The [wake latch](../firmware/rust/wake.rs) reaches 608 bytes
 when signaling a control, UI or scale event. The scale bound
 includes the shot phase read. Waiting reaches 336 bytes
 including the semaphore call. These bounds exclude the interpreter
@@ -1071,7 +1071,7 @@ Rust edge to the decoder and counts the entire 784-byte loader peak.
 | Validate and publish the hardware profile | 912 |
 | Restore capture preference | 2,432 |
 | Claim UARTs | 320 |
-| Create supervisor | 560 |
+| Create supervisor | 576 |
 | Release UARTs on creation failure | 304 |
 
 The verifier requires direct calls to all seven [platform operations](../firmware/native_transport/coffee_uart_boot.inc.h)
@@ -1110,10 +1110,10 @@ loss reporting and the thermal sample path from the same task.
 
 | Telemetry operation | Rust peak | Peak including platform calls |
 | --- | ---: | ---: |
-| Complete telemetry task | 1,184 | 1,664 |
+| Complete telemetry task | 1,168 | 1,648 |
 | Process a message or timeout | 1,136 | 1,616 |
 | Publish machine state | 848 | 1,328 |
-| Publish live shot and stop input | 672 | 960 |
+| Publish live shot and stop input | 672 | 992 |
 | Settle deferred work and losses | 832 | 1,312 |
 | Drain a deferred stop | 688 | 1,168 |
 | Record a thermal sample | 608 | 1,088 |
@@ -1146,8 +1146,9 @@ The [brew launcher](../firmware/rust/brew/runtime/mail.rs) passes its
 event batch in PSRAM to the worker. The batch is outside the task stack.
 The complete brew task has a separate
 1,952-byte limit checked both internally and after the platform join.
-Its peak is 1,792 bytes in Rust and 1,840 with platform calls. The standalone cycle frame has its own 1,024-byte
-ceiling.
+Its peak is 1,792 bytes in Rust and 1,872 with platform calls. The standalone cycle frame has its own 1,024-byte
+ceiling. The separate task stack query uses 64 bytes in Rust and 176
+including the mailbox lock and FreeRTOS high-water mark call.
 
 [Flow debug settings](../firmware/rust/pump/state/capture.rs) have
 a separate 3,072-byte native client limit for operations that can
@@ -1245,22 +1246,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225214218` was built from `32ca461a79c5c4d0522fc523c2cb77aea59d7b46`.
+Firmware `20261225220502` was built from `53a6e03c7af427189725ae18f285513de459ea40`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `ff44b1f6f3f96019cb4cc61b58605644b1ec75dd7883774a3307c7a9f87b8266` |
-| `stack-checks/result.json` | `338bf6d2173bd652ab81f93563e8660f381b849610b11863ab4fe20bfbb26526` |
-| `recovery.elf` | `f00900498e35c6fe3f99f786e9298cb701b855c855bff79702bc0dade6018706` |
-| `stack-checks/recovery/result.json` | `fd1a4931b6664208d01848a13a6e33f8bf5b9a4764d0252dda5e1998861b4fa7` |
+| `micropython.elf` | `ea8cc1376380c180d0b81b0d8b9270bad3edad2ce0c0d1c9e5b5c5849cacd2e2` |
+| `stack-checks/result.json` | `291431a79c8060a1d2bcfe0b568707fcfd88c6aec6aa9fd89bcbbb612869a4fc` |
+| `recovery.elf` | `2ae72df855c52b7683c05136e0ad99c19055ae0d1f10775b865c15e70de811d3` |
+| `stack-checks/recovery/result.json` | `3efca55b09d5a0a583c2e8c703a357efcdcb54e034b4fc77d15f29819439ac65` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225214142` was built from `d9d8a13956f805a72976e936ac396b9a34626045`.
+Firmware `20261225220425` was built from `95c20192bb2d2df597141c223bb2e53374807022`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `3347adec3d27b548e659d15423ee8219829812fd963690a3bea54a0ebc96c6e6` |
-| `stack-checks/result.json` | `eae78a3e0639f8492386bed5fe89afd8e0769acfadd7d1f1e94ffd7b97885d50` |
-| `recovery.elf` | `c14ab5d77d937aa8bcc3e9fed680204c16e3a5a62a6a29ef8a838c971dded118` |
-| `stack-checks/recovery/result.json` | `71271604a08c89fe3794758e45370dc259bad07e87193cea3d5b675c5b886b0d` |
+| `micropython.elf` | `836daf3b7cb9004585018eca58cc3fa75096f9c3a6c4420d734792a636caafb6` |
+| `stack-checks/result.json` | `a4043113db479ed588c8f2658c5de88b43cc77cf3b270e6400cd5c47501f36ec` |
+| `recovery.elf` | `4c6321bb24a419caa7fec14ce307cd1c6cc0e60e7fe4be890a407240c0bfa1fc` |
+| `stack-checks/recovery/result.json` | `80174956de16de49939f7c2364065e2d4a836260c0906e814084d63dffd45725` |
