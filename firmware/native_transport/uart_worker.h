@@ -24,7 +24,6 @@ typedef struct {
 #define COFFEE_WORKER_IO_READ 6U
 #define COFFEE_WORKER_IO_CLOCK 7U
 #define COFFEE_WORKER_IO_POLL 8U
-#define COFFEE_WORKER_IO_REFRESH 9U
 #define COFFEE_WORKER_IO_FAULT 10U
 #define COFFEE_WORKER_IO_FINISH 11U
 #define COFFEE_WORKER_IO_IDLE 12U
@@ -36,10 +35,8 @@ typedef struct {
 #define COFFEE_WORKER_IO_READ_ERROR 18U
 #define COFFEE_WORKER_IO_ENTER 19U
 #define COFFEE_WORKER_IO_LEAVE 20U
-#define COFFEE_WORKER_IO_CLEANUP 21U
 #define COFFEE_WORKER_IO_RUNNING 22U
 #define COFFEE_WORKER_IO_TX_FAULT 24U
-#define COFFEE_WORKER_IO_PUBLISH 25U
 #define COFFEE_WORKER_IO_CANCEL 26U
 #define COFFEE_WORKER_IO_PAUSE 27U
 #define COFFEE_WORKER_IO_DROPPED 28U
@@ -136,12 +133,10 @@ void coffee_test_uart_supervisor(coffee_uart_supervisor_fn service);
 void coffee_test_uart_supervisor_ports(coffee_uart_supervisor_fn service);
 #endif
 
-// Only BORROW returns pointers. They expire on RETURN. Event buffers
-// are detached and passed only to synchronous transmission operations.
+// BORROW and RETURN acquire and release the platform mutex. The
+// control state and receipt ledger stay inside Rust.
 typedef struct {
     uint64_t time_us;
-    coffee_control_core_t *core;
-    coffee_control_request_ledger_t *ledger;
 } coffee_uart_access_t;
 
 // All loans last one driver operation. Only WRITE and RAW borrow bytes.

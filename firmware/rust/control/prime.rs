@@ -93,7 +93,7 @@ impl Core {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub extern "C" fn coffee_control_startup_prime_generated_command_allowed(
     core: Option<&mut Core>,
     direction: u32,

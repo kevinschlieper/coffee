@@ -215,6 +215,7 @@ impl Core {
         OK
     }
 
+    #[cfg(not(target_arch = "xtensa"))]
     fn stop_path(&mut self, id: &[u8], generation: u32) -> u32 {
         let p = &mut self.preinfusion;
         if p.held() {
@@ -299,6 +300,28 @@ pub extern "C" fn coffee_control_steam_water_mode_update(
     true
 }
 
+#[cfg(target_arch = "xtensa")]
+pub(crate) fn update_preinfusion(id: &[u8; 33], generation: u32, active: bool, pump: bool) -> bool {
+    let Some(n) = id.iter().position(|&b| b == 0) else {
+        return false;
+    };
+    if n == 0 || generation == 0 {
+        return false;
+    }
+    super::signal_adapter::transaction(|core, _| {
+        let changed = super::signal_adapter::now() != 0
+            && core.update_path(
+                &id[..n],
+                generation,
+                crate::snapshots::BREW_OUTPUT_OWNER_ID,
+                active,
+                pump,
+            ) == OK;
+        (changed, changed)
+    }) == Some(true)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_control_preinfusion_update(
     core: Option<&mut Core>,
@@ -318,6 +341,7 @@ pub unsafe extern "C" fn coffee_control_preinfusion_update(
     c.update_path(id, generation, owner, active, pump)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_control_preinfusion_stop_request(
     core: Option<&mut Core>,

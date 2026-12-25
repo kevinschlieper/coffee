@@ -24,10 +24,8 @@ def session_object(path, *, replay=False):
     functions = (
         "uint8_t coffee_control_lifecycle(void) {",
         "void coffee_uart_lock_state(bool enter) {",
-        "static void control_sync_owned_mask_locked(void) {",
-        "static void control_sync_owned_mask(void) {",
         "static bool generated_command_running(",
-        "void *coffee_signal_take(",
+        "bool coffee_signal_take(",
         "void coffee_signal_give(",
         "void coffee_control_wait_tick(",
         "bool coffee_control_transmit(",

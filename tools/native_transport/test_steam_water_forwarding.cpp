@@ -21,8 +21,7 @@ static bool s_mutex;
 #include "pump_command_port.hpp"
 static coffee_brew_input_t s_brew_input = {};
 static coffee_control_core_t s_core;
-static struct { void *control_lock; coffee_control_request_ledger_t control_ledger; } coffee_uart;
-#define COFFEE_CONTROL_CORE s_core
+static struct { void *control_lock; } coffee_uart;
 #define pdTRUE 1
 #define portMAX_DELAY 0xffffffffU
 #define portENTER_CRITICAL(lock) ((void)(lock))
@@ -131,7 +130,6 @@ static int worker_io(unsigned, uint8_t op, coffee_uart_transfer_t *transfer) {
     case COFFEE_WORKER_IO_WAIT: return COFFEE_WORKER_IO_DATA;
     case COFFEE_WORKER_IO_POLL: return COFFEE_WORKER_IO_IDLE;
     case COFFEE_WORKER_IO_STEAM: return coffee_data_plane_steam_water_ready();
-    case COFFEE_WORKER_IO_REFRESH: control_sync_owned_mask(); return 1;
     case COFFEE_WORKER_IO_TX_FAULT: s_fault=transfer->fault; return 1;
     case COFFEE_WORKER_IO_READ: {
         size_t n = s_count < s_chunk ? s_count : s_chunk;
@@ -199,7 +197,7 @@ static void send(coffee_direction_t direction, bool water=false) {
 static void boundary_writes() {
     coffee_control_core_init(&s_core);
     assert(coffee_control_open(&s_core,"inject","runtime","profile",1,s_now,5000) == COFFEE_CONTROL_OK);
-    auto &ledger = coffee_uart.control_ledger;
+    auto &ledger = *coffee_test_control_ledger(&s_core);
     assert(coffee_control_request_ledger_reset(&ledger,"inject"));
     coffee_control_plan_t plan={};
     const auto id=COFFEE_BUILTIN_FRAME_LCC_COMMAND;
@@ -253,6 +251,7 @@ static void boundary_writes() {
     }
 }
 int main() {
+    coffee_test_control_install(&s_core);
     coffee_control_core_init(&s_core);
     coffee_uart.control_lock=&s_lock;
     s_pump.state.worker_available=1;

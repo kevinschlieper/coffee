@@ -7,5 +7,3 @@ void coffee_workspace_bind(const char *id) {
     coffee_data_plane_set_identity(id, coffee_uart.profile_revision,
         COFFEE_FIRMWARE_REVISION, COFFEE_TRANSPORT_REVISION);
 }
-// The caller holds the same control mutex as the signal owner.
-void *coffee_workspace_ledger(void) { return &coffee_uart.control_ledger; }

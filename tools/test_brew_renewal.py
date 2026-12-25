@@ -14,8 +14,7 @@ NATIVE = ROOT / "firmware/native_transport"
 def renewal_bridge(source):
     return "\n".join(extract_function(source, signature) for signature in (
         "void coffee_uart_lock_state(bool enter) {",
-        "static void control_sync_owned_mask_locked(void) {",
-        "void *coffee_signal_take(void) {", "void coffee_signal_give(",
+        "bool coffee_signal_take(void) {", "void coffee_signal_give(",
     ))
 
 

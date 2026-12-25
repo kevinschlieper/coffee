@@ -59,12 +59,20 @@ impl Producer {
             return None;
         }
         let now = self.now();
-        // SAFETY: BORROW grants exclusive access to an initialized
-        // core. Only a wake decision can outlive that loan.
-        let wake = unsafe { handle.cast::<Core>().as_mut() }.map(|core| op(core, now));
-        if wake == Some(true) {
-            self.signal(PUBLISH);
-        }
+        // SAFETY: BORROW holds the control mutex. The driver receives
+        // no control pointer, only the queue handle in reserve and send.
+        let wake = unsafe {
+            crate::control::storage_adapter::apply(
+                #[cfg(not(target_arch = "xtensa"))]
+                |enter| {
+                    self.signal(if enter { LOCK } else { UNLOCK });
+                },
+                |core, _| {
+                    let wake = op(core, now);
+                    (wake, wake)
+                },
+            )
+        };
         self.signal(RELEASE);
         wake
     }

@@ -43,6 +43,10 @@ impl Endpoint {
 
 impl Lease<'_> {
     #[inline(always)]
+    fn refresh(&self) {
+        self.endpoint.borrow(true, |_, _| ());
+    }
+
     fn perform(&mut self, op: u8) -> bool {
         self.endpoint.io(op, self.transfer) != 0
     }
@@ -78,7 +82,14 @@ impl Lease<'_> {
             self.perform(FAULT);
             return;
         };
-        let cleanup = owned && self.perform(CLEANUP);
+        let cleanup = owned
+            && port == 0
+            && self
+                .endpoint
+                .borrow(false, |core, _| {
+                    control::cleanup_allowed(Some(core), port as u32, self.endpoint.now())
+                })
+                .unwrap_or(false);
         let mut count = 0;
         let mut time = 0;
         let result = if cleanup && !self.service(scratch, false) {
@@ -220,7 +231,7 @@ impl Lease<'_> {
                 break;
             };
             if !closing {
-                self.perform(REFRESH);
+                self.refresh();
             }
             let Some(event) = due else { break };
             ok = if event.startup_prime_off {
@@ -236,7 +247,7 @@ impl Lease<'_> {
             }
         }
         if closing {
-            self.perform(REFRESH);
+            self.refresh();
         }
         ok
     }
@@ -258,7 +269,7 @@ impl Lease<'_> {
             (forward::CANCELLED, 0)
         };
         self.complete(event);
-        self.perform(REFRESH);
+        self.refresh();
         result == forward::CANCELLED
             || self.check_write((result, count), usize::from(event.output_length))
     }

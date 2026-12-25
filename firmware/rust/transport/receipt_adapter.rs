@@ -45,10 +45,10 @@ pub(crate) fn claim(mask: u8, acquire: bool) -> bool {
 
 /// The caller holds control_lock. Read the core in PSRAM before entering
 /// the UART spinlock so only two internal RAM bytes change under that lock.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_control_publish_routes(
+#[inline(never)]
+pub(crate) unsafe fn publish_routes(
     core: &crate::control::Core,
-    #[cfg(not(target_arch = "xtensa"))] lock: extern "C" fn(bool),
+    #[cfg(not(target_arch = "xtensa"))] mut lock: impl FnMut(bool),
 ) {
     let routes = core.routes();
     #[cfg(target_arch = "xtensa")]
@@ -56,6 +56,15 @@ unsafe extern "C" fn coffee_control_publish_routes(
     lock(true);
     unsafe { locked(|state| state.publish(routes)) }
     lock(false);
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_control_publish_routes(
+    core: &crate::control::Core,
+    lock: extern "C" fn(bool),
+) {
+    unsafe { publish_routes(core, |enter| lock(enter)) }
 }
 
 #[cfg(not(target_arch = "xtensa"))]

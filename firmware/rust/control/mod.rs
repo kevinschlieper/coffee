@@ -3,6 +3,7 @@
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use requests::cancel_stop;
 mod layout;
+pub(crate) mod storage_adapter;
 pub(crate) use authority::{
     coffee_control_authorize_event as authorize, coffee_control_complete_event as complete,
 };
@@ -221,6 +222,8 @@ mod barrier;
 #[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
 pub(crate) mod brew;
 mod frame;
+#[cfg(target_arch = "xtensa")]
+pub(crate) use owners::update_preinfusion;
 mod owners;
 mod prime;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
@@ -332,6 +335,7 @@ impl Core {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_control_core_init(core: Output<Core>) {
     if let Some(c) = core {

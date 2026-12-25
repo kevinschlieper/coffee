@@ -10,10 +10,6 @@ uint64_t coffee_uart_command_io(uint8_t op, coffee_uart_transfer_t *item, void *
         if (!coffee_uart.control_lock ||
             xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE)
             return 0;
-        *handle = &COFFEE_CONTROL_CORE;
-        return 1;
-    case COFFEE_ISSUE_PUBLISH:
-        control_sync_owned_mask_locked();
         return 1;
     case COFFEE_ISSUE_RELEASE:
         xSemaphoreGive(coffee_uart.control_lock);

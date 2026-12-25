@@ -46,7 +46,7 @@ static int check_claims(void) {
                 assert(receipt.valid && receipt.state == 2 && !receipt.error);
                 assert(coffee_control_owned_mask() == mask);
             } else {
-                assert(!receipt.valid && !coffee_uart.control_ledger.watermark);
+                assert(!receipt.valid && !coffee_test_control_ledger(&s_core)->watermark);
             }
             assert(!state_held && !s_control_lock_held && !tx_held[0] && !tx_held[1]);
             // Releasing too much steals our reference. Releasing too little

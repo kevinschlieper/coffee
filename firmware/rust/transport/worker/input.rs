@@ -54,7 +54,7 @@ impl Lease<'_> {
                         }
                     }
                 }
-                self.perform(REFRESH);
+                self.refresh();
                 // A service event or rescan does not consume this byte.
                 if consumed {
                     break;

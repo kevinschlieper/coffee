@@ -3,7 +3,6 @@
 use super::{receipts::Commands, with_commands_locked};
 use crate::control::{Core, Event, RequestLedger};
 use crate::snapshots::UartTransfer;
-use core::ptr::null_mut;
 use core::{
     cell::UnsafeCell,
     mem::MaybeUninit,
@@ -54,18 +53,10 @@ fn run_worker(mut endpoint: Endpoint) {
 #[repr(C)]
 struct Access {
     time_us: u64,
-    // The control core is opaque to C. Only the borrower below may
-    // interpret its Rust layout, while holding the control lock.
-    core: *mut core::ffi::c_void,
-    ledger: *mut RequestLedger,
 }
 
 impl Access {
-    const EMPTY: Self = Self {
-        time_us: 0,
-        core: null_mut(),
-        ledger: null_mut(),
-    };
+    const EMPTY: Self = Self { time_us: 0 };
 }
 include!(concat!(env!("OUT_DIR"), "/worker_commands.rs"));
 
@@ -165,20 +156,17 @@ impl Endpoint {
         if self.frame_io(BORROW, &mut access, None) == 0 {
             return None;
         }
-        // SAFETY: BORROW holds the control lock. Non-null loans are
-        // aligned, initialized and disjoint until RETURN. Neither
-        // reference can escape the closure or overlap publication.
+        // SAFETY: BORROW and RETURN bracket this exclusive operation.
+        // Firmware and host workers use the same Rust-resident core.
         let result = unsafe {
-            access
-                .core
-                .cast::<Core>()
-                .as_mut()
-                .zip(access.ledger.as_mut())
-        }
-        .map(|(core, ledger)| op(core, ledger));
-        if publish && result.is_some() {
-            self.frame_io(PUBLISH, &mut access, None);
-        }
+            crate::control::storage_adapter::apply(
+                #[cfg(not(target_arch = "xtensa"))]
+                |enter| {
+                    self.frame_io(if enter { ENTER } else { LEAVE }, &mut access, None);
+                },
+                |core, ledger| (op(core, ledger), publish),
+            )
+        };
         self.frame_io(RETURN, &mut access, None);
         result
     }

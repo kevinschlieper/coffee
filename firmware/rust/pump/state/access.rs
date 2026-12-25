@@ -33,6 +33,7 @@ unsafe extern "C" {
     pub(super) safe fn coffee_uart_control_auto_stop_cancel(owner: u32) -> bool;
     pub(super) safe fn coffee_data_plane_pump_strength_startup_notify();
     pub(super) safe fn coffee_brew_trace(at: u64, shot: &Id, entry: &TraceEntry);
+    #[cfg(not(target_arch = "xtensa"))]
     pub(super) safe fn coffee_uart_preinfusion_update(
         shot: &Id,
         generation: u32,
@@ -43,6 +44,9 @@ unsafe extern "C" {
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) use crate::control::cancel_stop as coffee_uart_control_auto_stop_cancel;
+
+#[cfg(target_arch = "xtensa")]
+pub(super) use crate::control::update_preinfusion as coffee_uart_preinfusion_update;
 
 impl Access {
     #[cfg(any(target_arch = "xtensa", feature = "event-host"))]

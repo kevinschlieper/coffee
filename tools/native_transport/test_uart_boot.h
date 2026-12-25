@@ -30,7 +30,7 @@ static bool *xSemaphoreCreateMutex(void) {
 
 static bool coffee_machine_uart_reserve_native(uint32_t mask) {
     ++boot_claims;
-    assert(coffee_uart.control_core && coffee_uart.control_lock && coffee_uart.control_events);
+    assert(coffee_test_control_ledger(&core) && coffee_uart.control_lock && coffee_uart.control_events);
     assert(coffee_uart.tx_locks[0] && coffee_uart.tx_locks[1]);
     return coffee_owner_claim_mask(reserved, occupied, mask, COFFEE_PORT_MASK, &reserved);
 }

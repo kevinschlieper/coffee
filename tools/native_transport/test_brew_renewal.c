@@ -9,9 +9,7 @@
 static coffee_control_core_t core;
 static struct {
     void *control_lock;
-    coffee_control_core_t *control_core;
 } coffee_uart;
-#define COFFEE_CONTROL_CORE (*coffee_uart.control_core)
 static unsigned takes, gives, barriers, drains;
 static bool locked, change_epoch_on_take, change_epoch_on_give;
 static bool revoke_on_take;
@@ -100,12 +98,12 @@ static void setup(void) {
     epoch = 1;
     clock_us = 1000000;
     coffee_uart.control_lock = &core;
-    coffee_uart.control_core = &core;
+    coffee_test_control_install(&core);
     assert(coffee_control_open_with_role(&core, "session", "runtime", "profile",
         1, clock_us, 60000, true) == COFFEE_CONTROL_OK);
     claim(0, 7, 100);
     locked = true;
-    control_sync_owned_mask_locked();
+    coffee_control_publish_routes(&core, coffee_uart_lock_state);
     locked = false;
     assert(coffee_control_service_program_window(&core, "session", 7,
         COFFEE_DIR_LCC_TO_GICAR, 250000, 1000000, 400000, 2, 8, clock_us)
@@ -222,7 +220,7 @@ int main(void) {
     claim(1, 8, 10);
     clock_us += 10000;
     locked = true;
-    control_sync_owned_mask_locked();
+    coffee_control_publish_routes(&core, coffee_uart_lock_state);
     locked = false;
     assert(coffee_uart_brew_renew("session", 7, epoch));
     check_short_path();

@@ -64,39 +64,6 @@ void coffee_uart_lock_state(bool enter) {
     else state_unlock();
 }
 
-/* Caller holds control_lock. Publish the derived state-cache value before
- * releasing it so an older reader cannot overwrite a newer ownership change. */
-static void control_sync_owned_mask_locked(void) {
-#ifdef ESP_PLATFORM
-    coffee_control_publish_routes(&COFFEE_CONTROL_CORE);
-#else
-    coffee_control_publish_routes(&COFFEE_CONTROL_CORE, coffee_uart_lock_state);
-#endif
-}
-
-static void control_sync_owned_mask(void) {
-    if (coffee_uart.control_lock == NULL ||
-        xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE) {
-        return;
-    }
-    control_sync_owned_mask_locked();
-    xSemaphoreGive(coffee_uart.control_lock);
-}
-
-static bool coffee_uart_startup_prime_generated_command_allowed(
-    coffee_direction_t direction) {
-    if (direction != COFFEE_DIR_LCC_TO_GICAR ||
-        coffee_uart.control_lock == NULL ||
-        xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE)
-        return false;
-    const bool allowed =
-        coffee_control_startup_prime_generated_command_allowed(
-            &COFFEE_CONTROL_CORE, direction,
-            (uint64_t)esp_timer_get_time());
-    xSemaphoreGive(coffee_uart.control_lock);
-    return allowed;
-}
-
 // A queue-set notification must be consumed from exactly that member.
 static int receive_worker_member(unsigned direction, uint8_t operation,
                                   coffee_uart_transfer_t *transfer) {
@@ -130,11 +97,6 @@ int coffee_uart_frame_io(unsigned direction, uint8_t operation,
         if (!coffee_uart.control_lock ||
             xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE)
             return 0;
-        access->core = &COFFEE_CONTROL_CORE;
-        access->ledger = &coffee_uart.control_ledger;
-        return 1;
-    case COFFEE_WORKER_IO_PUBLISH:
-        control_sync_owned_mask_locked();
         return 1;
     case COFFEE_WORKER_IO_RETURN:
         xSemaphoreGive(coffee_uart.control_lock);
@@ -220,9 +182,6 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
     case COFFEE_WORKER_IO_LEAVE:
         state_unlock();
         return 1;
-    case COFFEE_WORKER_IO_CLEANUP:
-        return coffee_uart_startup_prime_generated_command_allowed(
-            (coffee_direction_t)direction);
     case COFFEE_WORKER_IO_RUNNING:
         return generated_command_running();
     case COFFEE_WORKER_IO_TX_FAULT:
@@ -230,9 +189,6 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
         return 1;
     case COFFEE_WORKER_IO_RX_ERROR:
         report_rx_error(direction, transfer->fault);
-        return 1;
-    case COFFEE_WORKER_IO_REFRESH:
-        control_sync_owned_mask();
         return 1;
     case COFFEE_WORKER_IO_PAUSE:
         vTaskDelay(1);

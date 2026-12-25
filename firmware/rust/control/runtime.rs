@@ -2,9 +2,11 @@
 //! reference into a session, plan bank, program or framer crosses the lock.
 use super::*;
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub static coffee_control_core_bytes: usize = size_of::<Core>();
 
+#[cfg(not(target_arch = "xtensa"))]
 #[repr(C)]
 pub struct Authority {
     lease_expires_us: u64,
@@ -16,6 +18,7 @@ pub struct Authority {
     prime_held: bool,
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_control_authority(c: &Core) -> Authority {
     Authority {

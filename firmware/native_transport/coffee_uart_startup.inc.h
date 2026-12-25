@@ -1,12 +1,9 @@
-static void reset_run_counters(void) {
-    xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY);
-    coffee_control_core_init(&COFFEE_CONTROL_CORE);
-    control_sync_owned_mask_locked();
-    memset(&coffee_uart.control_ledger, 0, sizeof(coffee_uart.control_ledger));
-    xSemaphoreGive(coffee_uart.control_lock);
+static bool reset_run_counters(void) {
+    if (!coffee_control_reset()) return false;
     state_lock();
     coffee_uart_run_reset_locked();
     state_unlock();
+    return true;
 }
 
 #include "coffee_uart_boot.inc.h"

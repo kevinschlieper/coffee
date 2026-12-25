@@ -23,7 +23,6 @@ typedef int portMUX_TYPE;
 
 static coffee_uart_state_t coffee_uart;
 static coffee_control_core_t core;
-#define COFFEE_CONTROL_CORE core
 static bool locked, data_available = true;
 static bool generated_command_running(void);
 static uint32_t cutoff, run;
@@ -211,13 +210,13 @@ static const char first[65] = "a", second[65] = "b", profile[65] = "profile", ot
 // processes. Open a real control owner for the cleaning transition.
 void replay_begin_cleaning_session(void) {
     coffee_uart.control_lock = &core;
-    coffee_uart.control_core = &core;
+    coffee_test_control_install(&core);
     coffee_control_core_init(&core);
     const char id[64] = "clean";
     bool wake = false;
-    assert(coffee_control_admit(&core, &coffee_uart.control_ledger, id, first,
+    assert(coffee_control_admit(&core, coffee_test_control_ledger(&core), id, first,
         profile, 17, esp_timer_get_time(), 60000, true, &wake) && !wake);
-    control_sync_owned_mask();
+    assert(coffee_test_control_sync());
 }
 void replay_end_cleaning_session(void) {
     // The following intact stock frame must no longer carry a stop pulse.
@@ -237,9 +236,9 @@ void replay_end_cleaning_session(void) {
     assert(!event.service_action && !event.service_owner_count);
     assert(!(event.output[button->offset] & button->mask));
     assert(coffee_control_close(&core, "clean") == COFFEE_CONTROL_OK);
-    control_sync_owned_mask();
+    assert(coffee_test_control_sync());
     coffee_uart.control_lock = NULL;
-    coffee_uart.control_core = NULL;
+    coffee_test_control_install(NULL);
 }
 
 void replay_client_begin(void) {
@@ -250,8 +249,8 @@ static void replay_client_begin(void) {
     assert(coffee_machine_detach());
     coffee_machine_boot();
     assert(reserved == COFFEE_PORT_MASK && launches == 1 && coffee_uart.supervisor);
-    assert(coffee_uart.control_core == &core && coffee_uart.control_lock);
-    coffee_control_core_init(coffee_uart.control_core);
+    assert(coffee_test_control_ledger(&core) && coffee_uart.control_lock);
+    assert(coffee_control_reset());
     coffee_uart.published_lifecycle.worker_mask |= 1U << 0;
     coffee_uart.worker_queue_sets[0] = coffee_uart.command_queues[0] = &core;
     coffee_uart.published_lifecycle.state = COFFEE_STATE_RUNNING;
@@ -384,13 +383,13 @@ int main(void) {
     open.profile_revision = profile;
     open.lease_ms = 9;
     assert(coffee_uart_control_open_native(&open, &opened) == COFFEE_UART_CONTROL_NATIVE_OPEN_REJECTED);
-    assert(!coffee_control_authority(&core).session_active && !coffee_uart.control_ledger.session_id[0]);
+    assert(!coffee_control_authority(&core).session_active && !coffee_test_control_ledger(&core)->session_id[0]);
     open.lease_ms = 10000;
     assert(coffee_uart_control_open_native(&open, &opened) == COFFEE_UART_CONTROL_NATIVE_OK);
-    assert(opened.run_generation == 7 && !strcmp(coffee_uart.control_ledger.session_id, old));
+    assert(opened.run_generation == 7 && !strcmp(coffee_test_control_ledger(&core)->session_id, old));
     open.session_id = next;
     assert(coffee_uart_control_open_native(&open, &opened) == COFFEE_UART_CONTROL_NATIVE_OPEN_REJECTED);
-    assert(coffee_control_session_matches(&core, old) && !strcmp(coffee_uart.control_ledger.session_id, old));
+    assert(coffee_control_session_matches(&core, old) && !strcmp(coffee_test_control_ledger(&core)->session_id, old));
     open.session_id = old;
     coffee_control_plan_t plan = {0};
     plan.enabled[0] = true;
@@ -423,7 +422,7 @@ int main(void) {
     const uint32_t epoch = coffee_brew_runtime_epoch();
 #endif
     // A detach racing with a replacement session must not erase its ID.
-    assert(!coffee_control_detach(&core, &coffee_uart.control_ledger));
+    assert(!coffee_control_detach(&core, coffee_test_control_ledger(&core)));
     assert(coffee_control_session_matches(&core, "old"));
 #ifndef COFFEE_SHOT_REPLAY
     // A queued preinfusion stop would otherwise edit a future Gicar frame
@@ -431,7 +430,7 @@ int main(void) {
     assert(coffee_control_preinfusion_stop_request(&core, "shot", 3, 1000)
            == COFFEE_CONTROL_OK);
 #endif
-    control_sync_owned_mask();
+    assert(coffee_test_control_sync());
     assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OWNED);
     uint8_t original[5] = {d->header, 1, 2, 3, 0};
     original[4] = coffee_protocol_checksum(original, d->checksum_start,
@@ -496,7 +495,7 @@ int main(void) {
     assert(coffee_uart_control_open_native(&open, &opened) == COFFEE_UART_CONTROL_NATIVE_IDENTITY);
     open.runtime_id = second;
     assert(coffee_uart_control_open_native(&open, &opened) == COFFEE_UART_CONTROL_NATIVE_OK);
-    assert(opened.run_generation == 7 && !strcmp(coffee_uart.control_ledger.session_id, next));
+    assert(opened.run_generation == 7 && !strcmp(coffee_test_control_ledger(&core)->session_id, next));
 #ifndef COFFEE_SHOT_REPLAY
     // A timed-out reset cannot grant a new client or clear the request
     // ledger. Retry with no brew worker must still release pump authority.
@@ -504,10 +503,10 @@ int main(void) {
     assert(!coffee_machine_detach());
     assert(!generated_command_running() && !run && releases == 1);
     assert(coffee_machine_attach(first, profile) == MACHINE_PROFILE_MISMATCH);
-    assert(!strcmp(coffee_uart.control_ledger.session_id, next));
+    assert(!strcmp(coffee_test_control_ledger(&core)->session_id, next));
     reset_result = COFFEE_BREW_RESULT_UNAVAILABLE;
     assert(coffee_machine_detach() && releases == 2 && resets == 3);
-    assert(!coffee_uart.control_ledger.session_id[0]);
+    assert(!coffee_test_control_ledger(&core)->session_id[0]);
     fail_create = true;
     assert(coffee_machine_attach(first, profile) == MACHINE_ATTACHED_BREW_CREATE_FAILED);
     assert(generated_command_running() && coffee_identity_matches_locked(first));

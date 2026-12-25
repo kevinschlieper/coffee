@@ -1954,9 +1954,8 @@ int main() {
         self.assertIsNotNone(c_compiler)
         source = read_native_source((ROOT / "firmware/native_transport/coffee_uart.c"))
         # Exercise the actual Rust owner with only platform I/O replaced.
-        handlers = ("void coffee_uart_lock_state(", "static void control_sync_owned_mask_locked(void) {",
-                    "void *coffee_signal_take(", "void coffee_signal_give(", "void *coffee_workspace_ledger(",
-                    "void coffee_control_wait_tick(", "bool coffee_control_transmit(")
+        handlers = ("void coffee_uart_lock_state(", "bool coffee_signal_take(",
+                    "void coffee_signal_give(", "void coffee_control_wait_tick(", "bool coffee_control_transmit(")
         ports = "\n".join(extract_function(source, signature) for signature in handlers)
         service = extract_function(source, "static mp_obj_t coffee_uart_control_service(")
         harness = r'''
@@ -1972,7 +1971,6 @@ int main() {
 
 #include "control_requests.h"
 static coffee_control_core_t s_core;
-#define COFFEE_CONTROL_CORE s_core
 typedef void *SemaphoreHandle_t;
 typedef int BaseType_t;
 static const BaseType_t pdTRUE = 1;
@@ -1989,8 +1987,6 @@ static void vTaskDelay(unsigned ticks) {
 }
 struct FakeCoffeeUart {
     SemaphoreHandle_t control_lock, tx_locks[2];
-    coffee_control_core_t *control_core;
-    coffee_control_request_ledger_t control_ledger;
 } coffee_uart = {};
 BaseType_t xSemaphoreTake(SemaphoreHandle_t lock, uint32_t timeout) {
     if (lock != coffee_uart.control_lock) {
@@ -2008,7 +2004,7 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t lock, uint32_t timeout) {
             assert(coffee_control_close(&s_core, "service-session") == COFFEE_CONTROL_OK);
             assert(coffee_control_open_with_role(&s_core, "replacement", "runtime-a",
                 "profile-a", 1, 1500, 60000, true) == COFFEE_CONTROL_OK);
-            assert(coffee_control_request_ledger_reset(&coffee_uart.control_ledger, "replacement"));
+            assert(coffee_control_request_ledger_reset(coffee_test_control_ledger(&s_core), "replacement"));
         }
     }
     assert(!s_control_lock_held);
@@ -2100,7 +2096,7 @@ static void make_request(coffee_control_service_request_t *request) {
     fill_control_descriptor(&descriptors[COFFEE_DIR_GICAR_TO_LCC]);
     masks[COFFEE_DIR_GICAR_TO_LCC][button->offset] = button->mask;
     enabled[COFFEE_DIR_GICAR_TO_LCC] = true;
-    assert(coffee_control_service_claim(&COFFEE_CONTROL_CORE, "service-session",
+    assert(coffee_control_service_claim(&s_core, "service-session",
         3, enabled, descriptors, masks, 1100, 1000) == COFFEE_CONTROL_OK);
 
     memset(request, 0, sizeof(*request));
@@ -2152,17 +2148,17 @@ static bool feed_gicar(coffee_control_core_t *core, uint64_t *clock,
 }
 
 static void reset_core(bool service) {
-    coffee_control_core_init(&COFFEE_CONTROL_CORE);
-    assert(coffee_control_request_ledger_reset(&coffee_uart.control_ledger, "service-session"));
+    coffee_test_control_install(&s_core);
+    coffee_control_core_init(&s_core);
+    assert(coffee_control_request_ledger_reset(coffee_test_control_ledger(&s_core), "service-session"));
     coffee_uart.control_lock = (SemaphoreHandle_t)(uintptr_t)1;
-    coffee_uart.control_core = &s_core;
     coffee_uart.tx_locks[0] = &tx_held[0];
     coffee_uart.tx_locks[1] = &tx_held[1];
     acquisitions = 0;
-    assert(coffee_control_open_with_role(&COFFEE_CONTROL_CORE,
+    assert(coffee_control_open_with_role(&s_core,
         "service-session", "runtime-a", "profile-a", 1, 1000, 60000,
         service) == COFFEE_CONTROL_OK);
-    control_sync_owned_mask_locked();
+    coffee_control_publish_routes(&s_core, coffee_uart_lock_state);
 }
 
 static void init_core(void) { reset_core(true); }
@@ -2189,8 +2185,8 @@ int main(int argc, char **argv) {
     s_now_us = clock;
     assert(submit(&request).control_result == COFFEE_CONTROL_OK);
     assert(s_admit_calls == 1);
-    assert(feed_gicar(&COFFEE_CONTROL_CORE, &clock, true, 3));
-    assert(feed_gicar(&COFFEE_CONTROL_CORE, &clock, false, 0));
+    assert(feed_gicar(&s_core, &clock, true, 3));
+    assert(feed_gicar(&s_core, &clock, false, 0));
 
     init_core();
     make_request(&request);
@@ -2202,7 +2198,7 @@ int main(int argc, char **argv) {
     assert(coffee_uart_control_auto_stop_cancel(3));
     assert(!s_control_lock_held);
     clock = 1700;
-    assert(feed_gicar(&COFFEE_CONTROL_CORE, &clock, false, 0));
+    assert(feed_gicar(&s_core, &clock, false, 0));
 
     init_core();
     make_request(&request);
@@ -2211,7 +2207,7 @@ int main(int argc, char **argv) {
     assert(submit(&request).control_result == COFFEE_CONTROL_ERR_INVALID);
     assert(s_admit_calls == 1);
     clock = 1700;
-    assert(feed_gicar(&COFFEE_CONTROL_CORE, &clock, false, 0));
+    assert(feed_gicar(&s_core, &clock, false, 0));
 
     init_core();
     make_request(&request);
@@ -2224,7 +2220,7 @@ int main(int argc, char **argv) {
     // Cancel via the actual VM binding. The owner's control lock can
     // block here, and the VM buffer must already be out of reach.
     submit_vm_cancel();
-    assert(feed_gicar(&COFFEE_CONTROL_CORE, &clock, false, 0));
+    assert(feed_gicar(&s_core, &clock, false, 0));
     puts("PASS native auto-stop admission, rejection cancellation, and duplicate receipt");
     return 0;
 }

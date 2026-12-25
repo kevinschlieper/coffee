@@ -1,7 +1,6 @@
 //! Boot-only IDF bindings. The entry runs on mp_task before the VM starts.
 //! Each operation installs or reuses one permanent handle.
 unsafe extern "C" {
-    fn coffee_uart_core_storage() -> bool;
     fn coffee_uart_events() -> bool;
     fn coffee_uart_control_lock() -> bool;
     fn coffee_uart_tx_lock(port: u32) -> bool;
@@ -16,7 +15,7 @@ extern "C" fn coffee_uart_boot(profile_ready: bool) {
 }
 
 pub(super) fn core_storage() -> bool {
-    unsafe { coffee_uart_core_storage() }
+    crate::control::storage_adapter::allocate()
 }
 pub(super) fn events() -> bool {
     unsafe { coffee_uart_events() }

@@ -25,7 +25,6 @@ static struct {
     TaskHandle_t supervisor;
     coffee_uart_config_t ports[2];
     char profile_revision[65];
-    coffee_control_core_t *control_core;
 } coffee_uart;
 
 static int pdMS_TO_TICKS(unsigned ms) { return ms; }
@@ -100,7 +99,6 @@ static int service(unsigned dir, uint8_t op, coffee_uart_transfer_t *transfer) {
         ++reads;
         return sizeof(transfer->bytes) + 1;
     case COFFEE_WORKER_IO_READ_ERROR: ++errors; return 1;
-    case COFFEE_WORKER_IO_REFRESH:
     case COFFEE_WORKER_IO_ENTER:
     case COFFEE_WORKER_IO_LEAVE: return 1;
     case COFFEE_WORKER_IO_FINISH:
@@ -208,7 +206,7 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
 int main() {
     no_profile = true;
     coffee_machine_boot();
-    assert(!coffee_uart.control_core && !boot_claims);
+    assert(!coffee_test_control_ledger(&core) && !boot_claims);
     no_profile = false;
     no_memory = true;
     coffee_machine_boot();

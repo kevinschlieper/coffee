@@ -11,7 +11,7 @@ int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
     if (port >= COFFEE_TRANSPORT_PORTS) return ESP_ERR_INVALID_ARG;
     switch (operation) {
     case COFFEE_PAIR_RESET:
-        reset_run_counters();
+        if (!reset_run_counters()) return ESP_ERR_INVALID_STATE;
         xEventGroupClearBits(coffee_uart.control_events,
             COFFEE_EVENT_WORKERS_START | COFFEE_EVENT_WORKERS_STOP |
             COFFEE_EVENT_OWNER_STOP | COFFEE_EVENT_OWNER_FAULT);

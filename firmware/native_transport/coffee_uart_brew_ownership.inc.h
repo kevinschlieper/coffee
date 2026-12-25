@@ -1,13 +1,9 @@
-// Platform operations for the Rust signal owner. Publish the detached
-// ownership mask while the same mutex still excludes competing updates.
-void *coffee_signal_take(void) {
-    if (!coffee_uart.control_lock || !coffee_uart.control_core ||
-        xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE)
-        return NULL;
-    return coffee_uart.control_core;
+// Platform mutex. Neither acquisition nor release exposes control memory.
+bool coffee_signal_take(void) {
+    return coffee_uart.control_lock &&
+        xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) == pdTRUE;
 }
 
-void coffee_signal_give(bool publish) {
-    if (publish) control_sync_owned_mask_locked();
+void coffee_signal_give(void) {
     xSemaphoreGive(coffee_uart.control_lock);
 }

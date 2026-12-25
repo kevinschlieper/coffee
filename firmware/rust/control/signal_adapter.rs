@@ -1,10 +1,11 @@
 //! Short control-core loans. The platform owns the mutex, UART queue,
 //! monotonic clock and wakeup. A reference cannot escape the closure.
-use super::Core;
-use core::ffi::c_void;
+use super::{Core, RequestLedger, storage_adapter};
 unsafe extern "C" {
-    fn coffee_signal_take() -> *mut c_void;
-    fn coffee_signal_give(publish: bool);
+    fn coffee_signal_take() -> bool;
+    fn coffee_signal_give();
+    #[cfg(not(target_arch = "xtensa"))]
+    fn coffee_uart_lock_state(enter: bool);
     #[cfg(not(any(target_arch = "xtensa", feature = "requests-host")))]
     #[link_name = "coffee_signal_begin"]
     pub(super) safe fn reserve(mask: u8) -> bool;
@@ -40,29 +41,45 @@ extern "C" fn coffee_uart_startup_prime_cancel() {
 }
 
 pub(super) fn locked<T>(publish: bool, action: impl FnOnce(&mut Core) -> T) -> Option<T> {
-    // SAFETY: take returns the unique live core only on success. Its
-    // borrow ends before give publishes the mask and releases the lock.
-    let core = unsafe { coffee_signal_take().cast::<Core>().as_mut() }?;
-    let result = action(core);
-    unsafe { coffee_signal_give(publish) };
-    Some(result)
+    transaction(|core, _| (action(core), publish))
 }
 
-#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+#[inline(always)]
 pub(crate) fn transaction<T>(
-    action: impl FnOnce(&mut Core, &mut super::RequestLedger) -> (T, bool),
+    action: impl FnOnce(&mut Core, &mut RequestLedger) -> (T, bool),
 ) -> Option<T> {
-    unsafe extern "C" {
-        fn coffee_workspace_ledger() -> *mut c_void;
+    // SAFETY: the platform grants the same mutex used by both
+    // directional workers. No reference survives route publication.
+    unsafe {
+        if !coffee_signal_take() {
+            return None;
+        }
+        let result = storage_adapter::apply(
+            #[cfg(not(target_arch = "xtensa"))]
+            |enter| coffee_uart_lock_state(enter),
+            action,
+        );
+        coffee_signal_give();
+        result
     }
-    // SAFETY: the same control mutex grants both independent objects.
-    // The core lives in PSRAM, the ledger in internal RAM. Publish the
-    // detached routes only once both exclusive references have ended.
-    let core = unsafe { coffee_signal_take().cast::<Core>().as_mut() }?;
-    let ledger = unsafe { &mut *coffee_workspace_ledger().cast::<super::RequestLedger>() };
-    let (result, publish) = action(core, ledger);
-    unsafe { coffee_signal_give(publish) };
-    Some(result)
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_control_reset() -> bool {
+    use super::Reset;
+    transaction(|core, ledger| {
+        core.clear();
+        ledger.clear();
+        ((), true)
+    })
+    .is_some()
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_control_sync() -> bool {
+    locked(true, |_| ()).is_some()
 }
 
 #[cfg(all(not(target_arch = "xtensa"), feature = "workspace-host"))]

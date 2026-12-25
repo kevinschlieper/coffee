@@ -631,7 +631,7 @@ def verify(rust):
             ("coffee_machine_detach", {"coffee::brew::runtime::mail::revoke",
              "coffee::brew::runtime::mail::command", "coffee_brew_has_task", "coffee_brew_try_lock",
              "coffee_brew_unlock", "coffee_brew_pause", "coffee_control_wait_tick", "coffee_signal_take",
-             "coffee_signal_give", "coffee_workspace_ledger", "coffee::pump::state::commands::release"})):
+             "coffee_signal_give", "coffee::transport::receipt_adapter::publish_routes", "coffee::pump::state::commands::release"})):
         callers = reachable([roots[name]["address"]])
         required = actions | {"coffee_uart_lock_state", "coffee_workspace_booted",
                               "coffee_workspace_bind", "coffee_data_plane_stop_input_run_invalidate"}
@@ -643,7 +643,7 @@ def verify(rust):
             ("coffee_uart_stop_workers",
              {"coffee_uart_lock_state", "coffee_data_plane_stop_input_run_invalidate",
               "coffee_signal_take", "coffee_signal_give", "coffee::brew::runtime::mail::revoke",
-              "coffee_workspace_ledger", "coffee_uart_wake_stop"})):
+              "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_wake_stop"})):
         callers = reachable([roots[entry]["address"]])
         if missing := required - {graph[pc]["name"] for pc in callers}:
             raise ValueError(f"missing UART lifecycle calls from {entry}: {sorted(missing)}")
@@ -653,7 +653,7 @@ def verify(rust):
                    for target in graph[pc]["callees"] if target in rust["functions"])
     if missing := {"coffee_uart_command_io", "xQueueGenericSend",
                    "coffee_data_plane_pump_strength_startup_notify",
-                   "coffee_control_publish_routes", "coffee_uart_lock_state"} - effects:
+                   "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_lock_state"} - effects:
         raise ValueError(f"missing UART command submission effects: {sorted(missing)}")
     for name in xt.PRODUCERS:
         producer = reachable([roots[name]["address"]])
@@ -1087,7 +1087,7 @@ def verify(rust):
                 "<coffee::transport::worker_adapter::Endpoint>::transmit",
                 "<coffee::transport::worker_adapter::Endpoint>::enqueue",
                 "<coffee::transport::worker_adapter::Endpoint>::admit",
-                "coffee_control_publish_routes", "coffee_uart_lock_state",
+                "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_lock_state",
                 "<coffee::transport::worker::Lease>::command",
                 "<coffee::transport::worker::Lease>::service",
                 "<coffee::control::layout::Core>::service", "<coffee::control::layout::Core>::feed",

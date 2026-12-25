@@ -37,30 +37,3 @@ bool coffee_control_transmit(uint8_t port, bool acquire) {
 }
 
 void coffee_control_wait_tick(void) { vTaskDelay(1); }
-
-bool coffee_uart_preinfusion_update(const char *shot_id,
-    uint32_t generation, bool active, bool pump_enabled) {
-    if (coffee_uart.control_lock == NULL ||
-        xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE)
-        return false;
-    const coffee_control_result_t result =
-        coffee_control_preinfusion_update(&COFFEE_CONTROL_CORE, shot_id,
-            generation, COFFEE_BREW_OUTPUT_OWNER_ID, active, pump_enabled,
-            (uint64_t)esp_timer_get_time());
-    if (result == COFFEE_CONTROL_OK) control_sync_owned_mask_locked();
-    xSemaphoreGive(coffee_uart.control_lock);
-    return result == COFFEE_CONTROL_OK;
-}
-
-bool coffee_uart_preinfusion_stop_request(const char *shot_id,
-                                          uint32_t generation) {
-    if (coffee_uart.control_lock == NULL ||
-        xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE)
-        return false;
-    const coffee_control_result_t result =
-        coffee_control_preinfusion_stop_request(&COFFEE_CONTROL_CORE,
-            shot_id, generation, (uint64_t)esp_timer_get_time());
-    if (result == COFFEE_CONTROL_OK) control_sync_owned_mask_locked();
-    xSemaphoreGive(coffee_uart.control_lock);
-    return result == COFFEE_CONTROL_OK;
-}

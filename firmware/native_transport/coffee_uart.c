@@ -112,14 +112,11 @@ typedef struct {
     SemaphoreHandle_t worker_done[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t tx_locks[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t control_lock;
-    // Keep the mutex in internal RAM; bulk protocol state is PSRAM-backed.
-    coffee_control_core_t *control_core;
     TaskHandle_t supervisor;
     EventGroupHandle_t control_events;
     SemaphoreHandle_t worker_start[COFFEE_TRANSPORT_PORTS];
     portMUX_TYPE state_mux;
     portMUX_TYPE capture_mux;
-    coffee_control_request_ledger_t control_ledger;
     char profile_revision[65];
 } coffee_uart_state_t;
 
@@ -146,11 +143,7 @@ static uint8_t s_profile_role_by_row[COFFEE_PROFILE_TASK_CAPACITY];
 static coffee_profile_role_binding_t s_profile_roles[COFFEE_PROFILE_ROLE_COUNT];
 #endif
 
-#define COFFEE_CONTROL_CORE (*coffee_uart.control_core)
-
-static void control_sync_owned_mask(void);
-static void control_sync_owned_mask_locked(void);
-static void reset_run_counters(void);
+static bool reset_run_counters(void);
 static const char *control_action_name(uint8_t action);
 static void dict_store_dynamic_key(mp_obj_t dict, const char *key, mp_obj_t value);
 static void dict_store(mp_obj_t dict, qstr key, mp_obj_t value);

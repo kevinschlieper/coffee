@@ -237,7 +237,7 @@ impl Recipes {
         &self.selected.recipe
     }
 
-    #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
     pub(crate) fn finish_request(&mut self) {
         self.status.request.valid = 0;
     }

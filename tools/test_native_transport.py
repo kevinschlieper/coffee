@@ -35,9 +35,8 @@ static void start_run(uint32_t generation) {
     assert(coffee_uart_run_commit_locked() == generation);
 }
 extern "C" void coffee_uart_lock_state(bool) {}
-extern "C" void *coffee_signal_take() { return nullptr; }
-extern "C" void coffee_signal_give(bool) { assert(false); }
-extern "C" void *coffee_workspace_ledger() { assert(false); return nullptr; }
+extern "C" bool coffee_signal_take() { return false; }
+extern "C" void coffee_signal_give() { assert(false); }
 extern "C" void coffee_brew_runtime_revoke(const char *, const char *, const char *) { assert(false); }
 extern "C" void coffee_uart_wake_stop(bool) {}
 '''
@@ -713,7 +712,7 @@ int main() {
         digest = extract_function(native, "bool coffee_control_hash(")
         source = read_native_source("coffee_uart.c")
         ports = "\n".join(extract_function(source, fn) for fn in
-            ("void *coffee_signal_take(", "void coffee_signal_give(", "void *coffee_workspace_ledger("))
+            ("bool coffee_signal_take(", "void coffee_signal_give("))
 
         witness = r'''
 #include "control_core.h"
@@ -745,10 +744,7 @@ static void mbedtls_sha256_free(mbedtls_sha256_context *) {}
 #include "control_requests.h"
 struct {
     void *control_lock;
-    coffee_control_core_t *control_core;
-    coffee_control_request_ledger_t control_ledger;
 } coffee_uart;
-#define COFFEE_CONTROL_CORE (*coffee_uart.control_core)
 #define pdTRUE 1
 #define portMAX_DELAY 0
 static bool control_lock_held = false;
@@ -762,7 +758,7 @@ static void xSemaphoreGive(void *lock) {
     assert(lock == coffee_uart.control_lock && control_lock_held);
     control_lock_held = false;
 }
-static void control_sync_owned_mask_locked() { assert(false); }
+extern "C" void coffee_uart_lock_state(bool) { assert(false); }
 extern "C" uint64_t coffee_brew_tick(void) { return 9000; }
 extern "C" {
 ''' + ports + digest + r'''
@@ -775,14 +771,14 @@ int main() {
         return status.directions[0].injection_pending;
     };
     coffee_uart.control_lock = &core;
-    coffee_uart.control_core = &core;
+    coffee_test_control_install(&core);
     assert(coffee_control_open(&core,"native-session","runtime","profile",1,100,1000)==COFFEE_CONTROL_OK);
     coffee_control_plan_t plan = {};
     plan.enabled[0] = true;
     plan.descriptors[0] = {3, 0x10, 0, 1, 2, 0xff, 5000, {}};
     uint32_t generation = 0;
     assert(coffee_control_publish(&core, "native-session", &plan, 0, 1000, &generation) == COFFEE_CONTROL_OK);
-    assert(coffee_control_request_ledger_reset(&coffee_uart.control_ledger,
+    assert(coffee_control_request_ledger_reset(coffee_test_control_ledger(&core),
                                                 "native-session"));
     const uint8_t frame[] = {0x10, 0x20, 0x30};
     coffee_control_request_receipt_t snapshot = {};
@@ -991,8 +987,7 @@ int main() {
         source = read_native_source((CORE_DIR / "coffee_uart.c"))
         sync_functions = "\n".join(extract_function(source, signature) for signature in (
             "void coffee_uart_lock_state(bool enter) {",
-            "static void control_sync_owned_mask_locked(void) {",
-            "static void control_sync_owned_mask(void) {"))
+            "bool coffee_signal_take(", "void coffee_signal_give("))
         witness = r'''
 #include <cassert>
 #include <cstdint>
@@ -1001,8 +996,7 @@ int main() {
 #define pdTRUE 1
 #define portMAX_DELAY 0
 static coffee_control_core_t core;
-struct { void *control_lock; coffee_control_core_t *control_core; } coffee_uart;
-#define COFFEE_CONTROL_CORE (*coffee_uart.control_core)
+struct { void *control_lock; } coffee_uart;
 static bool control_lock_held=false, state_locked=false;
 static bool inject_newer_owner=false, published_without_control_lock=false;
 static void state_lock() { assert(!state_locked); state_locked=true; }
@@ -1017,7 +1011,7 @@ static int xSemaphoreTake(void *lock, int timeout) {
     control_lock_held=true;
     return 1;
 }
-static void control_sync_owned_mask_locked();
+extern "C" void coffee_uart_lock_state(bool);
 static void xSemaphoreGive(void *lock) {
     assert(lock==coffee_uart.control_lock && control_lock_held);
     control_lock_held=false;
@@ -1027,16 +1021,18 @@ static void xSemaphoreGive(void *lock) {
         uint32_t generation = 0;
         assert(coffee_control_startup_prime_claim(&core, 1000, 10000,
             &generation) == COFFEE_CONTROL_OK);
-        control_sync_owned_mask_locked();
+        coffee_control_publish_routes(&core, coffee_uart_lock_state);
         xSemaphoreGive(lock);
     }
 }
+extern "C" {
 ''' + sync_functions + r'''
+}
 int main() {
     coffee_uart.control_lock=&core;
-    coffee_uart.control_core=&core;
+    coffee_test_control_install(&core);
     inject_newer_owner=true;
-    control_sync_owned_mask();
+    assert(coffee_test_control_sync());
     assert(coffee_control_owned_mask()==1);
     assert(!published_without_control_lock);
     return 0;
@@ -1049,7 +1045,7 @@ int main() {
             caller.write_text(witness, encoding="utf-8")
             built = subprocess.run([
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                "-I", str(CORE_DIR), str(caller), *rust_link_args(), "-o", str(binary)], text=True,
+                "-I", str(CORE_DIR), str(caller), *rust_link_args(feature="requests-host", discard_unused=True), "-o", str(binary)], text=True,
                 capture_output=True, check=False)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], text=True,
@@ -1204,7 +1200,6 @@ struct {
     QueueHandle_t command_queues[COFFEE_TRANSPORT_PORTS] = {};
     QueueSetHandle_t worker_queue_sets[COFFEE_TRANSPORT_PORTS] = {};
     int control_events = 0;
-    coffee_control_request_ledger_t control_ledger = {};
     std::mutex *control_lock = nullptr;
 } coffee_uart;
 static bool coffee_uart_startup_prime_generated_command_allowed(
@@ -1324,17 +1319,13 @@ static void set_prime(bool active) {
     }
     coffee_control_publish_routes(&control, lock_routes);
 }
-#define COFFEE_CONTROL_CORE control
 static std::mutex control_mutex;
 static bool xSemaphoreTake(std::mutex *lock, unsigned) {
     lock->lock();
     return true;
 }
-static void xSemaphoreGive(std::mutex *lock) { lock->unlock(); }
-static void control_sync_owned_mask_locked() { coffee_control_publish_routes(&control, lock_routes); }
-static void control_sync_owned_mask() {
-    std::lock_guard<std::mutex> lock(control_mutex);
-    control_sync_owned_mask_locked();
+static void xSemaphoreGive(std::mutex *lock) {
+    lock->unlock();
     if (!commands_before_exit[current_direction]) worker_done[current_direction] = true;
 }
 static void state_lock(void) { state_mutex.lock(); }
@@ -1517,6 +1508,7 @@ int main(void) {
     assert(coffee_uart_run_reset_locked() == 2);
     assert(coffee_uart_run_commit_locked() == 2);
     coffee_uart.control_lock = &control_mutex;
+    coffee_test_control_install(&control);
     FakeQueue events[2] = {};
     FakeQueue commands[2] = {};
     FakeSet sets[2] = {};
