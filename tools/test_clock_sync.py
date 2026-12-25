@@ -7,6 +7,8 @@ import tempfile
 import unittest
 
 
+from tools.rust_host import rust_link_args
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -78,11 +80,15 @@ static uint32_t interval_ms;
 static unsigned tcpip_calls;
 static unsigned ui_wakes;
 static bool in_tcpip_context;
+static esp_err_t interval_result;
 static esp_err_t init_result;
 static esp_err_t start_result;
 static esp_sntp_config_t last_config;
 
-void coffee_data_plane_control_owner_wake_ui(void) {
+extern uint32_t coffee_data_plane_control_owner_wait(int32_t timeout_ms);
+bool coffee_wake_ready(void) { return true; }
+void coffee_wake_take(int32_t timeout_ms) { assert(timeout_ms == 0); }
+void coffee_wake_give(void) {
     assert(coffee_clock_sync_status() & COFFEE_CLOCK_SYNC_STATUS_SYNCHRONIZED);
     ++ui_wakes;
 }
@@ -99,6 +105,7 @@ esp_err_t esp_netif_sntp_start(void) {
 void esp_netif_sntp_deinit(void) { ++deinit_calls; }
 esp_err_t esp_netif_tcpip_exec(esp_netif_callback_fn fn, void *context) {
     ++tcpip_calls;
+    if (interval_result) return interval_result;
     bool was_in_tcpip_context = in_tcpip_context;
     in_tcpip_context = true;
     esp_err_t result = fn(context);
@@ -143,6 +150,7 @@ int main(void) {
     struct timeval tv = {0};
     assert(ui_wakes == 0);
     last_config.sync_cb(&tv);
+    assert(coffee_data_plane_control_owner_wait(0) == 4);
     assert(ui_wakes == 1);
     assert(coffee_clock_sync_status() ==
            (COFFEE_CLOCK_SYNC_STATUS_RUNNING |
@@ -161,6 +169,18 @@ int main(void) {
     assert(coffee_clock_sync_status() ==
            (COFFEE_CLOCK_SYNC_STATUS_RUNNING |
             COFFEE_CLOCK_SYNC_STATUS_SYNCHRONIZED));
+    // A failure to run the interval setter must release the handle
+    // without starting SNTP. Retrying uses a fresh handle.
+    assert(coffee_clock_sync_set_connected(false) == ESP_OK);
+    interval_result = ESP_FAIL;
+    assert(coffee_clock_sync_set_connected(true) == ESP_FAIL);
+    assert(init_calls == 5 && deinit_calls == 4 && start_calls == 3);
+    assert(tcpip_calls == 4 && interval_calls == 3);
+    assert(coffee_clock_sync_status() == COFFEE_CLOCK_SYNC_STATUS_SYNCHRONIZED);
+    interval_result = ESP_OK;
+    assert(coffee_clock_sync_set_connected(true) == ESP_OK);
+    assert(init_calls == 6 && deinit_calls == 4 && start_calls == 4);
+    assert(tcpip_calls == 5 && interval_calls == 4);
     return 0;
 }
 """
@@ -187,7 +207,8 @@ class NativeClockSyncTests(unittest.TestCase):
                 compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(include), "-I", str(ROOT / "firmware/native_transport"),
                 str(ROOT / "firmware/native_transport/clock_sync.c"),
-                str(harness), "-o", str(executable),
+                str(harness), *rust_link_args(feature="workspace-host", discard_unused=True),
+                "-o", str(executable),
             ], check=True, capture_output=True, text=True)
             subprocess.run([str(executable)], check=True, capture_output=True,
                            text=True)

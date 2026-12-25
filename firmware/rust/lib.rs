@@ -36,6 +36,10 @@ mod capture_preference_adapter;
 mod client;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 mod client_adapter;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+mod clock;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+mod clock_adapter;
 mod control;
 mod id_adapter;
 mod job_adapter;

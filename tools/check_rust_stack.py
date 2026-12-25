@@ -149,6 +149,7 @@ START_IO = {"coffee_start_" + op for op in (
      "coffee_startup_diagnostics_begin", "coffee_startup_diagnostics_flush",
      "coffee_startup_diagnostics_started", "coffee_startup_diagnostics_checkpoint"}
 DIRECT_IMPORTS = {
+    "coffee_sntp_open", "coffee_sntp_interval", "esp_netif_sntp_start", "esp_netif_sntp_deinit",
     *START_IO,
     *DISPLAY_CAPTURE_IO, *DISPLAY_LAYOUT_IO,
     "coffee_touch_signal",
@@ -296,6 +297,7 @@ RECOVERY_CALLERS = {"coffee_recovery_mount": BOARD_DRIVERS,
                     "coffee_recovery_run": RECOVERY_DRIVERS}
 RECOVERY_ROOTS = OTA_COMMON | RECOVERY_CALLERS.keys()
 ROOTS = OTA_COMMON | {
+    "coffee_clock_sync_status", "coffee_clock_sync_set_connected", "coffee_clock_synchronized",
     *PRODUCERS, "coffee_receive_execute", "coffee_update_mount",
     "coffee_usb_drain_start", "coffee_usb_drain_read",
     "coffee_data_plane_ota_status",
