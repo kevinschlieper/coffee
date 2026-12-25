@@ -115,31 +115,36 @@ extern "C" fn coffee_test_display_command(
     coffee_display_next(pass, core::slice::from_ref(command), cursor, words)
 }
 
-#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
-pub(super) fn paint(canvas: &mut Canvas<'_>, pass: &Pass<'_>, cursor: &Cursor) {
-    // SAFETY: all inputs are typed borrows. No C sample arrays are present.
-    unsafe { coffee_display_paint(canvas, Some(pass), Some(cursor), None) }
+pub(super) enum Paint<'a> {
+    Command(&'a Pass<'a>, &'a Cursor),
+    Chart(&'a Readings<'a>),
 }
 
+// The panel and the VM preview both enter this independently bounded
+// renderer with typed inputs. Only the preview accepts foreign arrays.
 #[inline(never)]
 #[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn coffee_display_paint(
-    canvas: &mut Canvas<'_>,
-    pass: Option<&Pass<'_>>,
-    cursor: Option<&Cursor>,
-    thermal: Option<&Input<'_>>,
-) {
+pub(super) fn coffee_display_paint(canvas: &mut Canvas<'_>, item: Paint<'_>) {
     if !canvas.begin() {
         return;
     }
-    if let (Some(pass), Some(cursor)) = (pass, cursor) {
-        canvas.paint(pass, cursor);
-    } else if let Some(data) = thermal {
-        // SAFETY: only the editor and host chart driver supply sample
-        // pointers. Their arrays outlive the entire synchronous batch.
-        let readings = unsafe { data.borrow() };
-        canvas.rolling(&readings);
+    match item {
+        Paint::Command(pass, cursor) => canvas.paint(pass, cursor),
+        Paint::Chart(data) => canvas.rolling(data),
     }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_display_preview(canvas: &mut Canvas<'_>, data: &Input<'_>) {
+    // SAFETY: VM and host preview buffers live through this synchronous batch.
+    let readings = unsafe { data.borrow() };
+    coffee_display_paint(canvas, Paint::Chart(&readings));
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_display_paint(canvas: &mut Canvas<'_>, pass: &Pass<'_>, cursor: &Cursor) {
+    coffee_display_paint(canvas, Paint::Command(pass, cursor));
 }
 
 #[cfg(not(target_arch = "xtensa"))]

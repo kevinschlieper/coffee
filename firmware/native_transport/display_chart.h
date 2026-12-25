@@ -49,9 +49,12 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
+void coffee_display_preview(coffee_canvas_t *, const coffee_chart_readings_t *);
+#ifndef ESP_PLATFORM
 struct DisplayPass;
-void coffee_display_paint(coffee_canvas_t *, const struct DisplayPass *,
-                          const coffee_display_cursor_t *, const coffee_chart_readings_t *);
+void coffee_test_display_paint(coffee_canvas_t *, const struct DisplayPass *,
+                               const coffee_display_cursor_t *);
+#endif
 #ifdef __cplusplus
 }
 #endif

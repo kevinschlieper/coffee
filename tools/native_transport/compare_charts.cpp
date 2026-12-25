@@ -205,7 +205,7 @@ static size_t pages() {
             original::display_panel_text(a, command.binding, resolved, frame);
         }
         assert(coffee_test_display_command(&pass, &command, &cursor, &words) == DisplayAction::Paint);
-        coffee_display_paint(&surface, &pass, &cursor, nullptr);
+        coffee_test_display_paint(&surface, &pass, &cursor);
         marks += compare(i, a, b);
     }
     return marks;
@@ -322,7 +322,7 @@ static size_t tasks() {
         coffee_display_cursor_t cursor = {};
         DisplayCoefficient words = {};
         assert(coffee_test_display_command(&pass, &command, &cursor, &words) == DisplayAction::Paint);
-        coffee_display_paint(&surface, &pass, &cursor, nullptr);
+        coffee_test_display_paint(&surface, &pass, &cursor);
         marks += compare(i, a, b);
     }
     return marks;
@@ -378,7 +378,7 @@ int main() {
         pass.goal = live ? &frame.goal : nullptr;
         coffee_display_cursor_t cursor = {};
         cursor.command.opcode = COFFEE_DISPLAY_UI_LIVE_GRAPH;
-        coffee_display_paint(&surface, &pass, &cursor, nullptr);
+        coffee_test_display_paint(&surface, &pass, &cursor);
         marks += compare(i, a, b);
 
         a.calls.clear();
@@ -398,7 +398,7 @@ int main() {
         auto chart = original::coffee_thermal_chart(a.width(), a.height(),
             data.temperature_axis, data.heat_axis, before, &a);
         original::coffee_temperature_graph_emit(&chart, v, n, h, m, data.target, data.timestamps);
-        coffee_display_paint(&surface, nullptr, nullptr, &data);
+        coffee_display_preview(&surface, &data);
         marks += compare(i, a, b);
     }
     printf("PASS panel pages, %zu primitive calls across 2048 layouts\n", pages());

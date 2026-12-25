@@ -14,7 +14,7 @@ pub(super) enum Trace {
 pub(super) enum Source<'a> {
     Bins(&'a Frame, &'a [u8], u8),
     Loading(&'a Frame),
-    History(Window<'a>, &'a [f64]),
+    History(&'a Window<'a>, &'a [f64]),
     Guide(f64),
 }
 

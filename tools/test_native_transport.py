@@ -3421,7 +3421,7 @@ static void draw_task(M5Canvas &canvas, const coffee_display_ui_command_t &comma
     coffee_display_cursor_t cursor = {};
     DisplayCoefficient words = {};
     assert(coffee_test_display_command(&pass, &command, &cursor, &words) == DisplayAction::Paint);
-    coffee_display_paint(&output, &pass, &cursor, nullptr);
+    coffee_test_display_paint(&output, &pass, &cursor);
 }
 static void display_live_graph(M5Canvas &canvas, const coffee_display_frame_t &frame) {
     auto output = display_surface(canvas);
@@ -3432,7 +3432,7 @@ static void display_live_graph(M5Canvas &canvas, const coffee_display_frame_t &f
     pass.goal = frame.view == COFFEE_DISPLAY_BREW ? &frame.goal : nullptr;
     coffee_display_cursor_t cursor = {};
     cursor.command.opcode = COFFEE_DISPLAY_UI_LIVE_GRAPH;
-    coffee_display_paint(&output, &pass, &cursor, nullptr);
+    coffee_test_display_paint(&output, &pass, &cursor);
 }
 '''
         witness = r'''
@@ -3612,7 +3612,7 @@ int main() {
         auto output = display_surface(ready);
         const coffee_chart_readings_t data = {
             95, 0, temperatures, nullptr, nullptr, nullptr, 60, 0, true, false};
-        coffee_display_paint(&output, nullptr, nullptr, &data);
+        coffee_display_preview(&output, &data);
         display_live_graph(brewing, live_frame);
         for (uint16_t color : {kDisplayGrid, kDisplayBlue}) {
             assert(has_color(ready, color) && has_color(brewing, color));

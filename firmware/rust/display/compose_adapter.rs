@@ -1,8 +1,8 @@
 //! Use the same detached layout for signature calculation and painting.
 //! The driver only receives synchronous drawing commands.
 use super::{
-    canvas::Canvas,
-    canvas_adapter::{coffee_display_next, paint},
+    canvas::{Canvas, thermal::Readings},
+    canvas_adapter::{Paint, coffee_display_next, coffee_display_paint},
     render::{Action, Pass},
     text::Words,
 };
@@ -15,8 +15,8 @@ struct Job<'a, 'canvas> {
     commands: &'a [UiCommand],
     cursor: Cursor,
     machine: &'a MachineSnapshot,
-    temperatures: &'a mut [f64; 60],
-    heaters: &'a mut [f64; 60],
+    samples: Option<(&'a mut [f64; 60], &'a mut [f64; 60])>,
+    chart: Option<Readings<'a>>,
     words: &'a mut Words,
     surface: Option<&'a mut Canvas<'canvas>>,
     stale: bool,
@@ -85,8 +85,8 @@ pub(super) fn render(
         commands,
         cursor: Cursor::EMPTY,
         machine: &state.machine,
-        temperatures: &mut scratch.temperatures,
-        heaters: &mut scratch.heaters,
+        samples: Some((&mut scratch.temperatures, &mut scratch.heaters)),
+        chart: None,
         words: &mut scratch.words,
         surface,
         stale,
@@ -125,15 +125,26 @@ impl Job<'_, '_> {
                         return self.cursor.signature;
                     }
                 }
-                (Action::Paint, Some(canvas)) => paint(canvas, &self.pass, &self.cursor),
+                (Action::Paint, Some(canvas)) => {
+                    coffee_display_paint(canvas, Paint::Command(&self.pass, &self.cursor))
+                }
                 (Action::Chart | Action::ChartWithWindows, Some(canvas)) => {
-                    canvas.panel(
-                        &self.pass,
-                        self.machine,
-                        self.temperatures,
-                        self.heaters,
-                        matches!(action, Action::ChartWithWindows),
-                    );
+                    // Only the first chart needs to decode the detached snapshot.
+                    // Keep the resulting borrows in the frame, outside the paint stack.
+                    if let Some((temperatures, heaters)) = self.samples.take() {
+                        Readings::panel(
+                            &mut self.chart,
+                            &self.pass,
+                            self.machine,
+                            temperatures,
+                            heaters,
+                        );
+                    }
+                    if let Some(data) = self.chart.as_mut() {
+                        data.windows =
+                            matches!(action, Action::ChartWithWindows).then_some(self.pass.model);
+                        coffee_display_paint(canvas, Paint::Chart(data));
+                    }
                 }
             }
         }

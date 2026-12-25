@@ -25,7 +25,6 @@ fn time(age: u64) -> u32 {
     }
 }
 
-#[derive(Clone, Copy)]
 pub(super) struct Window<'a> {
     times: &'a [u64],
     first: usize,
@@ -82,7 +81,7 @@ impl Canvas<'_> {
         }
     }
 
-    #[inline(never)]
+    #[inline(always)]
     pub(in crate::display) fn rolling(&mut self, data: &Readings) {
         let mut chart = Chart::new(self, Mode::Rolling, 60000, 60000);
         let (temperature, heat) = if self.preview.is_some() {
@@ -98,20 +97,6 @@ impl Canvas<'_> {
             chart.width = i32::from(self.width) - chart.left - 55;
             chart.axis = chart.left + chart.width + 8;
         }
-        let lanes = Self::thermal(data);
-        self.windows(&chart, data, false);
-        if lanes.0.is_some() || lanes.1.is_some() {
-            self.chart(&chart, lanes.0.as_ref(), lanes.1.as_ref(), None);
-        }
-        self.windows(&chart, data, true);
-    }
-
-    #[inline(never)]
-    fn thermal<'a>(data: &Readings<'a>) -> (Option<Lane<'a>>, Option<Lane<'a>>) {
-        let target = data.target;
-        let count = data.count;
-        let values = data.temperatures;
-        let heaters = data.heaters;
         let times = data.timestamps;
         let times = if times.last().copied().unwrap_or(0) != 0 {
             times
@@ -126,11 +111,28 @@ impl Canvas<'_> {
                     .is_some_and(|last| last.wrapping_sub(at) > 60000000)
             })
             .count();
+        // Both traces borrow the same bounded time window.
         let window = Window {
             times,
             first,
-            count,
+            count: data.count,
         };
+        let lanes = Self::thermal(data, &window);
+        self.windows(&chart, data, false);
+        if lanes.0.is_some() || lanes.1.is_some() {
+            self.chart(&chart, lanes.0.as_ref(), lanes.1.as_ref(), None);
+        }
+        self.windows(&chart, data, true);
+    }
+
+    #[inline(never)]
+    fn thermal<'a>(
+        data: &Readings<'a>,
+        window: &'a Window<'a>,
+    ) -> (Option<Lane<'a>>, Option<Lane<'a>>) {
+        let target = data.target;
+        let values = data.temperatures;
+        let heaters = data.heaters;
         let heat = heaters.iter().skip(window.first).any(|x| x.is_finite());
         let request = Lane {
             low: 0,
@@ -175,19 +177,15 @@ impl Canvas<'_> {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
-impl Canvas<'_> {
+impl<'a> Readings<'a> {
     #[inline(never)]
     pub(in crate::display) fn panel(
-        &mut self,
+        out: &mut Option<Self>,
         pass: &Pass<'_>,
-        machine: &crate::snapshots::MachineSnapshot,
-        temperatures: &mut [f64; 60],
-        heaters: &mut [f64; 60],
-        windows: bool,
+        machine: &'a crate::snapshots::MachineSnapshot,
+        temperatures: &'a mut [f64; 60],
+        heaters: &'a mut [f64; 60],
     ) {
-        if !self.begin() {
-            return;
-        }
         let temperature = pass.frame.graph_mask & 1 != 0;
         let heat = pass.frame.graph_mask & 2 != 0;
         let count = usize::from(machine.graph_count).min(temperatures.len());
@@ -205,7 +203,7 @@ impl Canvas<'_> {
                 f64::NAN
             };
         }
-        self.rolling(&Readings {
+        *out = Some(Self {
             target: if temperature {
                 pass.frame.value[f::DISPLAY_TARGET]
             } else {
@@ -215,7 +213,7 @@ impl Canvas<'_> {
             temperatures: &temperatures[..count],
             heaters: &heaters[..count],
             timestamps: &machine.graph_timestamps_us[..count],
-            windows: windows.then_some(pass.model),
+            windows: None,
             count,
             temperature_axis: temperature,
             heat_axis: heat,
