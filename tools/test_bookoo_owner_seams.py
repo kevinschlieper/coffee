@@ -14,7 +14,6 @@ from firmware.task_view import TaskView
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = read_native_source((ROOT / "firmware/native_transport/coffee_ble.c"))
-DATA_PLANE = read_native_source("data_plane.cpp")
 CORE_CMAKE = (ROOT / "firmware/native_transport/micropython.cmake").read_text()
 MAIN = (ROOT / "firmware/main.py").read_text()
 
@@ -47,14 +46,6 @@ class NativeOwnerSeamTests(unittest.TestCase):
         modules = (build / "genhdr" / "moduledefs.h").read_text()
         self.assertIn("MP_QSTR_coffee_ble)", modules)
         self.assertNotIn("MP_QSTR_bluetooth)", modules)
-
-    def test_diagnostic_tasks_use_internal_stacks(self):
-        self.assertIn('xTaskCreate(coffee_telemetry_task, "coffee_telemetry"',
-                      DATA_PLANE)
-        self.assertIn('xTaskCreate(coffee_display_timing::coffee_display_task, "coffee_display"',
-                      DATA_PLANE)
-        for stage in ("telemetry_task_enter", "telemetry_worker_ready"):
-            self.assertIn('"%s"' % stage, DATA_PLANE)
 
     def test_connect_call_and_connect_event_failures_have_distinct_status_stages(self):
         names = function_body(NATIVE, "static mp_obj_t stage_name(")

@@ -6632,11 +6632,8 @@ class NativeTransportProfileTests(unittest.TestCase):
             '\nextern "C" bool coffee_data_plane_display_rotation_initialize(',
             request_start)
         request = source[request_start:request_end]
-        identity_start = source.index(
+        identity = extract_function(source,
             'extern "C" void coffee_data_plane_set_identity(')
-        identity_end = source.index(
-            '\nextern "C" bool coffee_capture_send(', identity_start)
-        identity = source[identity_start:identity_end]
         binding = read_native_source((CORE_DIR / "coffee_uart.c"))
         binding_start = binding.index(
             "static mp_obj_t coffee_uart_display_ui_wake(")
