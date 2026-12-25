@@ -23,6 +23,10 @@ mod routing;
 #[cfg(any(target_arch = "xtensa", feature = "record-host"))]
 pub(crate) mod start;
 mod stream;
+pub(crate) mod telemetry;
+#[cfg(not(target_arch = "xtensa"))]
+#[path = "../../tools/native_transport/telemetry_fixture.rs"]
+mod telemetry_fixture;
 mod thermal;
 mod thermal_input;
 use crate::transport::capture::{Record, recording::Parser};
@@ -198,11 +202,12 @@ struct PendingThermalClose {
 // These views share the recorder's fixed PSRAM allocation. Ordinary
 // operations borrow only the first field. The lifecycle worker also
 // detaches the stop and request here before leaving the data-plane lock.
-#[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
 #[repr(C)]
 struct Recording {
     recorder: Recorder,
+    #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
     pending: crate::brew::recipes::Deferred,
+    #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
     recovery: RecipeEvent,
 }
 

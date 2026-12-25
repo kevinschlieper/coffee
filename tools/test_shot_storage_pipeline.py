@@ -222,10 +222,6 @@ int main() {
             shutil.which("g++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        cleaning_reset = extract(source, "void telemetry_cleaning_qualification_advance(",
-                                 "void reset_steam_mode_after_gap(")
-        steam_button = extract(source, "bool observe_steam_button(",
-                               "bool observe_lcc_pump_command(")
         publish = extract(source, "void heater_prune(", 'extern "C" void coffee_cycle_thermal(')
         publish += "\nstatic void sample_shot_thermal_context("
         publish += "TelemetryState *, uint64_t, float) {}\n"
@@ -235,15 +231,7 @@ int main() {
                            "void publish_telemetry(")
         publish += extract(source, "void publish_telemetry(",
                            "bool parse_gicar(")
-        stale_gap = extract(source, "bool begin_stale_gap(",
-                            "void reset_machine_activity_after_gap(")
-        boundary = extract(source, "void telemetry_stop_input_boundary(",
-                           "void telemetry_sync_stop_input_run(")
-        sync_readiness = extract(source,
-            "static void telemetry_sync_scale_readiness(",
-            "\nvoid telemetry_stop_input_boundary(")
-        process = extract(source, "void process_telemetry_record(",
-                          "void process_telemetry_input(")
+        sync_readiness = extract_function(source, "static void telemetry_sync_scale_readiness(")
         harness = r'''
 #include "shot_recorder.h"
 #include "builtin_protocol.h"
@@ -281,39 +269,28 @@ extern "C" void coffee_slot_lock(bool) {}
 extern "C" void coffee_data_plane_control_owner_wake() {}
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) ((void)(lock))
-''' + extract(source, "struct TemperatureDisplayProfile {", "struct TelemetryState {") + r'''
-static bool begin_stale_gap(struct TelemetryState *, uint64_t);
-static void reset_machine_activity_after_gap(struct TelemetryState *);
-static uint64_t now_us();
-
-struct TelemetryState {
-    CoffeeMeter meter;
-    CoffeeFrames frames;
-    const coffee_capture_record_t *capture_record;
-    CoffeeShotRecorder shot_recorder{};
-    coffee_brew_input_t brew_input;
-    CoffeeCycle cycle{};
-};
-
-static void reset_steam_mode_after_gap(TelemetryState *, uint64_t) {}
-''' + stale_gap + r'''
-static void reset_machine_activity_after_gap(TelemetryState *) {}
+#include "data_plane_display_temperature_profile.inc.hpp"
+static uint64_t current_now_us;
+static uint64_t now_us() { return current_now_us; }
+#include "../../tools/native_transport/telemetry_frames.hpp"
+static bool begin_stale_gap(TelemetryState *s, uint64_t at) {
+    return coffee_test_stale(s, at);
+}
+static void reset_machine_activity_after_gap(TelemetryState *s) {
+    coffee_cycle_stale(&s->cycle, &s->brew_input);
+}
 static unsigned pump_wakes;
 static unsigned prime_cancels;
 static void pump_strength_notify_worker() { ++pump_wakes; }
-static void coffee_uart_startup_prime_cancel() { ++prime_cancels; }
+extern "C" void coffee_uart_startup_prime_cancel() { ++prime_cancels; }
 
-''' + (cleaning_reset + publish +
-    steam_button) + r'''
-#include "data_plane_gicar_parser.inc.hpp"
-#include "data_plane_telemetry_cleaning_edges.inc.hpp"
-#include "data_plane_gicar_egress.inc.hpp"
-''' + sync_readiness + boundary + r'''
-static uint64_t current_now_us;
-static uint64_t now_us() { return current_now_us; }
-static void telemetry_mark_stop_input_gap(TelemetryState *, uint64_t) {}
-static void feed_lcc(TelemetryState *, const uint8_t *, size_t, uint64_t) {}
-''' + process + r'''
+''' + publish + sync_readiness + r'''
+static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
+                                         uint32_t epoch, uint64_t at, uint32_t cutoff) {
+    const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active)};
+    coffee_test_boundary(s, now_us(), &value);
+    telemetry_sync_scale_readiness(s, now_us());
+}
 struct Events {
     coffee_shot_event_t items[32];
     uint8_t count;
@@ -689,7 +666,7 @@ int main() {
            cleaning.cycle->cleaning.flush_count_uncertain);
     assert(s_snapshot.cleaning_flush_count == 2 &&
            s_snapshot.cleaning_flush_count_uncertain);
-    telemetry_gicar_egress_gap(&cleaning, 2950000);
+    coffee_cycle_gap(&cleaning.cycle, &cleaning.brew_input, &cleaning.shot_recorder, 2950000);
     assert(cleaning.cycle->cleaning.active && cleaning_events.count == 2 &&
            strcmp(cleaning.brew_input.cleaning_shot_id,
                   "gicar-shot-1") == 0);
@@ -1752,22 +1729,13 @@ int main() {
             '#define mkdir test_directory',
             '#include "data_plane_shot_store_init.inc.hpp"',
             '#undef mkdir',
-            extract(source, "struct TemperatureDisplayProfile {",
-                    "struct TelemetryState {"),
+            '#include "data_plane_display_temperature_profile.inc.hpp"',
+            '#include "../../tools/native_transport/telemetry_frames.hpp"',
             "BrewPumpDecisionScratch s_test_brew_pump_decision = {};"
             "BrewPumpDecisionScratch *s_brew_pump_decision = &s_test_brew_pump_decision;",
             "static void reset_brew_decision_scratch() {"
             " *s_brew_pump_decision = BrewPumpDecisionScratch{}; }",
-            extract(source, "static bool telemetry_machine_stop_observed(",
-                    "void pump_strength_startup_gate_notify(TelemetryState *state);"),
-            extract(source, "static void telemetry_sync_scale_readiness(",
-                    "\nvoid telemetry_stop_input_boundary("),
-            extract(source, "void telemetry_cleaning_qualification_advance(",
-                    "void reset_steam_mode_after_gap("),
-            extract(source, "void reset_machine_activity_after_gap(",
-                    "bool telemetry_apply_drop_count("),
-            extract(source, "void publish_shot_live_status(",
-                    "\nconstexpr int kPumpStrengthTaskStackBytes"),
+            extract_function(source, "static void telemetry_sync_scale_readiness("),
             extract(source,
                     'extern "C" bool coffee_data_plane_stop_input_snapshot(',
                     'extern "C" bool coffee_data_plane_stop_learning_completion('),
@@ -1776,11 +1744,6 @@ int main() {
                     'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
             extract_function(source, 'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
             extract_function(source, 'extern "C" void coffee_data_plane_pump_strength_startup_notify('),
-            '#include "data_plane_gicar_parser.inc.hpp"',
-            '#include "data_plane_telemetry_cleaning_edges.inc.hpp"',
-            '#include "data_plane_gicar_egress.inc.hpp"',
-            extract(source, "void process_telemetry_record(",
-                    "void process_telemetry_input("),
             extract(source, 'extern "C" bool coffee_storage_read(',
                     'extern "C" uint32_t coffee_storage_stack_free('),
         ))
@@ -1821,7 +1784,6 @@ typedef struct {
 typedef FakeQueue *QueueHandle_t;
 static const int pdTRUE = 1;
 static int s_lock = 0;
-static bool s_force_stale_gap = false;
 static void test_port_exit_critical(void);
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) do { (void)(lock); test_port_exit_critical(); } while (0)
@@ -2059,7 +2021,7 @@ static uint8_t s_random_byte = 1;
 void esp_fill_random(void *buffer, size_t length) {
     memset(buffer, s_random_byte++, length);
 }
-#include "data_plane_telemetry_state.inc.hpp"
+#include "../../tools/native_transport/telemetry_fixture.hpp"
 extern "C" void coffee_capture_observe(int8_t *, bool, const char *, uint64_t,
     const coffee_pump_flow_settings_t *, const coffee_pump_flow_model_t *,
     const coffee_pump_flow_learning_state_t *);
@@ -2067,15 +2029,6 @@ extern "C" void coffee_capture_decide(int8_t, const char *,
     const coffee_pump_flow_debug_decision_t *);
 extern "C" bool coffee_capture_reserve(const char *);
 extern "C" void coffee_capture_complete(const char *, const coffee_pump_flow_debug_command_t *);
-
-static bool begin_stale_gap(TelemetryState *, uint64_t);
-static bool observe_steam_button(TelemetryState *, bool, uint64_t) { return false; }
-static bool begin_stale_gap(TelemetryState *state, uint64_t at_us) {
-    if (!s_force_stale_gap) return false;
-    s_force_stale_gap = false;
-    state->shot_recorder.stale_machine(at_us);
-    return true;
-}
 
 static int xQueueSend(QueueHandle_t queue, const void *item, int) {
     if (queue == nullptr || queue->count >= queue->capacity) return 0;
@@ -2286,8 +2239,6 @@ extern "C" bool coffee_storage_test_finished() {
     }
     return false;
 }
-static void telemetry_mark_stop_input_gap(TelemetryState *, uint64_t) {}
-static void feed_lcc(TelemetryState *, const uint8_t *, size_t, uint64_t) {}
 ''' + production_helpers + r'''
 static coffee_shot_loss_t pending_loss() {
     coffee_shot_loss_t out = {};

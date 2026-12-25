@@ -4344,25 +4344,9 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        state_start = source.index("struct TelemetryState {")
-        state_struct_end = source.index("\n};", state_start) + len("\n};")
-        state_end = source.index("\nvoid heater_prune", state_struct_end)
-        timer_start = source.index(
-            "\nstatic bool telemetry_machine_stop_observed", state_struct_end)
-        state_code = source[state_start:state_struct_end] + \
-            source[timer_start:state_end]
-        heater_start = source.index("\nvoid heater_add", state_end)
-        heater_end = source.index('\nextern "C" void coffee_cycle_thermal', heater_start)
-        heater_code = source[heater_start:heater_end]
-        profile_start = source.index("struct TemperatureDisplayProfile {")
-        profile_end = source.index("\nstruct TelemetryState {", profile_start)
-        profile_code = source[profile_start:profile_end]
-        parse_start = source.index("bool parse_gicar(")
-        parse_end = source.index("\nvoid process_telemetry_record", parse_start)
-        parse_code = source[parse_start:parse_end]
-        process_start = source.index("void process_telemetry_record(", parse_end)
-        process_end = source.index("\nvoid process_telemetry_input", process_start)
-        process_code = source[process_start:process_end]
+        profile_code = (CORE_DIR / "data_plane_display_temperature_profile.inc.hpp").read_text()
+        transitions = extract_function(source, "static void telemetry_sync_scale_readiness(") + "\n" + \
+            extract_function(source, "void telemetry_sync_stop_input_run(")
         lifecycle_start = source.index(
             'extern "C" void coffee_data_plane_stop_input_run_begin(')
         lifecycle_end = source.index(
@@ -4413,10 +4397,18 @@ void pump_strength_notify_worker() {}
 extern "C" void coffee_slot_lock(bool) {}
 extern "C" bool coffee_wake_ready() { return false; }
 extern "C" void coffee_wake_give() { assert(false); }
-''' + profile_code + state_code + heater_code + parse_code + r'''
+''' + profile_code + r'''
 uint64_t current_now_us = 0;
 uint64_t now_us() { return current_now_us; }
-''' + process_code + lifecycle_api + r'''
+#include "telemetry_frames.hpp"
+static void telemetry_sync_scale_readiness(TelemetryState *, uint64_t);
+static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
+                                         uint32_t epoch, uint64_t at, uint32_t cutoff) {
+    const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active)};
+    coffee_test_boundary(s, now_us(), &value);
+    telemetry_sync_scale_readiness(s, now_us());
+}
+''' + transitions + lifecycle_api + r'''
 // Single-frame probes start with an empty prefix. Stream probes below
 // pass arbitrary fragments through the task's persistent decoder.
 static bool parse_gicar(TelemetryState *state, const uint8_t *bytes, uint64_t at) {
@@ -4626,12 +4618,10 @@ int main() {
     auto fragmented_frame = gicar_frame(0);
     coffee_capture_record_t first_chunk = {};
     first_chunk.rx_read_us = 100;
-    fragmented.capture_record = &first_chunk;
-    feed_gicar(&fragmented, fragmented_frame.data(), 7, 100);
+    feed_gicar(&fragmented, fragmented_frame.data(), 7, 100, &first_chunk);
     coffee_capture_record_t final_chunk = {};
     final_chunk.rx_read_us = 250;
-    fragmented.capture_record = &final_chunk;
-    feed_gicar(&fragmented, fragmented_frame.data() + 7, 11, 250);
+    feed_gicar(&fragmented, fragmented_frame.data() + 7, 11, 250, &final_chunk);
     assert(coffee_data_plane_machine_events(0, 2, &frames) && frames.count == 1);
     assert(frames.records[0].length == 18 && frames.records[0].rx_us == 100 &&
            frames.records[0].frame_ready_us == 250);
@@ -4639,19 +4629,17 @@ int main() {
     auto fragmented_command = lcc_frame(0x08);
     coffee_capture_record_t lcc_first_chunk = {};
     lcc_first_chunk.rx_read_us = 300;
-    fragmented_lcc.capture_record = &lcc_first_chunk;
-    feed_lcc(&fragmented_lcc, fragmented_command.data(), 2, 300);
+    feed_lcc(&fragmented_lcc, fragmented_command.data(), 2, 300, &lcc_first_chunk);
     coffee_capture_record_t lcc_final_chunk = {};
     lcc_final_chunk.rx_read_us = 450;
-    fragmented_lcc.capture_record = &lcc_final_chunk;
-    feed_lcc(&fragmented_lcc, fragmented_command.data() + 2, 3, 450);
+    feed_lcc(&fragmented_lcc, fragmented_command.data() + 2, 3, 450, &lcc_final_chunk);
     assert(coffee_data_plane_machine_events(1, 2, &frames) && frames.count == 1);
     assert(frames.records[0].length == 5 && frames.records[0].rx_us == 300 &&
            frames.records[0].frame_ready_us == 450);
 
     state.meter.point(900, 50);
     state.meter.point(INT16_MIN, INT16_MIN);
-    reset_steam_mode_after_gap(&state, 0);
+    coffee_test_reset_transport(&state, 0);
     assert(state.meter.view().graph_count == 0 && state.meter.view().graph[0] == INT16_MIN &&
            state.meter.view().heater_graph[0] == INT16_MIN);
     assert(state.meter.view().graph_epoch == initial_graph_epoch + 1);
@@ -4735,7 +4723,7 @@ int main() {
     assert(state.frames.gicar_length() == 5 && state.frames.lcc_length() == 3);
     state.meter.point(1260, 50);
     state.meter.point(INT16_MIN, INT16_MIN);
-    assert(telemetry_apply_drop_count(&state, 1, 11500000));
+    assert(coffee_test_drops(&state, 1, 11500000));
     assert(!state.meter.view().steam_mode &&
            state.meter.view().steam_mode_source == COFFEE_STEAM_MODE_SOURCE_ASSUMED_BREW);
     assert(state.frames.gicar_length() == 0 && state.frames.lcc_length() == 0 && state.meter.view().graph_count == 0);
@@ -4814,10 +4802,10 @@ int main() {
     memcpy(second_half.bytes, split_pump_on.data() + 2, 3);
     process_telemetry_record(&pump, second_half);
     assert(pump.meter.view().steam_mode && pump.meter.view().steam_pump_pending);
-    assert(!observe_lcc_pump_command(&pump, true, 3299999));
-    assert(!observe_lcc_pump_command(&pump, true, 3300000));
+    assert(!coffee_test_pump_command(&pump, true, 3299999));
+    assert(!coffee_test_pump_command(&pump, true, 3300000));
     assert(pump.meter.view().steam_mode && pump.meter.view().graph_count == 2);
-    assert(observe_lcc_pump_command(&pump, true, 3300001));
+    assert(coffee_test_pump_command(&pump, true, 3300001));
     assert(!pump.meter.view().steam_mode && pump.meter.view().steam_mode_known);
     assert(pump.meter.view().steam_mode_source ==
            COFFEE_STEAM_MODE_SOURCE_LCC_CONTROL_B_0X10_PUMP_EXIT);
@@ -4847,7 +4835,7 @@ int main() {
 
     // Drop reset disarms both edges. An old queued pump-OFF sample cannot arm;
     // only a clean OFF observed at/after the reset cutoff can precede an exit.
-    assert(telemetry_apply_drop_count(&pump, 1, 2000000));
+    assert(coffee_test_drops(&pump, 1, 2000000));
     assert(!pump.meter.view().lcc_pump_edge_armed && !pump.meter.view().steam_button_armed);
     auto post_gap_off = lcc_frame(0x2f);
     process_bytes(&pump, COFFEE_DIR_LCC_TO_GICAR,
@@ -4874,7 +4862,7 @@ int main() {
     assert(pump.meter.view().steam_mode && pump.meter.view().lcc_pump_edge_armed);
     assert(parse_lcc_frame(&pump, pump_on, 2090000));
     assert(pump.meter.view().steam_mode);
-    assert(observe_lcc_pump_command(&pump, true, 4090001));
+    assert(coffee_test_pump_command(&pump, true, 4090001));
     assert(!pump.meter.view().steam_mode && pump.meter.view().steam_mode_source ==
            COFFEE_STEAM_MODE_SOURCE_LCC_CONTROL_B_0X10_PUMP_EXIT);
 
@@ -4893,7 +4881,7 @@ int main() {
     assert(parse_lcc_frame(&released_before_pump, pump_off_other_outputs, 1200000));
     assert(parse_lcc_frame(&released_before_pump, pump_on, 1300000));
     assert(released_before_pump.meter.view().steam_mode);
-    assert(observe_lcc_pump_command(&released_before_pump, true, 3300001));
+    assert(coffee_test_pump_command(&released_before_pump, true, 3300001));
     assert(!released_before_pump.meter.view().steam_mode &&
            released_before_pump.meter.view().steam_button_armed);
     frame = gicar_frame(0x10);
@@ -4925,7 +4913,7 @@ int main() {
     assert(stale.meter.view().steam_mode && stale.meter.view().lcc_pump_edge_armed);
     assert(parse_lcc_frame(&stale, pump_on, 6500000));
     assert(stale.meter.view().steam_mode);
-    assert(observe_lcc_pump_command(&stale, true, 8500001));
+    assert(coffee_test_pump_command(&stale, true, 8500001));
     assert(!stale.meter.view().steam_mode && stale.meter.view().steam_mode_source ==
            COFFEE_STEAM_MODE_SOURCE_LCC_CONTROL_B_0X10_PUMP_EXIT);
 
@@ -5014,53 +5002,53 @@ int main() {
     // A continuously fresh water hold never counts toward the stock pump exit.
     // After release, a new OFF/ON pair retains the ordinary two-second rule.
     TelemetryState held_water = {};
-    assert(!observe_steam_button(&held_water, false, 1000000));
-    assert(observe_steam_button(&held_water, true, 1000000));
+    assert(!coffee_test_steam_button(&held_water, false, 1000000));
+    assert(coffee_test_steam_button(&held_water, true, 1000000));
     held_water.brew_input.steam_mode_known = 1;
     held_water.brew_input.steam_mode = 1;
     held_water.brew_input.hot_water_button = 1;
     for (uint64_t at = 1000000; at <= 5000000; at += 100000) {
         held_water.brew_input.hot_water_button_rx_us = at;
-        assert(!observe_lcc_pump_command(&held_water, true, at));
+        assert(!coffee_test_pump_command(&held_water, true, at));
         assert(held_water.meter.view().steam_mode && !held_water.meter.view().steam_pump_pending);
     }
     held_water.brew_input.hot_water_button = 0;
-    assert(!observe_lcc_pump_command(&held_water, true, 5100000));
-    assert(!observe_lcc_pump_command(&held_water, false, 5200000));
-    assert(!observe_lcc_pump_command(&held_water, true, 5300000));
-    assert(observe_lcc_pump_command(&held_water, true, 7300001));
+    assert(!coffee_test_pump_command(&held_water, true, 5100000));
+    assert(!coffee_test_pump_command(&held_water, false, 5200000));
+    assert(!coffee_test_pump_command(&held_water, true, 5300000));
+    assert(coffee_test_pump_command(&held_water, true, 7300001));
     assert(!held_water.meter.view().steam_mode);
 
     // Short pulses never accumulate; OFF resets the entire duration. Time zero
     // is a valid start, and the threshold is strictly greater than two seconds.
     TelemetryState pulses = {};
-    assert(!observe_steam_button(&pulses, false, 0));
-    assert(observe_steam_button(&pulses, true, 0));
-    assert(!observe_lcc_pump_command(&pulses, false, 0));
-    assert(!observe_lcc_pump_command(&pulses, true, 0));
-    assert(!observe_lcc_pump_command(&pulses, true, 1999999));
-    assert(!observe_lcc_pump_command(&pulses, false, 2000000));
-    assert(!observe_lcc_pump_command(&pulses, true, 2100000));
-    assert(!observe_lcc_pump_command(&pulses, true, 4100000));
+    assert(!coffee_test_steam_button(&pulses, false, 0));
+    assert(coffee_test_steam_button(&pulses, true, 0));
+    assert(!coffee_test_pump_command(&pulses, false, 0));
+    assert(!coffee_test_pump_command(&pulses, true, 0));
+    assert(!coffee_test_pump_command(&pulses, true, 1999999));
+    assert(!coffee_test_pump_command(&pulses, false, 2000000));
+    assert(!coffee_test_pump_command(&pulses, true, 2100000));
+    assert(!coffee_test_pump_command(&pulses, true, 4100000));
     assert(pulses.meter.view().steam_mode);
-    assert(observe_lcc_pump_command(&pulses, true, 4100001));
+    assert(coffee_test_pump_command(&pulses, true, 4100001));
     assert(!pulses.meter.view().steam_mode);
     assert(pulses.meter.view().steam_mode_on_us == 0);
-    assert(!observe_steam_button(&pulses, false, 4500000));
-    assert(observe_steam_button(&pulses, true, 4500000));
-    assert(!observe_lcc_pump_command(&pulses, true, 5000000));
-    assert(!observe_lcc_pump_command(&pulses, false, 5100000));
-    assert(!observe_lcc_pump_command(&pulses, true, 5200000));
-    reset_steam_mode_after_gap(&pulses, 6000000);
+    assert(!coffee_test_steam_button(&pulses, false, 4500000));
+    assert(coffee_test_steam_button(&pulses, true, 4500000));
+    assert(!coffee_test_pump_command(&pulses, true, 5000000));
+    assert(!coffee_test_pump_command(&pulses, false, 5100000));
+    assert(!coffee_test_pump_command(&pulses, true, 5200000));
+    coffee_test_reset_transport(&pulses, 6000000);
     assert(!pulses.meter.view().steam_pump_pending && !pulses.meter.view().lcc_pump_edge_armed);
-    assert(!observe_steam_button(&pulses, false, 7000000));
-    assert(observe_steam_button(&pulses, true, 7000000));
-    assert(!observe_lcc_pump_command(&pulses, true, 8000000));
+    assert(!coffee_test_steam_button(&pulses, false, 7000000));
+    assert(coffee_test_steam_button(&pulses, true, 7000000));
+    assert(!coffee_test_pump_command(&pulses, true, 8000000));
     assert(pulses.meter.view().steam_mode);
 
     feed_gicar(&state, frame.data(), 4, 12100000);
     state.meter.point(1270, INT16_MIN);
-    assert(!telemetry_apply_drop_count(&state, 1, 12100000));
+    assert(!coffee_test_drops(&state, 1, 12100000));
     assert(state.meter.view().steam_mode && state.frames.gicar_length() == 4 && state.meter.view().graph_count == 1);
 
     // A run transition clears both native parser prefixes and admits only
@@ -5434,19 +5422,6 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        state_start = source.index("struct TelemetryState {")
-        state_end = source.index("\nvoid telemetry_cleaning_qualification_advance", state_start)
-        state_code = source[state_start:state_end]
-        publisher_start = source.index("void publish_shot_live_status(")
-        publisher_end = source.index(
-            "\nconstexpr int kPumpStrengthTaskStackBytes", publisher_start)
-        publisher_code = source[publisher_start:publisher_end]
-        cleaning_reset_start = source.index(
-            "void telemetry_cleaning_qualification_advance(")
-        cleaning_reset_end = source.index(
-            "\nvoid reset_steam_mode_after_gap(", cleaning_reset_start)
-        cleaning_reset_code = source[cleaning_reset_start:cleaning_reset_end] + "\n" + \
-            extract_function(source, "void telemetry_gicar_egress_gap(")
         lifecycle_start = source.index(
             'extern "C" void coffee_data_plane_stop_input_run_begin(')
         lifecycle_end = source.index(
@@ -5467,7 +5442,8 @@ int main() {
 #include <cstdio>
 #include <cstring>
 struct BrewPumpDecisionScratch;
-extern "C" void coffee_data_plane_control_owner_wake(void) {}
+extern "C" bool coffee_wake_ready() { return false; }
+extern "C" void coffee_wake_give() { assert(false); }
 extern "C" bool coffee_ble_output_stop_snapshot(
         coffee_ble_output_stop_snapshot_t *output) {
     if (output == nullptr) return false;
@@ -5516,9 +5492,10 @@ void fake_enter(int *) {
 }
 #define portENTER_CRITICAL(lock) fake_enter(lock)
 #define portEXIT_CRITICAL(lock) ((void)(lock))
-''' + state_code + r'''
-''' + '\n' + cleaning_reset_code + \
-            '\n' + lifecycle_api + '\n' + r'''
+extern "C" void coffee_brew_enter() { fake_enter(&s_lock); }
+extern "C" void coffee_brew_leave() {}
+#include "../../tools/native_transport/telemetry_frames.hpp"
+''' + lifecycle_api + r'''
 static unsigned shot_number = 0;
 static bool make_start(void *, uint64_t at_us, coffee_shot_start_t *start) {
     memset(start, 0, sizeof(*start));
@@ -5551,7 +5528,6 @@ static void feed_scale(CoffeeShotRecorder *recorder, uint8_t kind,
     recorder->scale_event(event);
     recorder->advance_scale_watermark(at_us);
 }
-''' + publisher_code + r'''
 #include "brew_time_priority.hpp"
 #include "brew_output_stop_decision.h"
 #include "test_native_gap.inc.hpp"

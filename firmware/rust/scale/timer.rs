@@ -150,7 +150,7 @@ impl Event {
     feature = "timer-probe-host"
 ))]
 #[unsafe(no_mangle)]
-extern "C" fn coffee_cycle_timer(
+pub(crate) extern "C" fn coffee_cycle_timer(
     observer: &mut Observer,
     cycle: &crate::snapshots::Cycle,
     live: &crate::snapshots::Live,

@@ -129,7 +129,7 @@ impl StopCache {
 }
 
 impl StopInput {
-    pub(super) fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         run: &StopRun,
         input: &Signals,

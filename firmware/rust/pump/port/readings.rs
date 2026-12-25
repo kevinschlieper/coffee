@@ -66,6 +66,15 @@ pub(in crate::pump) unsafe fn pending_locked() {
     unsafe { with_link(super::dimmer::pending) }
 }
 
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "machine-host",
+    feature = "timer-probe-host"
+))]
+pub(in crate::pump) unsafe fn read_pressure(out: &mut Status) {
+    unsafe { locked(|state| *out = state.pressure) }
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_pressure_read_locked(out: &mut MaybeUninit<Status>) {
     unsafe {

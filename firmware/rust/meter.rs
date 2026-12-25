@@ -200,6 +200,50 @@ impl MeterView {
     }
 }
 
+// The meter and its graph projection are exclusive to the consumer.
+// Commands are retained only for the existing host trace format.
+#[repr(C)]
+pub(crate) struct Meter {
+    history: History,
+    pub(crate) view: MeterView,
+}
+
+impl Meter {
+    fn apply(&mut self, op: u8, at: u64, active: bool, suppressed: bool) -> bool {
+        observe(
+            &mut self.history,
+            &mut self.view,
+            &MeterTurn {
+                op,
+                at,
+                active: active.into(),
+                suppressed: suppressed.into(),
+                ..MeterTurn::EMPTY
+            },
+        )
+    }
+
+    pub(crate) fn reset_transport(&mut self, at: u64) {
+        self.apply(GAP, at, false, false);
+    }
+
+    pub(crate) fn reset_heat(&mut self, at: u64) {
+        self.apply(CLEAR, at, false, false);
+    }
+
+    pub(crate) fn button(&mut self, active: bool, at: u64) -> bool {
+        self.apply(BUTTON, at, active, false)
+    }
+
+    pub(crate) fn pump(&mut self, active: bool, suppressed: bool, at: u64) -> bool {
+        self.apply(PUMP, at, active, suppressed)
+    }
+
+    pub(crate) fn heater(&mut self, active: bool, at: u64) {
+        self.apply(HEATER, at, active, false);
+    }
+}
+
 // History starts in all-zero owner storage. No operation retains either
 // the borrowed event or the readout outside the turn.
 pub(crate) fn observe(h: &mut History, v: &mut MeterView, t: &MeterTurn) -> bool {

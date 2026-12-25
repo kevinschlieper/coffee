@@ -2402,22 +2402,6 @@ int main(int argc, char **argv) {
             shutil.which("g++")
         self.assertIsNotNone(compiler)
         data_source = read_native_source("data_plane.cpp")
-        telemetry_start = data_source.index("struct TelemetryState {")
-        telemetry_end = data_source.index("\n};", telemetry_start) + len("\n};")
-        telemetry_state = data_source[telemetry_start:telemetry_end]
-        stop_start = data_source.index(
-            "static bool telemetry_machine_stop_observed(")
-        stop_end = data_source.index(
-            "\nvoid pump_strength_startup_gate_notify(TelemetryState *state);",
-            stop_start)
-        stop_code = data_source[stop_start:stop_end]
-        cleaning_start = data_source.index("void telemetry_cleaning_qualification_advance(")
-        cleaning_end = data_source.index("\nvoid reset_steam_mode_after_gap(", cleaning_start)
-        telemetry_state += "\n" + data_source[cleaning_start:cleaning_end]
-        publish_start = data_source.index("void publish_shot_live_status(")
-        publish_end = data_source.index(
-            "\nconstexpr int kPumpStrengthTaskStackBytes", publish_start)
-        publish_code = data_source[publish_start:publish_end]
         read_start = data_source.index(
             'extern "C" bool coffee_data_plane_stop_input_snapshot(')
         read_end = data_source.index(
@@ -2446,9 +2430,10 @@ struct BrewPumpDecisionScratch;
 int s_lock = 0;
 #include "../../tools/native_transport/machine_fixture.hpp"
 uint32_t control_owner_wake_calls = 0;
-extern "C" void coffee_data_plane_control_owner_wake(void) {
-    ++control_owner_wake_calls;
-}
+extern "C" bool coffee_wake_ready() { return true; }
+extern "C" void coffee_wake_give() { ++control_owner_wake_calls; }
+extern "C" void coffee_brew_enter() {}
+extern "C" void coffee_brew_leave() {}
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
 uint64_t current_now_us = 0;
@@ -2474,8 +2459,8 @@ bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id) {
     cancelled_auto_stop_owner = owner_id;
     return true;
 }
-''' + telemetry_state + '\n' + stop_code + r'''
-''' + publish_code + '\n' + read_code + '\n' + \
+#include "../../tools/native_transport/telemetry_frames.hpp"
+''' + read_code + '\n' + \
             format_code + r'''
 static bool make_start(void *, uint64_t at_us, coffee_shot_start_t *start) {
     memset(start, 0, sizeof(*start));

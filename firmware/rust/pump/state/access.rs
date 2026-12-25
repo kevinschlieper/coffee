@@ -144,3 +144,56 @@ impl Drop for Access {
         unsafe { coffee_brew_leave() };
     }
 }
+
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "machine-host",
+    feature = "timer-probe-host"
+))]
+mod publication {
+    use super::Access;
+    use crate::pump::port;
+    use crate::snapshots::{
+        Backlog, Cycle, DriveTelemetry, Live, PressureStatus, Signals, StopInput, StopRun,
+        StopSample,
+    };
+
+    impl Access {
+        pub(crate) fn sample_drive(
+            &self,
+            cycle: &Cycle,
+            live: &Live,
+            input: &Signals,
+            at: u64,
+            pressure: &mut PressureStatus,
+            out: &mut DriveTelemetry,
+        ) {
+            // SAFETY: the guard protects both publications. Only detached
+            // values are returned to telemetry for the unlocked calculation.
+            unsafe {
+                port::readings::read_pressure(pressure);
+                self.0.as_ref().project_drive(cycle, live, input, at, out);
+            }
+        }
+
+        pub(crate) fn commit_live(
+            &mut self,
+            input: &Signals,
+            live: &Live,
+            at: u64,
+            pressure: &PressureStatus,
+            scale: &StopSample,
+            stopped: bool,
+            drive: &DriveTelemetry,
+            backlog: &Backlog,
+            prepared: Option<&mut StopInput>,
+            run: &StopRun,
+            sampled: u64,
+        ) -> bool {
+            // SAFETY: this loan ends before the wake or BLE handoff.
+            unsafe { self.0.as_mut() }.commit_live(
+                input, live, at, pressure, scale, stopped, drive, backlog, prepared, run, sampled,
+            )
+        }
+    }
+}

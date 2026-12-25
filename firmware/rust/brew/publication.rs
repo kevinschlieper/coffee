@@ -12,7 +12,7 @@ use crate::{
 };
 
 impl Machine {
-    pub(super) fn project_drive(
+    pub(crate) fn project_drive(
         &self,
         cycle: &Cycle,
         live: &Live,
@@ -29,7 +29,7 @@ impl Machine {
         self.pump.telemetry(&self.recipes, live, input, &run, out);
     }
 
-    pub(super) fn commit_live(
+    pub(crate) fn commit_live(
         &mut self,
         input: &Signals,
         live: &Live,
@@ -81,7 +81,7 @@ impl Machine {
             || (changes.scale_changed != 0 && matches!(live.phase, LIVE_MACHINE | LIVE_TAIL))
     }
 
-    pub(super) fn commit_machine(
+    pub(crate) fn commit_machine(
         &mut self,
         snapshot: &mut MachineSnapshot,
         input: &Signals,
@@ -94,7 +94,7 @@ impl Machine {
         self.pump.steam(snapshot.steam_mode)
     }
 
-    pub(super) fn thermal(&self, input: &mut ThermalReading) {
+    pub(crate) fn thermal(&self, input: &mut ThermalReading) {
         input.pending = self.recipes.status().recording_pending;
         let flow = self.readings.cache.flow(input.at_us);
         input.output_valid = flow.is_some() as u8;

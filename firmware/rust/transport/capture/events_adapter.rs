@@ -70,7 +70,11 @@ fn publish(event: &Event) {
 
 #[inline(never)]
 #[unsafe(no_mangle)]
-extern "C" fn coffee_machine_event_frame(frame: &RxFrame, kind: u8, record: Option<&Record>) {
+pub(crate) extern "C" fn coffee_machine_event_frame(
+    frame: &RxFrame,
+    kind: u8,
+    record: Option<&Record>,
+) {
     if let Some(event) = record.and_then(|r| Event::frame(frame, kind, r)) {
         publish(&event);
     }
