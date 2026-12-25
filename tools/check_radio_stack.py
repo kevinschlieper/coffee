@@ -226,28 +226,52 @@ def verify_tls_sites(p):
     _verify_sites(p, words, expected, "TLS")
 
 
-def _scan_log_setup(p, pc):
-    """Recognize the second byte of OR before a call to wifi_log.
+def _stripped_wifi_body(p, pc, start, end, name, frame, context):
+    # The vendor archive strips the local symbol and unwind record.
+    # Require the caller's exact adjacent symbols and extent, reject
+    # overlapping functions and decode all paths from its real ENTRY.
+    if (any(a < end and start < a + n for a, (n, _) in p.symbols.items())
+            or any(start < a < end for a in p.frames)):
+        return {}
+    code = reference_body(p, start, end - start, name, frame, pc, context)
+    return code if code.get(end - 2, (0, ""))[:2] == (end, "retw.n") else {}
 
-    The vendor archive strips the two scan_add_ssid functions between
-    scan_get_type and scan_reset_cipher_and_akm. Require the exact linked
-    extent and decode all reachable paths from the first ENTRY. This is
-    an instruction boundary check only, never a Wi-Fi stack allowance.
-    """
+
+def _scan_log_setup(p, pc):
+    """Recognize the second byte of OR before a call to wifi_log."""
     base, size = p.by_name.get("scan_get_type", (0, 0))
     start = base + 0x5c
     end = start + 0x5ec
     if (size != 12 or pc != start + 0x21b
-            or p.by_name.get("scan_reset_cipher_and_akm") != (end + 0x140, 37)
-            or any(a < end and start < a + n for a, (n, _) in p.symbols.items())
-            or any(start < a < end for a in p.frames)):
+            or p.by_name.get("scan_reset_cipher_and_akm") != (end + 0x140, 37)):
         return False
-    code = reference_body(p, start, end - start, "scan_add_ssid_do", 176, pc, "shutdown")
+    code = _stripped_wifi_body(p, pc, start, end, "scan_add_ssid_do", 176, "shutdown")
     call = code.get(pc + 2)
     return (code.get(pc - 1) == (pc + 2, "or", ["a1", "a1", "a1"])
             and call and call[1] == "call8"
+            and int(call[2][0].split()[0], 16) == p.by_name["wifi_log"][0])
+
+
+def _nvs_load_error(p, pc):
+    """MOVI after wifi_log overlaps a possible L32R to a TLS literal.
+
+    The allocation error in libnet80211.a(.text.wifi_nvs_load) returns
+    ESP_ERR_NO_MEM. Require the exact move and jump to the final return.
+    This checks an instruction boundary only, not a Wi-Fi stack bound.
+    """
+    base, size = p.by_name.get("wifi_nvs_validate_lr_info", (0, 0))
+    start = base + 0x34
+    end = start + 0x286
+    if (size != 44 or pc != start + 0x26
+            or p.by_name.get("wifi_nvs_deinit") != (end + 2, 66)):
+        return False
+    code = _stripped_wifi_body(p, pc, start, end, "wifi_nvs_load", 48, "TLS")
+    call, move, jump = (code.get(at) for at in (pc - 4, pc - 1, pc + 2))
+    return (call and move and jump and call[:2] == (pc - 1, "call8")
             and int(call[2][0].split()[0], 16) == p.by_name["wifi_log"][0]
-            and code.get(end - 2, (0, ""))[:2] == (end, "retw.n"))
+            and move[:2] == (pc + 2, "movi") and move[2][0] == "a2"
+            and int(move[2][1], 0) == 0x101
+            and jump[1] == "j" and int(jump[2][0].split()[0], 16) == end - 2)
 
 
 class _GuardedTable:
@@ -403,7 +427,7 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
         owners = [(start, size, name) for start, (size, name) in p.symbols.items()
                   if start <= pc < start + size]
         if (not owners and context == "TLS" and target == "pthread_key_create"
-                and _sdio_masks(p, pc)):
+                and (_sdio_masks(p, pc) or _nvs_load_error(p, pc))):
             continue
         if (not owners and context == "TLS" and target == "vTaskSetThreadLocalStoragePointerAndDelCallback"
                 and _digest_literals(p, pc)):
