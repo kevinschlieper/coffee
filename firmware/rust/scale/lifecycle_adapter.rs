@@ -404,22 +404,6 @@ unsafe extern "C" fn coffee_scale_ingress_locked(connection: u16, attribute: u16
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_scale_notify_locked(
-    generation: u32,
-    connection: u16,
-    attribute: u16,
-    length: usize,
-    present: bool,
-) -> bool {
-    unsafe { locked(|o| o.notify(generation, connection, attribute, length, present)) }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_scale_notify_failed_locked(copied: bool) {
-    unsafe { locked(|o| o.notifications.failed(copied)) }
-}
-
-#[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_notifications_locked(
     out: &mut MaybeUninit<super::lifecycle::notification::Counters>,
 ) {

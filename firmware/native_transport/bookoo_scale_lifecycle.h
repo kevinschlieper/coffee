@@ -87,9 +87,12 @@ typedef struct {
     uint8_t reason;
 } coffee_scale_notifications_t;
 void coffee_scale_ingress_locked(uint16_t connection, uint16_t attribute);
-bool coffee_scale_notify_locked(uint32_t generation, uint16_t connection,
-    uint16_t attribute, size_t length, bool present);
-void coffee_scale_notify_failed_locked(bool copied);
+// The NimBLE packet is borrowed synchronously for this callback only.
+void coffee_scale_receive(uint32_t generation, uint16_t connection,
+    uint16_t attribute, void *packet, size_t length);
+bool coffee_scale_packet_copy(void *packet, uint8_t *out, size_t count);
+uint64_t coffee_scale_received_us(void);
+void coffee_scale_signal_manager(void);
 void coffee_scale_notifications_locked(coffee_scale_notifications_t *out);
 #ifndef __XTENSA__
 bool coffee_scale_finish_connection_locked(uint16_t handle, uint32_t generation, bool success);

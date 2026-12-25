@@ -1,3 +1,15 @@
+bool coffee_scale_packet_copy(void *packet, uint8_t *out, size_t count) {
+    return os_mbuf_copydata(packet, 0, count, out) == 0;
+}
+
+uint64_t coffee_scale_received_us(void) {
+    return (uint64_t)esp_timer_get_time();
+}
+
+void coffee_scale_signal_manager(void) {
+    wake_manager();
+}
+
 static int gap_event(struct ble_gap_event *event, void *argument) {
     if (event == NULL) return 0;
     callback_event_t copy = { 0 };
@@ -115,42 +127,10 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             break;
 #endif
         case BLE_GAP_EVENT_NOTIFY_RX: {
-            uint32_t generation = (uint32_t)(uintptr_t)argument;
-            uint8_t address_type = 0;
-            uint8_t address[6] = { 0 };
-            size_t length = event->notify_rx.om == NULL ? 0 :
-                OS_MBUF_PKTLEN(event->notify_rx.om);
-            portENTER_CRITICAL(&owner_mux);
-            const bool accept = coffee_scale_notify_locked(generation,
+            struct os_mbuf *packet = event->notify_rx.om;
+            coffee_scale_receive((uint32_t)(uintptr_t)argument,
                 event->notify_rx.conn_handle, event->notify_rx.attr_handle,
-                length, event->notify_rx.om != NULL);
-            (void)coffee_scale_peer_locked(&address_type, address);
-            portEXIT_CRITICAL(&owner_mux);
-            if (accept) {
-                uint8_t bytes[COFFEE_SCALE_FRAME_BYTES] = { 0 };
-                size_t copy_length = length;
-                if (copy_length > sizeof(bytes)) copy_length = sizeof(bytes);
-                if (copy_length == 0 || os_mbuf_copydata(event->notify_rx.om, 0,
-                        copy_length, bytes) == 0) {
-                    uint64_t received_us = (uint64_t)esp_timer_get_time();
-                    bool pushed;
-                    portENTER_CRITICAL(&pipeline_mux);
-                    pushed = coffee_scale_handoff_push(bytes, length,
-                        received_us, generation, address_type, address);
-                    portEXIT_CRITICAL(&pipeline_mux);
-                    if (pushed) {
-                        wake_manager();
-                    } else {
-                        portENTER_CRITICAL(&owner_mux);
-                        coffee_scale_notify_failed_locked(true);
-                        portEXIT_CRITICAL(&owner_mux);
-                    }
-                } else {
-                    portENTER_CRITICAL(&owner_mux);
-                    coffee_scale_notify_failed_locked(false);
-                    portEXIT_CRITICAL(&owner_mux);
-                }
-            }
+                packet, packet ? OS_MBUF_PKTLEN(packet) : 0);
             break;
         }
         default:

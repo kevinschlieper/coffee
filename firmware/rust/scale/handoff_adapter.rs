@@ -15,6 +15,7 @@ unsafe extern "C" fn coffee_scale_handoff_init() {
 }
 
 #[unsafe(no_mangle)]
+#[inline(never)]
 unsafe extern "C" fn coffee_scale_handoff_push(
     bytes: *const u8,
     len: usize,
@@ -108,6 +109,71 @@ mod tests {
                 );
             }
             assert_eq!((first, last), interval);
+        }
+    }
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+mod ingress {
+    use super::*;
+    use crate::scale::lifecycle_adapter::manager;
+    use core::ffi::c_void;
+
+    unsafe extern "C" {
+        fn coffee_scale_packet_copy(packet: *mut c_void, out: *mut u8, count: usize) -> bool;
+        safe fn coffee_scale_received_us() -> u64;
+        safe fn coffee_scale_signal_manager();
+        fn coffee_scale_pipeline_enter();
+        fn coffee_scale_pipeline_leave();
+    }
+
+    // The GAP callback keeps the mbuf alive only until this function returns.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn coffee_scale_receive(
+        generation: u32,
+        connection: u16,
+        attribute: u16,
+        packet: *mut c_void,
+        len: usize,
+    ) {
+        let mut kind = 0;
+        let mut address = [0; 6];
+        if !manager(|owner| {
+            if !owner.notify(generation, connection, attribute, len, !packet.is_null()) {
+                return false;
+            }
+            owner.peer(&mut kind, &mut address);
+            true
+        }) {
+            return;
+        }
+
+        // Copy outside both locks. Keep the original length so that the
+        // decoder can distinguish oversized packets from complete frames.
+        let mut bytes = [0u8; FRAME_BYTES];
+        let count = len.min(bytes.len());
+        if count != 0 && !unsafe { coffee_scale_packet_copy(packet, bytes.as_mut_ptr(), count) } {
+            manager(|owner| owner.notifications.failed(false));
+            return;
+        }
+        let now = coffee_scale_received_us();
+        let pushed = unsafe {
+            coffee_scale_pipeline_enter();
+            let ok = coffee_scale_handoff_push(
+                bytes.as_ptr(),
+                len,
+                now,
+                generation,
+                kind,
+                Some(&address),
+            );
+            coffee_scale_pipeline_leave();
+            ok
+        };
+        if pushed {
+            coffee_scale_signal_manager();
+        } else {
+            manager(|owner| owner.notifications.failed(true));
         }
     }
 }

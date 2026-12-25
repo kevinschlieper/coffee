@@ -7,6 +7,22 @@
 typedef struct { uint8_t type, val[6]; } ble_addr_t;
 #include "bookoo_scale_discovery.h"
 
+static int held;
+static unsigned signals, copies;
+static bool copy_ok;
+void coffee_scale_lifecycle_enter(void) { assert(!held); held = 1; }
+void coffee_scale_leave(void) { assert(held == 1); held = 0; }
+void coffee_scale_pipeline_enter(void) { assert(!held); held = 2; }
+void coffee_scale_pipeline_leave(void) { assert(held == 2); held = 0; }
+bool coffee_scale_packet_copy(void *packet, uint8_t *out, size_t count) {
+    assert(!held && packet && count == COFFEE_SCALE_FRAME_BYTES);
+    ++copies;
+    if (copy_ok) memcpy(out, packet, count);
+    return copy_ok;
+}
+uint64_t coffee_scale_received_us(void) { assert(!held); return 400 + copies; }
+void coffee_scale_signal_manager(void) { assert(!held); ++signals; }
+
 static const ble_addr_t saved = { 1, {1, 2, 3, 4, 5, 6} };
 static const scale_candidate_t known = { .address_type = 1, .address = {1, 2, 3, 4, 5, 6},
     .rssi = -42, .name = "saved" };
@@ -315,15 +331,33 @@ static void fence(void) {
     coffee_scale_notifications_t notices;
     coffee_scale_notifications_locked(&notices);
     assert(notices.ingress == 1 && !notices.ingress_connection && notices.ingress_attribute == 8);
-    assert(!coffee_scale_notify_locked(41, 0, 11, 20, true));
-    assert(!coffee_scale_notify_locked(42, 0, 8, 20, true));
-    assert(!coffee_scale_notify_locked(42, 0, 11, 0, false));
-    assert(coffee_scale_notify_locked(42, 0, 11, 20, true));
-    coffee_scale_notify_failed_locked(false);
-    assert(coffee_scale_notify_locked(42, 0, 11, SIZE_MAX, true));
-    coffee_scale_notify_failed_locked(true);
+    uint8_t bytes[COFFEE_SCALE_FRAME_BYTES] = {0x5a};
+    coffee_scale_handoff_init();
+    coffee_scale_receive(41, 0, 11, bytes, sizeof(bytes));
+    coffee_scale_receive(42, 0, 8, bytes, sizeof(bytes));
+    coffee_scale_receive(42, 0, 11, NULL, 0);
+    assert(!copies && !signals);
+    coffee_scale_receive(42, 0, 11, bytes, sizeof(bytes));
+    assert(copies == 1 && !signals);
+    copy_ok = true;
+    for (unsigned i = 0; i < COFFEE_SCALE_HANDOFF_CAPACITY; ++i) {
+        bytes[1] = i;
+        coffee_scale_receive(42, 0, 11, bytes, sizeof(bytes));
+    }
+    coffee_scale_receive(42, 0, 11, bytes, SIZE_MAX);
+    assert(!held && signals == COFFEE_SCALE_HANDOFF_CAPACITY && copies == signals + 2);
+    coffee_scale_raw_frame_t frames[COFFEE_SCALE_HANDOFF_CAPACITY];
+    uint32_t lost;
+    uint64_t first, last;
+    assert(coffee_scale_handoff_take(frames, COFFEE_SCALE_HANDOFF_CAPACITY,
+        &lost, &first, &last) == signals);
+    assert(lost == 1 && first == 400 + copies && last == first);
+    for (unsigned i = 0; i < signals; ++i) {
+        assert(frames[i].generation == 42 && frames[i].received_us == 402 + i);
+        assert(frames[i].bytes[0] == 0x5a && frames[i].bytes[1] == i);
+    }
     coffee_scale_notifications_locked(&notices);
-    assert(notices.matches == 2 && notices.callbacks == 5 && notices.rejections == 3);
+    assert(notices.matches == copies && notices.callbacks == copies + 3 && notices.rejections == 3);
     assert(notices.copies_failed == 1 && notices.handoffs_failed == 1 && notices.reason == 6);
     assert(notices.length == UINT16_MAX && notices.attribute == 11);
     assert(!coffee_scale_disconnected_locked(0, 41, 0));
