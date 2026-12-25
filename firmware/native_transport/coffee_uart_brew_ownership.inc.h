@@ -1,9 +1,8 @@
-// Platform mutex. Neither acquisition nor release exposes control memory.
-bool coffee_signal_take(void) {
-    return coffee_uart.control_lock &&
-        xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) == pdTRUE;
+// Synchronous semaphore operations. The handle never points at the core.
+bool coffee_signal_take(void *mutex) {
+    return xSemaphoreTake(mutex, portMAX_DELAY) == pdTRUE;
 }
 
-void coffee_signal_give(void) {
-    xSemaphoreGive(coffee_uart.control_lock);
+void coffee_signal_give(void *mutex) {
+    xSemaphoreGive(mutex);
 }

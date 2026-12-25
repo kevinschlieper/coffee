@@ -99,7 +99,6 @@ typedef struct {
     QueueSetHandle_t worker_queue_sets[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t worker_done[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t tx_locks[COFFEE_TRANSPORT_PORTS];
-    SemaphoreHandle_t control_lock;
     SemaphoreHandle_t worker_start[COFFEE_TRANSPORT_PORTS];
     portMUX_TYPE state_mux;
     portMUX_TYPE capture_mux;

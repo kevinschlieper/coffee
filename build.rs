@@ -533,7 +533,9 @@ fn main() {
                     )
                     .unwrap();
                 }
-                if prefix == "COFFEE_ISSUE_" && key == "NOTIFY" {
+                if (prefix == "COFFEE_ISSUE_" && key == "NOTIFY")
+                    || (prefix == "COFFEE_WORKER_IO_" && matches!(key, "BORROW" | "RETURN"))
+                {
                     writeln!(
                         commands,
                         "#[cfg(not(any(target_arch = \"xtensa\", feature = \"machine-host\")))]"

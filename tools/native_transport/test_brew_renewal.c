@@ -98,7 +98,7 @@ static void setup(void) {
     epoch = 1;
     clock_us = 1000000;
     coffee_uart.control_lock = &core;
-    coffee_test_control_install(&core);
+    coffee_test_control_install(&core, coffee_uart.control_lock);
     assert(coffee_control_open_with_role(&core, "session", "runtime", "profile",
         1, clock_us, 60000, true) == COFFEE_CONTROL_OK);
     claim(0, 7, 100);

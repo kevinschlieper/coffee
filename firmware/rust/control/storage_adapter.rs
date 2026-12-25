@@ -9,6 +9,29 @@ use core::{
 };
 
 static CORE: AtomicPtr<Core> = AtomicPtr::new(null_mut());
+// Boot publishes one permanent mutex for control admission, generated
+// commands and both forwarding workers. A failed boot may reuse it.
+static MUTEX: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
+
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(crate) fn install_mutex() -> bool {
+    unsafe extern "C" {
+        fn coffee_uart_control_lock() -> *mut core::ffi::c_void;
+    }
+    if !MUTEX.load(Ordering::Acquire).is_null() {
+        return true;
+    }
+    // SAFETY: the boot reservation allows only one installer.
+    let mutex = unsafe { coffee_uart_control_lock() };
+    MUTEX.store(mutex, Ordering::Release);
+    !mutex.is_null()
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
+pub(super) fn mutex() -> Option<core::ptr::NonNull<core::ffi::c_void>> {
+    core::ptr::NonNull::new(MUTEX.load(Ordering::Acquire))
+}
+
 struct Ledger(UnsafeCell<RequestLedger>);
 // SAFETY: the control mutex protects both destinations, including reads.
 unsafe impl Sync for Ledger {}

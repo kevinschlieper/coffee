@@ -17,7 +17,6 @@ unsafe extern "C" {
     fn coffee_uart_clear_bits(events: *mut c_void, bits: u32);
     #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
     fn coffee_uart_wait_bits(events: *mut c_void, bits: u32, clear: bool) -> u32;
-    fn coffee_uart_control_lock() -> bool;
     fn coffee_uart_tx_lock(port: u32) -> bool;
     fn coffee_uart_claim() -> bool;
     fn coffee_uart_release();
@@ -66,7 +65,7 @@ pub(super) fn wait(bits: u32, clear: bool) -> u32 {
     unsafe { coffee_uart_wait_bits(EVENTS.load(Ordering::Acquire), bits, clear) }
 }
 pub(super) fn control_lock() -> bool {
-    unsafe { coffee_uart_control_lock() }
+    crate::control::storage_adapter::install_mutex()
 }
 pub(super) fn tx_lock(port: u32) -> bool {
     unsafe { coffee_uart_tx_lock(port) }

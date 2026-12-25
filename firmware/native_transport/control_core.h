@@ -273,7 +273,7 @@ extern "C" {
 
 #ifndef ESP_PLATFORM
 bool coffee_control_reset(void);
-void coffee_test_control_install(coffee_control_core_t *core);
+void coffee_test_control_install(coffee_control_core_t *core, void *mutex);
 coffee_control_request_ledger_t *coffee_test_control_ledger(coffee_control_core_t *core);
 bool coffee_test_control_sync(void);
 extern const size_t coffee_control_core_bytes;

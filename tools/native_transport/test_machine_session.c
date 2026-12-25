@@ -25,6 +25,8 @@ typedef int portMUX_TYPE;
 
 static coffee_uart_state_t coffee_uart;
 static coffee_control_core_t core;
+static bool control_held, fail_control;
+static void *control_mutex;
 static bool locked, data_available = true;
 extern const void *coffee_test_observations(void);
 extern void coffee_observe_run(const void *, coffee_observation_run_t *);
@@ -147,18 +149,30 @@ static void observe_byte(void) {
 #ifdef COFFEE_SHOT_REPLAY
 extern bool replay_lose_next_control_lock(void);
 void replay_control_storage(coffee_control_core_t *storage) {
-    coffee_uart.control_lock = storage;
-    coffee_test_control_install(storage);
+    assert(!control_held);
+    control_mutex = storage;
+    coffee_test_control_install(storage, control_mutex);
 }
 #endif
 static int xSemaphoreTake(void *lock, int delay) {
-    (void)delay;
+    if (lock == control_mutex) {
+        assert(lock && !locked && !control_held && delay == portMAX_DELAY);
+        if (fail_control) return 0;
 #ifdef COFFEE_SHOT_REPLAY
-    if (lock && lock == coffee_uart.control_lock && replay_lose_next_control_lock()) return 0;
+        if (replay_lose_next_control_lock()) return 0;
 #endif
+        control_held = true;
+    }
     return lock != NULL;
 }
-static int xSemaphoreGive(void *lock) { assert(lock); return pdTRUE; }
+static int xSemaphoreGive(void *lock) {
+    assert(lock);
+    if (lock == control_mutex) {
+        assert(!locked && control_held);
+        control_held = false;
+    }
+    return pdTRUE;
+}
 #define pdMS_TO_TICKS(t) (t)
 #define COFFEE_OWNER_API_TIMEOUT_MS 8000
 extern bool coffee_test_prime_claim(uint32_t, uint32_t *);
@@ -334,7 +348,8 @@ static void replay_client_begin(void) {
     no_task = false;
     coffee_machine_boot();
     assert(reserved == COFFEE_PORT_MASK && launches == 2);
-    assert(coffee_test_control_ledger(&core) && coffee_uart.control_lock);
+    assert(coffee_test_control_ledger(&core) && boot_mutexes == 3);
+    control_mutex = &boot_locks[0];
     assert(coffee_control_reset());
     state_lock();
     for (unsigned i = 1; i <= 4; ++i)
@@ -346,8 +361,7 @@ static void replay_client_begin(void) {
     assert(!coffee_uart_commit_run() && !active_run() && !generated_command_running());
     // A failed control reset must not install a queue or grant a lease.
     // Previously the supervisor ignored RESET's result and went on to start.
-    SemaphoreHandle_t control = coffee_uart.control_lock;
-    coffee_uart.control_lock = NULL;
+    fail_control = true;
     replay_start(&supervisor, run_supervisor, OWNER_RETRY);
     coffee_lifecycle_t view;
     state_lock();
@@ -356,7 +370,7 @@ static void replay_client_begin(void) {
     state_unlock();
     assert(view.state == COFFEE_STATE_FAULT && view.last_error == COFFEE_ERR_BUSY);
     assert(!view.installed_mask && !view.worker_mask && !granted && !started);
-    coffee_uart.control_lock = control;
+    fail_control = false;
 
     // Cancel after the second grant but before commit. No start wake
     // should escape and no owner event is needed to join the two leases.

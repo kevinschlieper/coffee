@@ -151,7 +151,7 @@ static void run(unsigned port, const uint8_t *bytes, size_t length, size_t chunk
     state_lock();
     coffee_uart_run_reset_locked();
     state_unlock();
-    coffee_test_uart_worker(port, worker_io, coffee_uart_frame_io,tx_io);
+    coffee_test_uart_worker(port, worker_io, frame_port,tx_io);
     state_lock();
     coffee_uart_traffic_snapshot_locked(&traffic);
     state_unlock();
@@ -248,7 +248,7 @@ static void boundary_writes() {
     }
 }
 int main() {
-    coffee_test_control_install(&s_core);
+    coffee_test_control_install(&s_core, &s_lock);
     coffee_control_core_init(&s_core);
     coffee_uart.control_lock=&s_lock;
     s_pump.state.worker_available=1;

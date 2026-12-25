@@ -36,10 +36,26 @@ static void start_run(uint32_t generation) {
     assert(coffee_uart_run_commit_locked() == generation);
 }
 extern "C" void coffee_uart_lock_state(bool) {}
-extern "C" bool coffee_signal_take() { return false; }
-extern "C" void coffee_signal_give() { assert(false); }
+extern "C" bool coffee_signal_take(void *) { return false; }
+extern "C" void coffee_signal_give(void *) { assert(false); }
 extern "C" void coffee_brew_runtime_revoke(const char *, const char *, const char *) { assert(false); }
 extern "C" void coffee_uart_set_bits(void *, uint32_t) { assert(false); }
+'''
+
+
+def isolated_frame_io(source):
+    # Only the standalone worker traces supply a frame lock callback.
+    # The complete replay and target enter the shared Rust transaction.
+    return extract_function(source, "int coffee_uart_frame_io(") + r'''
+static int frame_port(unsigned port, uint8_t op, coffee_uart_access_t *access) {
+    if (op == COFFEE_WORKER_IO_BORROW)
+        return xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) == pdTRUE;
+    if (op == COFFEE_WORKER_IO_RETURN) {
+        xSemaphoreGive(coffee_uart.control_lock);
+        return 1;
+    }
+    return coffee_uart_frame_io(port, op, access);
+}
 '''
 
 
@@ -754,7 +770,7 @@ int main() {
         return status.directions[0].injection_pending;
     };
     coffee_uart.control_lock = &core;
-    coffee_test_control_install(&core);
+    coffee_test_control_install(&core, coffee_uart.control_lock);
     assert(coffee_control_open(&core,"native-session","runtime","profile",1,100,1000)==COFFEE_CONTROL_OK);
     coffee_control_plan_t plan = {};
     plan.enabled[0] = true;
@@ -1013,7 +1029,7 @@ extern "C" {
 }
 int main() {
     coffee_uart.control_lock=&core;
-    coffee_test_control_install(&core);
+    coffee_test_control_install(&core, coffee_uart.control_lock);
     inject_newer_owner=true;
     assert(coffee_test_control_sync());
     assert(coffee_control_owned_mask()==1);
@@ -1122,7 +1138,7 @@ int main() {
         source = read_native_source((CORE_DIR / "coffee_uart.c"))
         member = extract_function(source, "static int receive_worker_member(")
         worker = extract_function(source, "int coffee_uart_worker_io(")
-        frame_io = extract_function(source, "int coffee_uart_frame_io(")
+        frame_io = isolated_frame_io(source)
         witness = r'''
 #include "uart_worker.h"
 #include "coffee_profile_metrics.h"
@@ -1423,7 +1439,7 @@ static int duplicate(unsigned, uint8_t, coffee_uart_transfer_t *) {
 }
 static int reenter(unsigned direction, uint8_t op, coffee_uart_transfer_t *transfer) {
     if (op == COFFEE_WORKER_IO_TAKE) {
-        coffee_test_uart_worker(direction, duplicate, coffee_uart_frame_io,tx_io);
+        coffee_test_uart_worker(direction, duplicate, frame_port,tx_io);
     }
     // This small driver test supplies a finite schedule and no workspace.
     if (op == COFFEE_WORKER_IO_START) {
@@ -1443,7 +1459,7 @@ static int reenter(unsigned direction, uint8_t op, coffee_uart_transfer_t *trans
 
 static void native_worker(coffee_worker_arg_t *worker) {
     available = true;
-    coffee_test_uart_worker(worker->direction, reenter, coffee_uart_frame_io,tx_io);
+    coffee_test_uart_worker(worker->direction, reenter, frame_port,tx_io);
     assert(!locked_tx);
 }
 static uint32_t ids[256] = {};
@@ -1496,7 +1512,7 @@ int main(void) {
     assert(coffee_uart_run_reset_locked() == 2);
     assert(coffee_uart_run_commit_locked() == 2);
     coffee_uart.control_lock = &control_mutex;
-    coffee_test_control_install(&control);
+    coffee_test_control_install(&control, coffee_uart.control_lock);
     FakeQueue events[2] = {};
     FakeQueue commands[2] = {};
     FakeSet sets[2] = {};
@@ -4281,7 +4297,7 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         uart = read_native_source((CORE_DIR / "coffee_uart.c"))
-        frame_io = extract_function(uart, "int coffee_uart_frame_io(")
+        frame_io = isolated_frame_io(uart)
         template = ROOT / "tools/native_transport/test_steam_water_forwarding.cpp"
         witness = template.read_text(encoding="utf-8")
         self.assertEqual(witness.count("/* INSERT_FRAME_IO */"), 1)

@@ -4,14 +4,6 @@ uint64_t coffee_uart_command_io(uint8_t op, coffee_uart_transfer_t *item, void *
     switch (op) {
     case COFFEE_ISSUE_CLOCK:
         return (uint64_t)esp_timer_get_time();
-    case COFFEE_ISSUE_BORROW:
-        if (!coffee_uart.control_lock ||
-            xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE)
-            return 0;
-        return 1;
-    case COFFEE_ISSUE_RELEASE:
-        xSemaphoreGive(coffee_uart.control_lock);
-        return 1;
 #if !defined(ESP_PLATFORM) && !defined(COFFEE_SHOT_REPLAY)
     case COFFEE_ISSUE_NOTIFY:
         coffee_data_plane_pump_strength_startup_notify();

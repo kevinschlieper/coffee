@@ -167,6 +167,17 @@ impl Endpoint {
         }
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    pub(super) fn borrow<T>(
+        &self,
+        publish: bool,
+        op: impl FnOnce(&mut Core, &mut RequestLedger) -> T,
+    ) -> Option<T> {
+        crate::control::signal_adapter::transaction(|core, ledger| (op(core, ledger), publish))
+    }
+
+    // Isolated traces inject a lock failure or re-enter from a driver.
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     pub(super) fn borrow<T>(
         &self,
         publish: bool,
@@ -180,7 +191,6 @@ impl Endpoint {
         // Firmware and host workers use the same Rust-resident core.
         let result = unsafe {
             crate::control::storage_adapter::apply(
-                #[cfg(not(target_arch = "xtensa"))]
                 |enter| {
                     self.frame_io(if enter { ENTER } else { LEAVE }, &mut access);
                 },

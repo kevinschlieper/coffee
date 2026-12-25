@@ -20,7 +20,7 @@ static bool grants[12], cancel, granted;
 static int flags, waits, samples;
 static int finishes, reads, errors;
 static struct {
-    SemaphoreHandle_t worker_start[2], worker_done[2], control_lock, tx_locks[2];
+    SemaphoreHandle_t worker_start[2], worker_done[2], tx_locks[2];
 } coffee_uart;
 
 static int pdMS_TO_TICKS(unsigned ms) { return ms; }

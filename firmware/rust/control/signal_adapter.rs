@@ -1,9 +1,10 @@
-//! Short control-core loans. The platform owns the mutex, UART queue,
-//! monotonic clock and wakeup. A reference cannot escape the closure.
+//! One control mutex for the native owners and workers. A control
+//! reference cannot escape the closure or survive release of the lock.
 use super::{Core, RequestLedger, storage_adapter};
+use core::{ffi::c_void, ptr::NonNull};
 unsafe extern "C" {
-    fn coffee_signal_take() -> bool;
-    fn coffee_signal_give();
+    fn coffee_signal_take(mutex: NonNull<c_void>) -> bool;
+    fn coffee_signal_give(mutex: NonNull<c_void>);
     #[cfg(not(target_arch = "xtensa"))]
     fn coffee_uart_lock_state(enter: bool);
     #[cfg(not(any(target_arch = "xtensa", feature = "requests-host")))]
@@ -52,10 +53,11 @@ pub(super) fn locked<T>(publish: bool, action: impl FnOnce(&mut Core) -> T) -> O
 pub(crate) fn transaction<T>(
     action: impl FnOnce(&mut Core, &mut RequestLedger) -> (T, bool),
 ) -> Option<T> {
-    // SAFETY: the platform grants the same mutex used by both
+    let mutex = storage_adapter::mutex()?;
+    // SAFETY: boot installed the same permanent mutex used by both
     // directional workers. No reference survives route publication.
     unsafe {
-        if !coffee_signal_take() {
+        if !coffee_signal_take(mutex) {
             return None;
         }
         let result = storage_adapter::apply(
@@ -63,7 +65,7 @@ pub(crate) fn transaction<T>(
             |enter| coffee_uart_lock_state(enter),
             action,
         );
-        coffee_signal_give();
+        coffee_signal_give(mutex);
         result
     }
 }

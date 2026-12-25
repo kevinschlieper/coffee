@@ -759,7 +759,7 @@ def verify(rust):
     effects = {graph[pc]["name"] for pc in submit}
     effects.update(rust["functions"][target]["name"] for pc in submit
                    for target in graph[pc]["callees"] if target in rust["functions"])
-    if missing := {"coffee_uart_command_io", "xQueueGenericSend",
+    if missing := {*_CONTROL_LOCK, "coffee_uart_command_io", "xQueueGenericSend",
                    "coffee_pump_notify",
                    "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_lock_state"} - effects:
         raise ValueError(f"missing UART command submission effects: {sorted(missing)}")
@@ -1223,7 +1223,7 @@ def verify(rust):
         raise ValueError(f"unverified UART supervisor operations: {sorted(missing)}")
     worker = reachable([roots["coffee_uart_worker_task"]["address"]])
     destinations = {target for pc in worker for target in graph[pc]["callees"]}
-    required = {"coffee::client::workspace::stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_set_bits",
+    required = {*_CONTROL_LOCK, "coffee::client::workspace::stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_set_bits",
                 "coffee::brew::stop::invalidate", "coffee_uart_tx_io", "coffee_uart_wait_bits", "uart_tx_chars", "uart_read_bytes", "coffee_uart_worker_io", "coffee_uart_frame_io",
                 "coffee_control_complete_event", "coffee_control_authorize_event",
                 "<coffee::transport::worker_adapter::Endpoint>::transmit",

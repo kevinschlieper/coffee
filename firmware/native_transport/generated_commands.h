@@ -22,8 +22,6 @@
 
 // Submission adapter operations.
 #define COFFEE_ISSUE_CLOCK 2
-#define COFFEE_ISSUE_BORROW 3
-#define COFFEE_ISSUE_RELEASE 5
 #define COFFEE_ISSUE_NOTIFY 6
 #define COFFEE_ISSUE_SNAPSHOT 7
 #define COFFEE_ISSUE_LOCK 8

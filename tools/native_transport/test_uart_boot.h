@@ -26,7 +26,7 @@ static bool *xSemaphoreCreateMutex(void) {
 
 static bool coffee_machine_uart_reserve_native(uint32_t mask) {
     ++boot_claims;
-    assert(coffee_test_control_ledger(&core) && coffee_uart.control_lock && created_groups == 1);
+    assert(coffee_test_control_ledger(&core) && boot_mutexes == 3 && created_groups == 1);
     assert(coffee_uart.tx_locks[0] && coffee_uart.tx_locks[1]);
     return coffee_owner_claim_mask(reserved, occupied, mask, COFFEE_PORT_MASK, &reserved);
 }

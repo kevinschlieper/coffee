@@ -57,14 +57,6 @@ int coffee_uart_frame_io(unsigned direction, uint8_t operation,
                          coffee_uart_access_t *access) {
     (void)direction;
     switch (operation) {
-    case COFFEE_WORKER_IO_BORROW:
-        if (!coffee_uart.control_lock ||
-            xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE)
-            return 0;
-        return 1;
-    case COFFEE_WORKER_IO_RETURN:
-        xSemaphoreGive(coffee_uart.control_lock);
-        return 1;
     case COFFEE_WORKER_IO_CLOCK:
         access->time_us = (uint64_t)esp_timer_get_time();
         return 1;

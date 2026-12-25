@@ -3,7 +3,8 @@
 use super::*;
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_test_control_install(core: *mut Core) {
+unsafe extern "C" fn coffee_test_control_install(core: *mut Core, mutex: *mut core::ffi::c_void) {
+    MUTEX.store(mutex, Ordering::Release);
     CORE.store(core, Ordering::Release);
 }
 

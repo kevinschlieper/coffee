@@ -8,9 +8,8 @@ void *coffee_uart_events(void) {
     return xEventGroupCreate();
 }
 
-bool coffee_uart_control_lock(void) {
-    if (!coffee_uart.control_lock) coffee_uart.control_lock = xSemaphoreCreateMutex();
-    return coffee_uart.control_lock != NULL;
+void *coffee_uart_control_lock(void) {
+    return xSemaphoreCreateMutex();
 }
 
 bool coffee_uart_tx_lock(unsigned port) {

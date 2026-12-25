@@ -2147,10 +2147,10 @@ static bool feed_gicar(coffee_control_core_t *core, uint64_t *clock,
 }
 
 static void reset_core(bool service) {
-    coffee_test_control_install(&s_core);
+    coffee_uart.control_lock = (SemaphoreHandle_t)(uintptr_t)1;
+    coffee_test_control_install(&s_core, coffee_uart.control_lock);
     coffee_control_core_init(&s_core);
     assert(coffee_control_request_ledger_reset(coffee_test_control_ledger(&s_core), "service-session"));
-    coffee_uart.control_lock = (SemaphoreHandle_t)(uintptr_t)1;
     coffee_uart.tx_locks[0] = &tx_held[0];
     coffee_uart.tx_locks[1] = &tx_held[1];
     acquisitions = 0;

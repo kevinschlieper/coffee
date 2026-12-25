@@ -36,7 +36,6 @@ impl Producer {
         }
         #[cfg(target_arch = "xtensa")]
         // SAFETY: the C adapter copies the queue item synchronously.
-        // Control storage is borrowed only until RELEASE below.
         unsafe {
             coffee_uart_command_io(op, item, handle)
         }
@@ -54,27 +53,10 @@ impl Producer {
         self.signal(NOTIFY);
     }
     pub(super) fn control(&self, op: impl FnOnce(&mut Core, u64) -> bool) -> Option<bool> {
-        let mut handle = null_mut();
-        if self.io(BORROW, None, &mut handle) == 0 {
-            return None;
-        }
-        let now = self.now();
-        // SAFETY: BORROW holds the control mutex. The driver receives
-        // no control pointer, only the queue handle in reserve and send.
-        let wake = unsafe {
-            crate::control::storage_adapter::apply(
-                #[cfg(not(target_arch = "xtensa"))]
-                |enter| {
-                    self.signal(if enter { LOCK } else { UNLOCK });
-                },
-                |core, _| {
-                    let wake = op(core, now);
-                    (wake, wake)
-                },
-            )
-        };
-        self.signal(RELEASE);
-        wake
+        crate::control::signal_adapter::transaction(|core, _| {
+            let wake = op(core, self.now());
+            (wake, wake)
+        })
     }
     pub(super) fn reserve(
         &mut self,
