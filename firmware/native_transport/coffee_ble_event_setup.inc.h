@@ -31,13 +31,7 @@ static int coffee_ble_diag_copy_mbuf(void *context, size_t length,
 
 void coffee_ble_diag_att_trace_connection_birth(uint16_t conn_handle,
                                                 uint32_t generation) {
-    uint64_t inserted_at_us = (uint64_t)esp_timer_get_time();
-    portENTER_CRITICAL(&owner_mux);
-    if (conn_handle != BLE_HS_CONN_HANDLE_NONE && coffee_scale_lifecycle_pending_locked(generation)) {
-        (void)coffee_scale_att_trace_bind_birth(conn_handle,
-                                                generation, inserted_at_us);
-    }
-    portEXIT_CRITICAL(&owner_mux);
+    coffee_scale_birth(conn_handle, generation);
 }
 
 uint64_t coffee_ble_diag_att_trace_rx(uint16_t conn_handle, uint16_t cid,

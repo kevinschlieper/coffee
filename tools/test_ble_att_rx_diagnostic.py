@@ -306,15 +306,6 @@ int main(void) {{
             self.assertEqual(path.read_bytes(), contents,
                              f"diagnostic patches changed pinned SDK source {path}")
 
-    def test_readback_is_one_read_only_gatt_operation_after_subscription(self):
-        source = read_native_source((ROOT / "firmware/native_transport/coffee_ble.c"))
-        start = source.index("static void start_cccd_readback(")
-        end = source.index("#endif", start)
-        readback = source[start:end]
-        self.assertIn("ble_gattc_read(connection, descriptor", readback)
-        self.assertNotIn("ble_gattc_write", readback)
-        self.assertNotIn("BOOKOO_PLAIN_TARE", readback)
-
     def test_att_counters_survive_reconnect_and_status_is_bounded_metadata(self):
         source = read_native_source((ROOT / "firmware/native_transport/coffee_ble.c"))
         dispatch_start = source.index("void coffee_ble_diag_att_dispatch(")
@@ -443,7 +434,7 @@ int main(void) {{
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(tmp), "-I", str(ROOT / "firmware/native_transport"),
                 str(ROOT / "tools/native_transport/test_connection_trace.c"),
-                *rust_link_args(), "-o", str(exe)]
+                *rust_link_args(feature="scale-host", discard_unused=True), "-o", str(exe)]
             subprocess.run(command, check=True)
             subprocess.run([exe], check=True)
 

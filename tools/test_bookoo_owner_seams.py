@@ -77,29 +77,6 @@ class NativeOwnerSeamTests(unittest.TestCase):
 
     def test_diagnostic_callbacks_keep_their_original_request_identity(self):
         self.run_scale_owner("test_scale_discovery.c", "probe")
-        descriptor_callback = function_body(NATIVE,
-            "static int diagnostic_command_descriptor_callback(")
-        self.assertIn("request_id, true", descriptor_callback)
-        copied_descriptor = function_body(NATIVE,
-            "static int queue_descriptor_discovery_event(")
-        self.assertIn("event.request_id = request_id", copied_descriptor)
-        for signature in (
-            "static int diagnostic_mtu_callback(",
-            "static int diagnostic_command_write_callback(",
-        ):
-            callback = function_body(NATIVE, signature)
-            self.assertIn("request_id = (uint32_t)(uintptr_t)argument", callback)
-            self.assertIn(".request_id = request_id", callback)
-            self.assertIn("diagnostic_callback_connection_generation", callback)
-
-        descriptor = function_body(NATIVE,
-            "static int gatt_discover_descriptors(void *context, uint16_t handle,")
-        self.assertIn("callback_argument = (void *)(uintptr_t)request_id",
-                      descriptor)
-        write = function_body(NATIVE,
-            "static int gatt_write_cccd(void *context, uint16_t handle,")
-        self.assertIn("diagnostic_command_write_callback", write)
-        self.assertIn("(void *)(uintptr_t)request_id", write)
 
     def test_peer_completed_mtu_is_captured_before_owner_connect_processing(self):
         self.run_scale_owner("test_scale_discovery.c", "mtu")

@@ -26,6 +26,7 @@ unsafe extern "C" fn coffee_scale_selected_locked(out: Option<&mut MaybeUninit<P
 unsafe extern "C" fn coffee_scale_dial_started_locked(generation: u32, peer: &Peer) {
     unsafe { locked(|o| o.dial_started(generation, *peer)) }
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_peer_locked(kind: &mut u8, address: &mut [u8; 6]) -> bool {
     unsafe { locked(|o| o.peer(kind, address)) }

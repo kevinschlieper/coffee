@@ -250,7 +250,19 @@ impl Manager<'_> {
         self.io(CLOCK);
         event.received_us = self.turn.now_us;
         self.record(&event);
-        self.io(READBACK);
+        #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
+        {
+            let connection = self.turn.link.connection;
+            let descriptor = self.turn.handles.cccd;
+            let generation = with_lifecycle(|owner| owner.begin_readback(connection, descriptor));
+            if generation != 0 {
+                self.turn.generation = generation;
+                let status = self.io(READBACK);
+                if status != 0 {
+                    with_lifecycle(|owner| owner.read_failed(generation, connection, status));
+                }
+            }
+        }
     }
 
     #[inline(never)]

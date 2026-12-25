@@ -245,7 +245,14 @@ static void mtu(void) {
     assert(!coffee_scale_record_mtu_locked(0, 40, att, att, 100, 8));
     assert(!coffee_scale_record_mtu_locked(0, 41, 5, att, 100, 9));
     assert(!coffee_scale_record_mtu_locked(0, 41, att, att, 22, 10));
-    assert(coffee_scale_record_mtu_locked(0, 41, att, att, 100, 11));
+    coffee_radio_link_t update = { .kind = COFFEE_RADIO_RX_PEER, .source = att, .channel = att,
+        .generation = 40, .mtu = 100, .received_us = 11 };
+    accept_callback = true;
+    coffee_scale_queue_callback(&update);
+    assert(!signals);
+    update.generation = 41;
+    coffee_scale_queue_callback(&update);
+    assert(signals == 1 && callback_time == 11);
     assert(coffee_scale_finish_connection_locked(0, 41, true));
     assert(coffee_scale_record_mtu_locked(0, 41, att, att, 100, 12));
     assert(!coffee_scale_record_mtu_locked(0, 41, att, att, 101, 13));
@@ -304,6 +311,14 @@ static void probe(void) {
     queue_accepts = true;
     assert(coffee_scale_probe(command, &id) == SCALE_QUEUED && id == 2 && signals == 2);
     assert(coffee_scale_probe_start_locked(command, 2, true, -1, &handle, &generation));
+    coffee_radio_link_t delayed = { .kind = COFFEE_RADIO_RX_DESCRIPTOR,
+        .subkind = COFFEE_RADIO_PROBE_DESC, .connection = 7, .request_id = 1 };
+    accept_callback = true;
+    coffee_scale_queue_callback(&delayed);
+    assert(!delayed.generation);
+    delayed.request_id = 2;
+    coffee_scale_queue_callback(&delayed);
+    assert(delayed.generation == 2);
     assert(!coffee_scale_probe_generation_locked(1, 7));
     assert(!coffee_scale_probe_finish_locked(1, 7, 2, 0, 23));
     assert(coffee_scale_probe_matches_locked(command, 2, 7, 2));
@@ -323,7 +338,7 @@ static void probe(void) {
     assert(!descriptor && !value && view.state == COFFEE_SCALE_DIAG_STATE_UNKNOWN);
     expected_probe = mtu;
     expected_id = 3;
-    assert(coffee_scale_probe(mtu, &id) == SCALE_QUEUED && id == 3 && signals == 3);
+    assert(coffee_scale_probe(mtu, &id) == SCALE_QUEUED && id == 3 && signals == 5);
     assert(coffee_scale_probe_start_locked(mtu, id, true, -1, &handle, &generation));
     assert(!coffee_scale_probe_finish_locked(2, 7, 2, 0, 17));
     assert(coffee_scale_probe_finish_locked(3, 7, 3, 0, 247));
@@ -337,7 +352,7 @@ static void probe(void) {
     assert(coffee_scale_readback_begin_locked(7, 12) == 3);
     assert(!coffee_scale_readback_begin_locked(7, 12));
     assert(coffee_scale_probe_busy_locked());
-    assert(coffee_scale_probe(mtu, &id) == SCALE_REFUSED && signals == 3);
+    assert(coffee_scale_probe(mtu, &id) == SCALE_REFUSED && signals == 5);
     coffee_scale_readback_t response = { .connection = 7, .attribute = 11 };
     coffee_scale_readback_result_locked(3, &response, true, false);
     coffee_scale_readback_result_locked(3, &response, false, false);
@@ -427,7 +442,18 @@ static void fence(void) {
     assert(notices.copies_failed == 1 && notices.handoffs_failed == 1 && notices.reason == 6);
     assert(notices.length == UINT16_MAX && notices.attribute == 11);
     assert(!coffee_scale_disconnected_locked(0, 41, 0));
+    // A dropped disconnect must still fence callbacks immediately. A
+    // delayed disconnect for the previous generation cannot fence this one.
+    accept_callback = false;
+    coffee_radio_link_t disconnect = { .kind = COFFEE_RADIO_LINK_DISCONNECT, .generation = 41 };
+    coffee_scale_queue_callback(&disconnect);
     assert(coffee_scale_link_locked().ready);
+    disconnect.generation = 42;
+    coffee_scale_queue_callback(&disconnect);
+    assert(coffee_scale_link_locked().disconnecting);
+    unsigned copied = copies;
+    coffee_scale_receive(42, 0, 11, bytes, sizeof(bytes));
+    assert(copies == copied);
 }
 
 static void recovery(void) {

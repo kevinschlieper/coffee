@@ -43,15 +43,6 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             copy.connection = event->connect.conn_handle;
             copy.generation = (uint32_t)(uintptr_t)argument;
 #ifdef COFFEE_BLE_ATT_RX_DIAG
-            if (copy.status == 0) {
-                portENTER_CRITICAL(&owner_mux);
-                if (copy.connection != BLE_HS_CONN_HANDLE_NONE &&
-                    coffee_scale_lifecycle_pending_locked(copy.generation)) {
-                    (void)coffee_scale_att_trace_connected(copy.connection, copy.generation,
-                        copy.received_us);
-                }
-                portEXIT_CRITICAL(&owner_mux);
-            }
             link_diag_record_actual_event(COFFEE_SCALE_LINK_DIAG_CONNECT, copy.connection,
                 copy.generation, copy.status, copy.received_us);
 #endif
@@ -64,11 +55,8 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             copy.generation = generation;
             copy.channel = event->mtu.channel_id;
             copy.mtu = event->mtu.value;
-            portENTER_CRITICAL(&owner_mux);
-            bool recorded = coffee_scale_record_mtu_locked(copy.connection, generation,
-                copy.channel, BLE_L2CAP_CID_ATT, copy.mtu, copy.received_us);
-            portEXIT_CRITICAL(&owner_mux);
-            if (recorded) coffee_scale_queue_callback(&copy);
+            copy.source = BLE_L2CAP_CID_ATT;
+            coffee_scale_queue_callback(&copy);
             break;
         }
         case BLE_GAP_EVENT_DISCONNECT:
@@ -77,15 +65,6 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             copy.connection = event->disconnect.conn.conn_handle;
             copy.generation = (uint32_t)(uintptr_t)argument;
             copy.received_us = (uint64_t)esp_timer_get_time();
-            portENTER_CRITICAL(&owner_mux);
-#ifdef COFFEE_BLE_ATT_RX_DIAG
-            (void)coffee_scale_att_trace_disconnected(copy.received_us, copy.connection,
-                copy.generation, (uint16_t)copy.status);
-#endif
-            if (coffee_scale_fence_locked(copy.connection, copy.generation)) {
-                (void)coffee_scale_peer_locked(&copy.address_type, copy.address);
-            }
-            portEXIT_CRITICAL(&owner_mux);
             coffee_scale_queue_callback(&copy);
             break;
 #ifdef COFFEE_BLE_ATT_RX_DIAG

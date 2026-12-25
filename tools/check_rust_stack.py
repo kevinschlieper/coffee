@@ -266,10 +266,8 @@ DIAGNOSTICS = {
     "coffee_scale_link_diag_snapshot",
     "coffee_scale_link_diag_sort_snapshot",
     "coffee_scale_link_diag_status",
-    "coffee_scale_att_trace_bind_birth",
+    "coffee_scale_birth",
     "coffee_scale_att_trace_complete_copy",
-    "coffee_scale_att_trace_connected",
-    "coffee_scale_att_trace_disconnected",
     "coffee_scale_att_trace_finish_packet",
     "coffee_scale_att_trace_generation",
     "coffee_scale_att_trace_read",
@@ -284,12 +282,11 @@ DIAGNOSTICS = {
     "coffee_scale_att_trace_stop",
     "coffee_scale_att_trace_storage",
     "coffee_scale_att_trace_storage_failed",
-    "coffee_scale_ingress_locked", "coffee_scale_lifecycle_pending_locked",
-    "coffee_scale_readback_begin_locked", "coffee_scale_readback_result_locked",
+    "coffee_scale_ingress_locked",
+    "coffee_scale_readback_result_locked",
     "coffee_scale_readback_snapshot_locked",
     "coffee_scale_probe",
     "coffee_scale_probe_snapshot_locked",
-    "coffee_scale_probe_generation_locked",
 }
 OTA_COMMON = {"coffee_usb_ota_poc_record_valid", "coffee_ota_record_crc32",
               "coffee_ota_record_valid"}
@@ -383,7 +380,6 @@ ROOTS = OTA_COMMON | {
     "coffee_bookoo_timer_phase_observe",
     "coffee_bookoo_timer_reason_name",
     "coffee_bookoo_timer_state_name",
-    "coffee_scale_record_mtu_locked",
     "coffee_scale_receive",
     "coffee_scale_notifications_locked",
     "coffee_scale_lifecycle_snapshot_locked",
@@ -391,7 +387,6 @@ ROOTS = OTA_COMMON | {
     "coffee_scale_startup_timeout_us",
     "coffee_scale_candidates_locked",
     "coffee_scale_configure",
-    "coffee_scale_peer_locked",
     "coffee_scale_scan", "coffee_scale_select",
     "coffee_scale_queue_callback", "coffee_scale_drops_locked",
     "coffee_scale_selected_locked",
@@ -464,7 +459,6 @@ ROOTS = OTA_COMMON | {
     "coffee_scale_handoff_push",
     "coffee_scale_gatt_status_locked",
     "coffee_scale_link_locked", "coffee_scale_sample_locked",
-    "coffee_scale_fence_locked",
 }
 # All accepted instructions other than control flow, stores and ENTRY either
 # write their first operand or leave integer registers unchanged.

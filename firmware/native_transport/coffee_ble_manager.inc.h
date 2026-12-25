@@ -89,12 +89,10 @@ int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn,
     case COFFEE_RADIO_TERMINATE:
         return COFFEE_BLE_TERMINATE(turn->link.connection, turn->link.generation,
             COFFEE_SCALE_LINK_DIAG_ORIGIN_RECONNECT_ERROR, BLE_ERR_REM_USER_CONN_TERM);
+#ifdef COFFEE_BLE_ATT_RX_DIAG
     case COFFEE_RADIO_READBACK:
-#ifdef COFFEE_BLE_ATT_RX_DIAG
-        start_cccd_readback(turn->link.connection, turn->handles.cccd);
-#endif
-        break;
-#ifdef COFFEE_BLE_ATT_RX_DIAG
+        return ble_gattc_read(turn->link.connection, turn->handles.cccd,
+            cccd_readback_callback, (void *)(uintptr_t)turn->generation);
     case COFFEE_RADIO_EXCHANGE_PROBE:
         return ble_gattc_exchange_mtu(turn->link.connection, diagnostic_mtu_callback,
             (void *)(uintptr_t)turn->link.request_id);

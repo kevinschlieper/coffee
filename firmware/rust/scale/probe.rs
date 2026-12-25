@@ -237,6 +237,20 @@ impl Owner {
         v.generation
     }
 
+    #[cfg(any(feature = "ble-diagnostics", feature = "scale-host"))]
+    pub(super) fn read_failed(&mut self, generation: u32, connection: u16, status: i32) {
+        self.read_result(
+            generation,
+            ReadResult {
+                connection,
+                status,
+                ..Readback::EMPTY.result
+            },
+            false,
+            true,
+        );
+    }
+
     pub(super) fn read_result(
         &mut self,
         generation: u32,

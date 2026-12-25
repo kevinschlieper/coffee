@@ -56,6 +56,7 @@ unsafe extern "C" fn coffee_scale_link_diag_current_locked(
     unsafe { locked(|o| o.diagnostic_current(handle, generation, pending)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_lifecycle_pending_locked(generation: u32) -> bool {
     unsafe { locked(|o| o.current(generation)) }
@@ -279,6 +280,7 @@ unsafe extern "C" fn coffee_scale_finish_connection_locked(
     unsafe { locked(|o| o.finish_connection(handle, generation, success)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_record_mtu_locked(
     handle: u16,
@@ -304,6 +306,7 @@ unsafe extern "C" fn coffee_scale_peer_mtu_locked(
     mtu
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_fence_locked(handle: u16, generation: u32) -> bool {
     unsafe { locked(|o| o.link.fence(handle, generation)) }

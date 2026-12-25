@@ -74,6 +74,7 @@ unsafe extern "C" fn coffee_scale_probe_snapshot_locked(
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_probe_generation_locked(id: u32, connection: u16) -> u32 {
     unsafe { locked(|o| o.probe.generation(id, connection)) }
@@ -113,6 +114,7 @@ unsafe extern "C" fn coffee_scale_probe_descriptor_locked(
     unsafe { locked(|o| o.probe_descriptor(id, connection, generation, handle)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_readback_begin_locked(connection: u16, descriptor: u16) -> u32 {
     unsafe { locked(|o| o.begin_readback(connection, descriptor)) }

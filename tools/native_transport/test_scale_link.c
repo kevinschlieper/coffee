@@ -436,6 +436,18 @@ static int service(uint8_t command, coffee_radio_turn_t *turn,
         assert(seen.command == 16 && stages == 5);
         assert(coffee_scale_notification_route(true, 8, seen.notify, 8, 9, true)
                == COFFEE_SCALE_GATT_NOTIFY_ACCEPTED);
+        coffee_scale_readback_t result;
+        coffee_scale_readback_snapshot_locked(&result);
+        assert(turn->generation == 42 && result.connection == 8 && result.started && !result.seen);
+        if (scenario == EARLY) {
+            ++ready;
+            return BROKEN;
+        }
+        result.attribute = turn->handles.cccd;
+        result.length = 2;
+        result.value[0] = 1;
+        result.status = 0;
+        coffee_scale_readback_result_locked(turn->generation, &result, true, false);
         if (scenario == LOCAL || scenario == TIMER_EXPIRED) start_writes();
         ++ready;
         return 0;
@@ -464,6 +476,11 @@ int main(void) {
         assert(coffee_scale_lifecycle_request_start_locked(100));
         coffee_scale_task(&driver);
         assert(tares == (scenario == LOCAL));
+        if (scenario == EARLY) {
+            coffee_scale_readback_t reply;
+            coffee_scale_readback_snapshot_locked(&reply);
+            assert(reply.started && reply.seen && reply.status == BROKEN);
+        }
         if (scenario == INVALID_CALLBACK) {
             assert(cursor == 2 && !streams && !retries);
             assert(scale_view().status.state == COFFEE_SCALE_FAILED);

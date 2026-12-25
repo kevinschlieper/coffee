@@ -222,7 +222,9 @@ typedef struct {
     uint8_t value[2];
     bool started, seen;
 } coffee_scale_readback_t;
+#ifndef __XTENSA__
 uint32_t coffee_scale_readback_begin_locked(uint16_t connection, uint16_t descriptor);
+#endif
 void coffee_scale_readback_result_locked(uint32_t generation,
     const coffee_scale_readback_t *result, bool has_attribute, bool submission);
 void coffee_scale_readback_snapshot_locked(coffee_scale_readback_t *out);
@@ -237,8 +239,8 @@ bool coffee_scale_probe_start_locked(uint32_t kind, uint32_t id, bool available,
 void coffee_scale_probe_reject_locked(uint32_t id, int32_t error);
 #endif
 void coffee_scale_probe_snapshot_locked(coffee_scale_diag_probe_t *out, uint16_t *mtu, uint16_t *cccd);
-uint32_t coffee_scale_probe_generation_locked(uint32_t id, uint16_t connection);
 #ifndef __XTENSA__
+uint32_t coffee_scale_probe_generation_locked(uint32_t id, uint16_t connection);
 bool coffee_scale_probe_matches_locked(uint32_t kind, uint32_t id, uint16_t connection,
     uint32_t generation);
 bool coffee_scale_probe_finish_locked(uint32_t id, uint16_t connection,

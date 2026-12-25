@@ -69,17 +69,6 @@ static int queue_descriptor_discovery_event(uint16_t handle,
     return 0;
 }
 
-#ifdef COFFEE_BLE_ATT_RX_DIAG
-static uint32_t diagnostic_callback_connection_generation(
-        uint16_t connection, uint32_t request_id) {
-    uint32_t generation = 0;
-    portENTER_CRITICAL(&owner_mux);
-    generation = coffee_scale_probe_generation_locked(request_id, connection);
-    portEXIT_CRITICAL(&owner_mux);
-    return generation;
-}
-#endif
-
 static int descriptor_discovery_callback(uint16_t handle,
         const struct ble_gatt_error *error, uint16_t characteristic_handle,
         const struct ble_gatt_dsc *descriptor, void *argument) {
@@ -95,8 +84,7 @@ static int diagnostic_command_descriptor_callback(uint16_t handle,
     uint32_t request_id = (uint32_t)(uintptr_t)argument;
     return queue_descriptor_discovery_event(handle, error,
         characteristic_handle, descriptor,
-        diagnostic_callback_connection_generation(handle, request_id),
-        request_id, true);
+        0, request_id, true);
 }
 #endif
 
@@ -143,8 +131,6 @@ static int diagnostic_mtu_callback(uint16_t connection,
         .kind = EVENT_DIAG_MTU_COMPLETE,
         .status = error == NULL ? -1 : error->status,
         .connection = connection,
-        .generation =
-            diagnostic_callback_connection_generation(connection, request_id),
         .request_id = request_id,
         .value = mtu,
         .received_us = (uint64_t)esp_timer_get_time(),
@@ -163,8 +149,6 @@ static int diagnostic_command_write_callback(uint16_t connection,
         .subkind = WRITE_DIAG_COMMAND_SUBSCRIBE,
         .status = error == NULL ? -1 : error->status,
         .connection = connection,
-        .generation =
-            diagnostic_callback_connection_generation(connection, request_id),
         .request_id = request_id,
         .received_us = (uint64_t)esp_timer_get_time(),
     };
@@ -192,21 +176,6 @@ static int cccd_readback_callback(uint16_t connection,
     return 0;
 }
 
-static void start_cccd_readback(uint16_t connection, uint16_t descriptor) {
-    portENTER_CRITICAL(&owner_mux);
-    uint32_t generation = coffee_scale_readback_begin_locked(connection, descriptor);
-    portEXIT_CRITICAL(&owner_mux);
-    if (!generation) return;
-
-    int status = ble_gattc_read(connection, descriptor,
-        cccd_readback_callback, (void *)(uintptr_t)generation);
-    if (status != 0) {
-        const coffee_scale_readback_t result = { .status = status, .connection = connection };
-        portENTER_CRITICAL(&owner_mux);
-        coffee_scale_readback_result_locked(generation, &result, false, true);
-        portEXIT_CRITICAL(&owner_mux);
-    }
-}
 #endif
 
 // Wi-Fi can synchronously log a failed coexistence request on this task

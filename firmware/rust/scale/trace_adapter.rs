@@ -83,11 +83,13 @@ unsafe extern "C" fn coffee_scale_att_trace_generation(handle: u16) -> u32 {
     unsafe { locked(|s| s.generation(handle)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_connected(h: u16, g: u32, now: u64) -> bool {
     unsafe { locked(|s| s.connect(h, g, now, false)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_bind_birth(h: u16, g: u32, now: u64) -> bool {
     unsafe { locked(|s| s.connect(h, g, now, true)) }
@@ -171,6 +173,7 @@ unsafe extern "C" fn coffee_scale_att_trace_stop(now: u64) -> bool {
     unsafe { locked(|s| s.stop(now)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_disconnected(
     now: u64,

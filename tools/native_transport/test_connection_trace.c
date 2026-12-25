@@ -16,11 +16,11 @@ static unsigned owner_mux, queued;
 static uint64_t now;
 #define BLE_HS_CONN_HANDLE_NONE UINT16_MAX
 #define BLE_GAP_EVENT_CONNECT 1
-#define EVENT_CONNECT 2
+#define EVENT_CONNECT COFFEE_RADIO_LINK_BEGIN
 #define COFFEE_BLE_ATT_RX_DIAG 1
 #define portENTER_CRITICAL(m) do { assert(!*(m)); *(m) = 1; } while (0)
 #define portEXIT_CRITICAL(m) do { assert(*(m)); *(m) = 0; } while (0)
-static uint64_t esp_timer_get_time(void) { assert(!owner_mux); return now; }
+uint64_t coffee_scale_received_us(void) { assert(!owner_mux); return now; }
 struct ble_gap_event { struct { int status; uint16_t conn_handle; } connect; };
 #include "scale_manager.h"
 typedef coffee_radio_link_t callback_event_t;
@@ -38,11 +38,15 @@ static int ble_gap_conn_find(uint16_t handle, struct ble_gap_conn_desc *desc) {
     return 0;
 }
 #include "link.inc"
-void coffee_scale_queue_callback(callback_event_t *event) {
+void coffee_scale_lifecycle_enter(void) { portENTER_CRITICAL(&owner_mux); }
+void coffee_scale_leave(void) { portEXIT_CRITICAL(&owner_mux); }
+void coffee_scale_signal_manager(void) { assert(!owner_mux); }
+bool coffee_scale_send_callback(const callback_event_t *event) {
     assert(!owner_mux && event->kind == EVENT_CONNECT);
     if (event->generation == 30)
         assert(read_trace().connected_at_us == now);
     ++queued;
+    return true;
 }
 #include "birth.inc"
 static void connected(struct ble_gap_event *event, uint32_t generation) {

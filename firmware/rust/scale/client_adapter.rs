@@ -28,6 +28,18 @@ pub(super) fn timer<T>(f: impl FnOnce(&Owner, &mut timer::Owner, &mut timer::Que
     manager(|owner| unsafe { timer::adapter::locked(|timer, events| f(owner, timer, events)) })
 }
 
+#[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
+pub(super) fn trace<T>(f: impl FnOnce(&mut Owner, &mut super::trace::Trace) -> T) -> T {
+    // SAFETY: the trace metadata and lifecycle share owner_mux.
+    manager(|owner| unsafe { super::trace_adapter::locked(|trace| f(owner, trace)) })
+}
+
+#[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_scale_birth(handle: u16, generation: u32) {
+    super::manager::trace_connection(handle, generation, super::start_adapter::now(), true);
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn coffee_scale_configure(kind: u8, text: &[u8; 17]) -> ResultCode {
     client::configure(kind, text)

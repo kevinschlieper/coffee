@@ -92,12 +92,14 @@ bool coffee_scale_att_trace_arm(uint32_t capture_id, uint64_t now_us, uint32_t d
 bool coffee_scale_att_trace_set_storage(
     coffee_scale_att_trace_record_t *records,
     uint16_t capacity);
+#ifndef __XTENSA__
 bool coffee_scale_att_trace_connected(uint16_t connection_handle,
                                       uint32_t connection_generation,
                                       uint64_t now_us);
 bool coffee_scale_att_trace_bind_birth(uint16_t connection_handle,
                                        uint32_t connection_generation,
                                        uint64_t now_us);
+#endif
 uint64_t coffee_scale_att_trace_reserve_packet(
     uint64_t time_us, uint8_t direction,
     uint16_t connection_handle, uint32_t connection_generation, uint16_t cid,
@@ -109,11 +111,11 @@ uint64_t coffee_scale_att_trace_receive_fault(
     int32_t result);
 bool coffee_scale_att_trace_finish_packet(uint64_t cookie, int32_t result);
 bool coffee_scale_att_trace_stop(uint64_t now_us);
+#ifndef __XTENSA__
 bool coffee_scale_att_trace_disconnected(uint64_t now_us,
                                         uint16_t connection_handle,
                                         uint32_t connection_generation,
                                         uint16_t status);
-#ifndef __XTENSA__
 bool coffee_scale_att_trace_expire(uint64_t now_us);
 bool coffee_scale_att_trace_next_deadline(
     uint64_t *deadline_us);

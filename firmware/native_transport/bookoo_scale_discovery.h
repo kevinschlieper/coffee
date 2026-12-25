@@ -26,8 +26,8 @@ bool coffee_scale_configure_locked(const ble_addr_t *peer);
 #endif
 bool coffee_scale_selected_locked(ble_addr_t *out);
 // Both outputs are zero when no peer is attached.
-bool coffee_scale_peer_locked(uint8_t *type, uint8_t address[6]);
 #ifndef __XTENSA__
+bool coffee_scale_peer_locked(uint8_t *type, uint8_t address[6]);
 void coffee_scale_dial_started_locked(uint32_t generation, const ble_addr_t *peer);
 #endif
 uint8_t coffee_scale_candidates_locked(scale_candidate_t out[COFFEE_BLE_MAX_CANDIDATES],
@@ -42,20 +42,12 @@ bool coffee_scale_reserve_selection_locked(uint8_t id, uint32_t generation,
     scale_candidate_t *out);
 void coffee_scale_submitted_locked(bool accepted);
 bool coffee_scale_manual_queued_locked(void);
-#endif
-#ifndef __XTENSA__
 uint8_t coffee_scale_next_discovery_locked(uint64_t now, ble_addr_t *target);
-#endif
-#ifndef __XTENSA__
 bool coffee_scale_waiting_locked(void);
 uint8_t coffee_scale_resume_locked(uint64_t now, ble_addr_t *target);
-#endif
-#ifndef __XTENSA__
 uint32_t coffee_scale_scan_begin_locked(int32_t *duration_ms);
 bool coffee_scale_scan_observe_locked(uint32_t generation, const scale_candidate_t *candidate);
 void coffee_scale_scan_error_locked(int error, uint64_t now);
-#endif
-#ifndef __XTENSA__
 bool coffee_scale_scan_finish_locked(uint32_t generation, int error, uint64_t now,
     ble_addr_t *target);
 #endif

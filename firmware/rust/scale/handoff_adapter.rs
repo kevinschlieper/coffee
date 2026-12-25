@@ -138,9 +138,11 @@ mod ingress {
         if event.received_us == 0 {
             event.received_us = coffee_scale_received_us();
         }
+        if !crate::scale::manager::ingress(event) {
+            return;
+        }
         if !coffee_scale_send_callback(event) {
-            let advertisement = crate::scale::manager::advertisement(event.kind);
-            manager(|owner| owner.losses.missed(advertisement, event.received_us));
+            crate::scale::manager::missed(event);
         }
         coffee_scale_signal_manager();
     }

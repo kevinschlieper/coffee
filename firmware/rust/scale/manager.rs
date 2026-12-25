@@ -39,8 +39,67 @@ impl crate::snapshots::RadioRequest {
     }
 }
 
-pub(super) fn advertisement(kind: u8) -> bool {
-    kind == LINK_ADVERTISEMENT
+// The callback can run before the queued connect or disconnect reaches
+// the manager. Fence the live generation here, even if the queue is full.
+pub(super) fn ingress(event: &mut crate::snapshots::RadioLink) -> bool {
+    let handle = event.connection;
+    let generation = event.generation;
+    match (event.kind, event.subkind) {
+        (RX_PEER, _) => {
+            return with_lifecycle(|owner| {
+                owner.record_mtu(
+                    handle,
+                    generation,
+                    event.channel,
+                    event.source,
+                    event.mtu,
+                    event.received_us,
+                )
+            });
+        }
+        (LINK_DISCONNECT, _) => {
+            let mut fence = |owner: &mut super::lifecycle::Owner| {
+                if owner.link.fence(handle, generation) {
+                    owner.peer(&mut event.address_type, &mut event.address);
+                }
+            };
+            #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
+            super::client_adapter::trace(|owner, trace| {
+                trace.disconnect(event.received_us, handle, generation, event.status as u16);
+                fence(owner);
+            });
+            #[cfg(all(target_arch = "xtensa", not(feature = "ble-diagnostics")))]
+            with_lifecycle(|owner| fence(owner));
+        }
+        #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
+        (LINK_BEGIN, _) if event.status == 0 => {
+            trace_connection(handle, generation, event.received_us, false);
+        }
+        #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
+        (PROBE_MTU_COMPLETE, _) | (RX_DESCRIPTOR, PROBE_DESC) | (RX_WRITE, PROBE_WRITE) => {
+            event.generation =
+                with_lifecycle(|owner| owner.probe.generation(event.request_id, handle));
+        }
+        _ => {}
+    }
+    true
+}
+
+#[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
+pub(super) fn trace_connection(handle: u16, generation: u32, at: u64, birth: bool) {
+    super::client_adapter::trace(|owner, trace| {
+        if handle != u16::MAX && owner.current(generation) {
+            trace.connect(handle, generation, at, birth);
+        }
+    });
+}
+
+pub(super) fn missed(event: &crate::snapshots::RadioLink) {
+    with_lifecycle(|owner| {
+        owner
+            .losses
+            .missed(event.kind == LINK_ADVERTISEMENT, event.received_us)
+    });
 }
 
 pub(super) type Batch = [RawFrame; CAPACITY];
