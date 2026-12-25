@@ -176,6 +176,45 @@ def _digest_literals(p, pc):
         "62e6f13b53d67fdd780e20d89a6e8ee503b197ac16ac3f1d2571c147fdd324c9")
 
 
+def _capture_writer_literals(p, pc):
+    """Distinguish two storage call targets from a possible IDF log load.
+
+    The high half of coffee_file_write followed by the failure handler
+    can encode L32R. Check both aligned words and the actual loads and
+    calls in the linked writer. No instruction in a function is exempt.
+    """
+    base = pc - 2
+    if base % 4 or any(a < base + 8 and base < a + size
+                       for a, (size, _) in p.symbols.items()):
+        return False
+    if any(base <= entry < base + 8 for entry in p.frames):
+        return False
+    targets = ("coffee_file_write", "coffee::storage::failures::capture")
+    if p.words(p.elf, base, 8) != [p.by_name[name][0] for name in targets]:
+        return False
+    name = "<coffee::storage::logs::Writer>::capture"
+    start, size = p.by_name[name]
+    if p.frames.get(start) != {128} or size != 898:
+        return False
+    body = reference_body(p, start, size, name, 128, pc, "storage capture")
+    for offset, word, gap in ((0x210, base, 11), (0x33d, base + 4, 13)):
+        site = start + offset
+        load = body.get(site)
+        if (not load or load[1] != "l32r" or load[2][0] != "a8"
+                or int(load[2][1].split()[0], 16) != word):
+            return False
+        site = load[0]
+        call = start + offset + gap
+        while site < call:
+            move = body.get(site)
+            if (not move or move[1] not in ("mov.n", "l32i.n") or move[2][0] == "a8"):
+                return False
+            site = move[0]
+        if site != call or body.get(call, (0,))[1:] != ("callx8", ["a8"]):
+            return False
+    return True
+
+
 def _statistics_keys(p, pc):
     """Check a load pattern straddling date_label and month_label pointers.
 
@@ -468,6 +507,9 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
         # only if all branches decode without overlap or unresolved jumps.
         owners = [(start, size, name) for start, (size, name) in p.symbols.items()
                   if start <= pc < start + size]
+        if (not owners and context == "IDF log" and target == "vprintf_null"
+                and _capture_writer_literals(p, pc)):
+            continue
         if (not owners and context == "TLS" and target == "pthread_key_create"
                 and (_sdio_masks(p, pc) or _nvs_load_error(p, pc) or _statistics_keys(p, pc))):
             continue
