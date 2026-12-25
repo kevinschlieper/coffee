@@ -151,6 +151,10 @@ static mp_obj_t coffee_uart_recipe_revise(size_t n_args,
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_uart_recipe_revise_obj,
     10, 17, coffee_uart_recipe_revise);
 
+// As for enqueue_command, keep each result branch visible in the ELF.
+#ifdef ESP_PLATFORM
+__attribute__((optimize("no-jump-tables")))
+#endif
 static mp_obj_t coffee_uart_recipe_profile_save(size_t n_args, const mp_obj_t *args) {
     (void)n_args;
     coffee_shot_recipe_input_t recipe = {};
