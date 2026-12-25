@@ -384,7 +384,7 @@ ROOTS = OTA_COMMON | {
     "coffee_db_start", "coffee_data_plane_storage_failure_diagnostics",
     "coffee_data_plane_shot_submit", "coffee_db_query",
     "coffee_data_plane_stop_learning_status",
-    "coffee_target_read", "coffee_target_begin", "coffee_target_profile",
+    "coffee_target_begin", "coffee_target_profile",
     "coffee_data_plane_log_files", "coffee_data_plane_request_log_range",
     "coffee_job_read", "coffee_job_page",
     "coffee_db_fit_begin", "coffee_db_fit_next",

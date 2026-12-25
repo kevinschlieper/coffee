@@ -1027,9 +1027,11 @@ bool coffee_data_plane_pump_flow_shot_fit(const char *shot_id,
 bool coffee_data_plane_pump_flow_learning_commit(const char *shot_id,
     uint32_t expected_revision,
     const coffee_pump_flow_learning_state_t *learning);
+#ifndef ESP_PLATFORM
 // Caller holds the data-plane lock. Both target outputs are optional.
 // The return value indicates a brew profile installed by the workspace.
 bool coffee_target_read(float *brew, float *steam);
+#endif
 bool coffee_target_profile(float celsius, bool steam);
 uint32_t coffee_target_begin(float celsius, bool started, uint8_t **retired);
 

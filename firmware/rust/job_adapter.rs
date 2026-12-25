@@ -119,6 +119,7 @@ pub(crate) unsafe fn targets_locked() -> (f32, f32, bool) {
     unsafe { locked(|jobs| jobs.targets.snapshot()) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_target_read(
     brew: Option<&mut MaybeUninit<f32>>,
