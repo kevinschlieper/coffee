@@ -43,6 +43,30 @@ class FirmwareReceiptTests(unittest.TestCase):
                         return section[4] + address - section[3]
                 self.fail(f"missing allocated byte at {address:#x}")
 
+            # Rust now passes the two PSRAM sizes to the boot allocator.
+            # Shorten each actual reservation by one byte without changing
+            # any task frame, driver entry address or CALL8 instruction.
+            boot = "coffee_data_plane_start"
+            assembly = task._disassemble_blocks(owner.objdump, copy, (*owner.by_name[boot], boot))
+            probes = {}
+            for line in assembly.splitlines():
+                insn = task.check_rust_stack.INSTRUCTION.match(line)
+                if insn and insn[3] == "l32r" and insn[4].startswith("a12,"):
+                    address = int(insn[4].split(",")[1].split()[0], 16)
+                    slot = offset(address)
+                    size = int.from_bytes(raw[slot:slot + 4], "little")
+                    probes.setdefault(size, set()).add(slot)
+            changed = copy.with_suffix(".short")
+            for kind, size in platform.io.STORAGE_RESERVATIONS.items():
+                with self.subTest(reservation=kind):
+                    modified = raw.copy()
+                    self.assertIn(size, probes)
+                    for slot in probes[size]:
+                        modified[slot:slot + 4] = (size - 1).to_bytes(4, "little")
+                    changed.write_bytes(modified)
+                    with self.assertRaisesRegex(ValueError, f"unverified storage reservation {kind}:"):
+                        task._verify_storage_allocations(owner.objdump, changed, symbols)
+
             # Redirect just the second ROM recycler slot. The first
             # diagnostic and all linked function frames are unchanged.
             slot = offset(owner.by_name["wdev_funcs_init"][0] + 0x221)

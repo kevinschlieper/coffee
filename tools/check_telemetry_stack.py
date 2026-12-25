@@ -73,8 +73,8 @@ def verify_port_layout(objdump, elf, symbols, *, recovery=False):
           f"area, {IRQ_STACK_BYTES} B exception frame, {CANARY_BYTES} B canary reserve")
 
 
-def _created_tasks(assembly, create):
-    """Read task arguments assembled in the basic block ending at CALL8.
+def _call_arguments(assembly, callee):
+    """Read arguments assembled in the basic block ending at CALL8.
 
     Forget all registers at any split, join or discontinuity, including
     alignment gaps. Do not infer a value from a different predecessor.
@@ -82,7 +82,6 @@ def _created_tasks(assembly, create):
     lines = [m for line in assembly.splitlines() if (m := check_rust_stack.INSTRUCTION.match(line))]
     boundaries = {int(m[4].partition("<")[0].split(",")[-1].strip(), 16) for m in lines
                   if m[3] in check_rust_stack.BRANCHES or m[3] == "j"}
-    found = {}
     pending = {}
     end = 0
     for m in lines:
@@ -94,11 +93,8 @@ def _created_tasks(assembly, create):
         dst = args[0]
         if op in ("call8", "callx8"):
             target = int(dst.split()[0], 16) if op == "call8" else pending.get(dst)
-            if target == create:
-                entry = pending.get("a10")
-                if not entry or entry in found or not pending.get("a12"):
-                    raise ValueError(f"unverified task arguments at {pc:#x}")
-                found[entry] = (pending["a12"], pending.get("a13"), pending.get("a14"))
+            if target == callee:
+                yield pc, pending.copy()
             pending.clear()
         elif op == "l32r":
             # A demangled symbol between the pool address and the loaded
@@ -115,8 +111,32 @@ def _created_tasks(assembly, create):
             pending.pop(dst, None)
         elif op not in check_rust_stack.STORES | {"nop", "nop.n", "memw"}:
             pending.clear()
+
+
+def _created_tasks(assembly, create):
+    found = {}
+    for pc, args in _call_arguments(assembly, create):
+        entry = args.get("a10")
+        if not entry or entry in found or not args.get("a12"):
+            raise ValueError(f"unverified task arguments at {pc:#x}")
+        found[entry] = (args["a12"], args.get("a13"), args.get("a14"))
     return found
 
+
+def _verify_storage_allocations(objdump, elf, symbols):
+    """The Rust launcher requests two PSRAM blocks before starting the task."""
+    start = _select_symbol(symbols, "storage reservations", lambda n: n == "coffee_data_plane_start")
+    reserve = _select_symbol(symbols, "boot allocator", lambda n: n == "coffee_start_reserve")
+    assembly = _disassemble_blocks(objdump, elf, start)
+    sizes = check_platform_stack.io.STORAGE_RESERVATIONS
+    found = {kind: [] for kind in sizes}
+    for _, args in _call_arguments(assembly, reserve[0]):
+        kind = args.get("a10")
+        if kind in sizes:
+            found[kind].append(args.get("a12"))
+    for kind, size in sizes.items():
+        if found[kind] != [size]:
+            raise ValueError(f"unverified storage reservation {kind}: {found[kind]}, expected {size}")
 
 
 def check_path(paths, label, depth, available):
@@ -286,9 +306,8 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
     task = "coffee_uart_supervisor_task"
     platform.charge(task, symbol(task)[0], 0, supervisor, paths)
 
-    table = symbol(io.DRIVER)
-    _verify_callbacks(objdump, elf, table, io.LAYOUT)
-    if application[symbol(io.TASK)[0]][1] != table[0]:
+    _verify_storage_allocations(objdump, elf, symbols)
+    if application[symbol(io.TASK)[0]][1] != 0:
         raise ValueError("unexpected storage task argument")
 
     check_path(paths, "Storage capture JSONL", rust_prefix(io.TASK, io.CYCLE, io.LOG_WRITER + "capture",

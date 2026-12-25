@@ -30,7 +30,9 @@ CARD_SEND = {
 
 
 TASK = "coffee_storage_task"
-DRIVER = "coffee_start_storage::layout"
+# boot_resources.h SHOTS (the owned Block, including I/O and query
+# scratch) and JSON (detached reply). Check the actual allocator calls.
+STORAGE_RESERVATIONS = {19: 39360, 20: 32768}
 RESERVE = 2048
 WATCH = "coffee_watch_task"
 # Two sibling calls in app_main, before MicroPython creates mp_task.
@@ -146,7 +148,6 @@ CAPTURE_JSON = "<coffee::transport::capture::Record>::jsonl"
 RESOURCE_IO = {"coffee_file_size", "coffee_file_seek", "coffee_file_open", "coffee_file_remove",
                "fwrite", "fflush", "fileno", "fsync", "fclose", "ftell", "fgetc", "fputc", "rename"}
 WORKSPACE = "<coffee::storage::worker_adapter::Workspace>::"
-LAYOUT = [2048, 36744]
 HEALTH = "coffee::storage::health::"
 SD_ADAPTERS = {
     "coffee_sd_bus", "coffee_sd_mount", "coffee_sd_info", "coffee_sd_logs",
