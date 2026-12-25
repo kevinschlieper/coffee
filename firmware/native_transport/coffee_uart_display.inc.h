@@ -226,6 +226,12 @@ static mp_obj_t coffee_uart_display_ready_graph(size_t n_args, const mp_obj_t *a
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_uart_display_ready_graph_obj,
     5, 5, coffee_uart_display_ready_graph);
 
+static uint8_t coffee_display_ui_field(mp_obj_t name) {
+    size_t length;
+    const char *text = mp_obj_str_get_data(name, &length);
+    return coffee_display_field(text, length);
+}
+
 static bool coffee_display_ui_bound_color(mp_obj_t object,
                                           coffee_display_ui_command_t *command) {
     mp_obj_t *items = NULL;
@@ -233,7 +239,7 @@ static bool coffee_display_ui_bound_color(mp_obj_t object,
     if (!coffee_display_ui_sequence(object, &items, &length))
         return coffee_display_ui_color(object, &command->color);
     if ((length != 1 && length != 3) || !mp_obj_is_str(items[0])) return false;
-    command->binding = coffee_display_field(mp_obj_str_get_str(items[0]));
+    command->binding = coffee_display_ui_field(items[0]);
     if (length == 1) {
         command->reserved = 1;
         return command->binding != 0;
@@ -258,7 +264,7 @@ static bool coffee_display_ui_parse_command(mp_obj_t object,
         if (!mp_obj_is_str(items[1]) ||
             (items[2] != mp_const_true && items[2] != mp_const_false)) return false;
         command->opcode = COFFEE_DISPLAY_UI_WHEN;
-        command->binding = coffee_display_field(mp_obj_str_get_str(items[1]));
+        command->binding = coffee_display_ui_field(items[1]);
         args[1] = items[2] == mp_const_true;
         return command->binding != 0;
     }
@@ -289,7 +295,7 @@ static bool coffee_display_ui_parse_command(mp_obj_t object,
     if (coffee_display_ui_name_is(name, "drawValue") && length == 7) {
         if (!mp_obj_is_str(items[1])) return false;
         command->opcode = COFFEE_DISPLAY_UI_TEXT;
-        command->binding = coffee_display_field(mp_obj_str_get_str(items[1]));
+        command->binding = coffee_display_ui_field(items[1]);
         if (!command->binding ||
             !coffee_display_ui_text(items[2], command->payload.text,
                                     sizeof(command->payload.text)) ||

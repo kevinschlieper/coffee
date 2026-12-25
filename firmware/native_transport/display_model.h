@@ -47,14 +47,6 @@ typedef enum {
     COFFEE_DISPLAY_FIELD_COUNT
 } coffee_display_field_t;
 
-static inline unsigned coffee_display_field(const char *name) {
-#define COFFEE_DISPLAY_LOOKUP(field) \
-    if (strcmp(name, #field) == 0) return COFFEE_DISPLAY_FIELD_##field;
-    COFFEE_DISPLAY_FIELDS(COFFEE_DISPLAY_LOOKUP)
-#undef COFFEE_DISPLAY_LOOKUP
-    return 0;
-}
-
 enum { COFFEE_DISPLAY_STANDBY, COFFEE_DISPLAY_READY, COFFEE_DISPLAY_BREW,
        COFFEE_DISPLAY_RESULT, COFFEE_DISPLAY_RECIPES, COFFEE_DISPLAY_HISTORY,
        COFFEE_DISPLAY_PLAN, COFFEE_DISPLAY_STATISTICS };

@@ -434,8 +434,10 @@ fn main() {
         .0;
     let mut constants = String::new();
     let mut count = 1;
+    let mut names = String::new();
     for field in fields.split("X(").skip(1) {
         let name = field.split_once(')').unwrap().0;
+        write!(names, "b{name:?},").unwrap();
         writeln!(
             constants,
             "pub const {}: usize = {count};",
@@ -444,6 +446,8 @@ fn main() {
         .unwrap();
         count += 1;
     }
+    assert!(count <= 256, "binding IDs must fit u8");
+    writeln!(constants, "pub const NAMES: &[&[u8]] = &[{names}];").unwrap();
     sizes.insert("COFFEE_DISPLAY_FIELD_COUNT", count);
     let stages = sizes["COFFEE_RECIPE_PROFILE_STAGES"];
     assert!(source.contains("(COFFEE_RECIPE_PROFILE_STAGES + 2U)"));

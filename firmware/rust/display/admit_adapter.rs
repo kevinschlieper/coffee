@@ -2,6 +2,43 @@
 use super::admit::{self, op::MAX_COMMANDS};
 use crate::snapshots::UiCommand;
 
+// SAFETY: the parser has checked the string type and passes its actual
+// length. Borrow only for this call, before boxing or releasing the GIL.
+unsafe fn with_name<T>(ptr: *const u8, len: usize, op: impl FnOnce(&[u8]) -> T) -> Option<T> {
+    if ptr.is_null() {
+        return None;
+    }
+    Some(op(unsafe { core::slice::from_raw_parts(ptr, len) }))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_display_field(ptr: *const u8, len: usize) -> u8 {
+    unsafe { with_name(ptr, len, admit::binding) }.unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_display_ui_text_valid(
+    ptr: *const u8,
+    len: usize,
+    capacity: usize,
+) -> bool {
+    unsafe { with_name(ptr, len, |value| admit::text(value, capacity)) }.unwrap_or(false)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_display_ui_font_name(
+    ptr: *const u8,
+    len: usize,
+    out: Option<&mut core::mem::MaybeUninit<u8>>,
+) -> bool {
+    let Some(font) = unsafe { with_name(ptr, len, admit::font) }.flatten() else {
+        return false;
+    };
+    let Some(out) = out else { return false };
+    out.write(font);
+    true
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_display_link(buffer: *mut UiCommand, count: usize) -> i32 {
     if buffer.is_null() || !(1..=MAX_COMMANDS).contains(&count) {

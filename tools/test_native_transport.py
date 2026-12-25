@@ -2767,7 +2767,7 @@ int main() {
             path.write_text(witness)
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
                                     "-Werror", "-I", str(CORE_DIR), str(path),
-                                    "-o", str(binary)], text=True, capture_output=True)
+                                    *rust_link_args(), "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)
             self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -3054,7 +3054,7 @@ int main() {
         start = source.index("static bool coffee_display_ui_name_is(")
         ready_start = source.index("\nstatic double coffee_ready_number(", start)
         bound_start = source.index(
-            "\nstatic bool coffee_display_ui_bound_color(", ready_start)
+            "\nstatic uint8_t coffee_display_ui_field(", ready_start)
         parse_start = source.index(
             "\nstatic bool coffee_display_ui_parse_command(", bound_start)
         end = source.index("\nstatic bool coffee_display_ui_geometry_generation(", parse_start)
@@ -3145,10 +3145,6 @@ static const char *mp_obj_str_get_data(mp_obj_t object, size_t *length) {
     *length = fake(object)->length;
     if (fake(object)->kind == FAKE_BYTES)
         return reinterpret_cast<const char *>(fake(object)->data);
-    assert(mp_obj_is_str(object));
-    return fake(object)->text;
-}
-static const char *mp_obj_str_get_str(mp_obj_t object) {
     assert(mp_obj_is_str(object));
     return fake(object)->text;
 }
@@ -3260,6 +3256,11 @@ int main() {
     assert(coffee_display_ui_parse_command(wrap(&when_list), &command, &graph));
     assert(command.opcode == COFFEE_DISPLAY_UI_WHEN);
     assert(command.binding == COFFEE_DISPLAY_FIELD_brew && command.args[1] == 1);
+
+    // A truncated condition used to select the real brew field.
+    brew_field.text="brew\0suffix"; brew_field.length=11;
+    assert(!coffee_display_ui_parse_command(wrap(&when_list), &command, &graph));
+    brew_field.text="brew"; brew_field.length=4;
 
     FakeObject set_color_name = {}; set_color_name.kind=FAKE_STR;
     set_color_name.text="setTextColor"; set_color_name.length=12;
@@ -4270,7 +4271,7 @@ int main(void) {
             path.write_text(witness)
             built = subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra",
                                     "-Werror", "-I", str(CORE_DIR), str(path),
-                                    "-o", str(binary)],
+                                    *rust_link_args(), "-o", str(binary)],
                                    text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)

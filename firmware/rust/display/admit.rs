@@ -11,6 +11,32 @@ use op::*;
 const _: () =
     assert!(size_of::<UiCommand>() == 46 && core::mem::offset_of!(UiCommand, payload) == 22);
 
+// Binding zero denotes a literal. Compare the entire VM string, including
+// any embedded NUL, before admitting a field or font.
+pub(super) fn binding(name: &[u8]) -> u8 {
+    field::NAMES
+        .iter()
+        .position(|&id| id == name)
+        .map_or(0, |i| (i + 1) as u8)
+}
+
+pub(super) fn font(name: &[u8]) -> Option<u8> {
+    const FONTS: [&[u8]; FONT_COUNT as usize] = [
+        b"Font0",
+        b"DejaVu9",
+        b"DejaVu12",
+        b"DejaVu18",
+        b"DejaVu40",
+        b"DejaVu24",
+        b"DejaVu56",
+    ];
+    FONTS.iter().position(|&id| id == name).map(|i| i as u8)
+}
+
+pub(super) fn text(value: &[u8], capacity: usize) -> bool {
+    value.len() < capacity && value.iter().all(|&b| b >= 0x20)
+}
+
 pub(super) struct TaskPlot {
     pub span: u32,
     pub observed: u32,
@@ -52,12 +78,11 @@ impl UiCommand {
     }
 
     fn text_valid(&self) -> bool {
-        for &c in &self.payload {
-            if c < 0x20 {
-                return c == 0;
-            }
-        }
-        false
+        self.payload
+            .iter()
+            .position(|&c| c == 0)
+            .and_then(|end| self.payload.get(..end))
+            .is_some_and(|s| text(s, self.payload.len()))
     }
 
     fn valid(&self, width: u16, height: u16) -> bool {
