@@ -119,6 +119,29 @@ PUMP_CLIENTS = {
     "coffee_data_plane_selected_recipe": _PUMP_LOCK,
     "coffee_data_plane_live_recipe": _PUMP_LOCK,
 }
+# Every control handoff starts at the typed native entry. Commands that
+# hash a request or revoke a client can also visit the SDK or brew task.
+# Keep the separate Rust-only limit on all of them.
+_CONTROL_LOCK = {"coffee_signal_take", "coffee_signal_give"}
+_CONTROL_NOW = _CONTROL_LOCK | {"coffee_brew_tick"}
+_CONTROL_WRITE = _CONTROL_NOW | {"coffee_uart_lock_state", "coffee_control_wait_tick"}
+_CONTROL_HASH = {"coffee_control_hash"}
+_CONTROL_WAKE = {"coffee_data_plane_pump_strength_startup_notify"}
+CONTROL = {
+    "coffee_uart_control_publish_fingerprint": _CONTROL_HASH,
+    "coffee_uart_control_service_fingerprint": _CONTROL_HASH,
+    "coffee_uart_control_open_native": _CONTROL_NOW | _CONTROL_WAKE | {
+        "coffee_uart_lock_state", "coffee_control_lifecycle", "coffee_workspace_profile"},
+    "coffee_uart_control_publish_native": _CONTROL_WRITE | {"coffee_control_transmit"},
+    "coffee_uart_control_service_native": _CONTROL_WRITE | _CONTROL_WAKE | _PUMP_LOCK | {"coffee_slot_clock"},
+    "coffee_uart_control_inject_native": _CONTROL_NOW | _CONTROL_HASH,
+    "coffee_uart_control_renew_native": _CONTROL_NOW | _CONTROL_HASH,
+    "coffee_uart_control_close_native": _CONTROL_WRITE | _CONTROL_HASH | _CONTROL_WAKE | {
+        "coffee_mail_enter", "coffee_mail_leave"},
+    "coffee_uart_control_status_native": _CONTROL_NOW,
+    "coffee_uart_control_receipt_native": _CONTROL_LOCK,
+    "coffee_uart_control_poll_native": _CONTROL_LOCK,
+}
 CLIENTS = {*PUMP_CLIENTS, "coffee_data_plane_stop_learning_status", "coffee_data_plane_machine_events", "coffee_data_plane_pressure_status", "coffee_data_plane_start_error", "coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
            "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
            "coffee_uart_copy_current_stop_input",
@@ -166,7 +189,7 @@ DIAGNOSTIC_IMPORTS = {
 }
 DIAGNOSTIC_CLIENTS = set(DIAGNOSTIC_IMPORTS)
 IO_CLIENTS = ({"coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
-              | HISTORY | FLOW | WORKSPACE | {"coffee_command_submit",
+              | HISTORY | FLOW | WORKSPACE | set(CONTROL) | {"coffee_command_submit",
                   "coffee_scale_tare", "coffee_scale_configure", "coffee_cycle_timer",
                   "coffee_scale_report", "coffee_ble_output_stop_snapshot"})
 # The two ordinary restart branches share the existing platform graph.
@@ -396,7 +419,9 @@ def verify(rust):
             if (node.get("name") != rust_node["name"]
                     or node["frame_bytes"] != rust_node["frame_bytes"]
                     or set(node["callees"]) != set(rust_node["callees"]) | imports.keys() | dynamic):
-                raise ValueError(f"inconsistent shared graph at {addr}")
+                raise ValueError(
+                    f"inconsistent shared graph at {addr} ({rust_node['name']}), "
+                    f"platform view {node.get('name', 'missing')}")
     verify_peaks(graph, known)
     depth, prefix = wifi_costs(data)
     limit = restart_limit(rust)
@@ -519,6 +544,7 @@ def verify(rust):
     for name, required in (
             (PREPARE_ROWS, {"coffee_slot_lock", "coffee_slot_alloc", "coffee_slot_free"}),
             (ROLLBACK_ROWS, {"coffee_slot_lock", "coffee_slot_free"}),
+            *CONTROL.items(),
             *PUMP_CLIENTS.items(),
             ("coffee_data_plane_stop_learning_status", {"coffee_slot_lock"}),
             ("coffee_data_plane_machine_events", {"coffee_slot_lock"}),
@@ -541,8 +567,14 @@ def verify(rust):
         callers = reachable([roots[name]["address"]])
         imports = {target for pc in callers if pc in rust["functions"]
                    for target in rust["functions"][pc]["platform_callees"].values()}
-        if imports != required or {graph[pc]["name"] for pc in callers} & io.FILES:
-            raise ValueError(f"unverified client calls from {name}: {sorted(imports)}")
+        # Request fingerprints call the two digest primitives also used
+        # by storage. Allow exactly those operations and require both.
+        effects = {graph[pc]["name"] for pc in callers} & io.FILES
+        expected = ({"mbedtls_sha256_update", "mbedtls_sha256_finish"}
+                    if "coffee_control_hash" in required else set())
+        if imports != required or effects != expected:
+            raise ValueError(f"unverified client calls from {name}: {sorted(imports)}, "
+                             f"shared driver operations {sorted(effects)}")
     for op, driver in (("wait", "xQueueSemaphoreTake"), ("wake", "xQueueGenericSend"),
                        ("wake_ui", "xQueueGenericSend"), ("wake_for_scale", "xQueueGenericSend")):
         entry = "coffee_data_plane_control_owner_" + op
