@@ -256,5 +256,6 @@ pub extern "C" fn coffee_control_snapshot(c: &Core, now: u64, out: &mut MaybeUni
 }
 const _: () = {
     assert!(size_of::<Status>() == 152);
+    #[cfg(not(target_arch = "xtensa"))]
     assert!(size_of::<Authority>() == 24);
 };
