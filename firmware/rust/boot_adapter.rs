@@ -84,8 +84,6 @@ unsafe extern "C" {
     pub(super) safe fn ui_lock() -> bool;
     #[link_name = "coffee_data_plane_control_owner_wake_init"]
     pub(super) safe fn wake_init() -> bool;
-    #[link_name = "coffee_start_ring"]
-    pub(super) safe fn ring() -> bool;
     fn coffee_start_reserve(resource: u8, input: Option<Handle>) -> Option<Handle>;
     fn coffee_start_release(resource: u8, token: Handle);
     fn coffee_start_bind(events: Handle, jobs: Handle, logs: Handle, ota: Handle);

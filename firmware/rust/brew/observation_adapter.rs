@@ -11,13 +11,20 @@ use crate::{
 use core::mem::MaybeUninit;
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_observe_input(
+// SAFETY: telemetry holds the data-plane lock across publication.
+unsafe extern "C" fn coffee_observe_input(
     owner: &mut Observations,
     input: Option<&Signals>,
     powered_at_us: u64,
 ) {
     if let Some(input) = input {
         owner.input = *input;
+        // Publish the cursor with this observation, including the frame
+        // just decoded. A new run must not consume the previous run's edge.
+        #[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
+        unsafe {
+            crate::transport::capture::events_adapter::counters_locked(&mut owner.input)
+        };
         owner.powered_at_us = powered_at_us;
     } else {
         owner.reset_input();

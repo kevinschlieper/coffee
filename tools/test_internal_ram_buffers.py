@@ -316,6 +316,12 @@ alignas(16) static uint8_t history[2][2048];
 
 extern "C" void coffee_slot_lock(bool enter) { assert(locked != enter); locked = enter; }
 extern "C" void *coffee_slot_alloc(uint32_t n) {
+    if (n == sizeof(coffee_machine_event_ring_t)) {
+        static coffee_machine_event_ring_t ring;
+        assert(!locked);
+        ++ring_calls;
+        return failure_at == Fault::Ring ? nullptr : &ring;
+    }
     assert(!locked && n == 2048 && rows < 2);
     return history[rows++];
 }
@@ -384,7 +390,6 @@ extern "C" void *coffee_layout_allocate(size_t) { ++layouts; return nullptr; }
 extern "C" void coffee_test_panel_status(coffee_data_plane_status_t *);
 extern "C" bool coffee_start_ui_lock() { ++ui_attempts; return started; }
 extern "C" bool coffee_data_plane_control_owner_wake_init() { return failure_at != Fault::Wake; }
-extern "C" bool coffee_start_ring() { ++ring_calls; return failure_at != Fault::Ring; }
 extern "C" int32_t coffee_start_target() {
     assert(!locked && !bound && !storage_count);
     ++target_reads;

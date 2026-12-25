@@ -76,7 +76,6 @@ coffee_data_plane_status_t s_status = {};
 void pump_strength_notify_worker() {}
 extern "C" void coffee_uart_startup_prime_cancel() {}
 coffee_machine_snapshot_t s_snapshot = {};
-coffee_machine_event_ring_t *s_machine_event_ring = nullptr;
 uint32_t s_display_generation = 0;
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
@@ -1881,23 +1880,21 @@ int main(void) {
     def test_machine_event_views_and_timing_scope_preserve_frame_provenance(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
-        start = source.index("void machine_event_store(")
-        end = source.index("\nstruct TemperatureDisplayProfile", start)
-        event_code = source[start:end]
         witness = r'''
 #include "data_plane.h"
 #include <cassert>
 #include <cstring>
-extern "C" void coffee_data_plane_control_owner_wake(void) {}
-int s_lock = 0;
-#include "display_rotation_state.hpp"
-coffee_machine_event_ring_t event_ring = {};
-coffee_machine_event_ring_t *s_machine_event_ring = &event_ring;
-#define portENTER_CRITICAL(lock) ((void)(lock))
-#define portEXIT_CRITICAL(lock) ((void)(lock))
-''' + event_code + r'''
+#include "machine_event_psram.hpp"
+static bool locked;
+static unsigned signals;
+extern "C" void coffee_slot_lock(bool enter) { assert(locked != enter); locked = enter; }
+extern "C" void coffee_data_plane_control_owner_wake(void) { assert(!locked); ++signals; }
 int main() {
+    coffee_machine_event_batch_t batch;
+    assert(!coffee_data_plane_machine_events(0, 1, &batch));
+    assert(coffee_test_start_events() && coffee_test_start_events());
+    assert(!coffee_data_plane_machine_events(0, COFFEE_MACHINE_EVENT_BATCH_MAX + 1, &batch));
+    assert(coffee_data_plane_machine_events(0, 0, &batch) && !batch.newest_sequence);
     uint8_t original[5] = {0x80, 0, 0x01, 0, 0x01};
     coffee_capture_record_t raw = {};
     raw.direction = COFFEE_DIR_LCC_TO_GICAR;
@@ -1906,9 +1903,14 @@ int main() {
     raw.tx_fifo_enqueued_us = 300;
     raw.tx_fifo_enqueued = 64;
     raw.timing_flags = COFFEE_TIMING_RX | COFFEE_TIMING_TX_ENQUEUE;
-    machine_event_push_frame(original, 5, 100, &raw);
-    coffee_machine_event_batch_t batch = {};
-    assert(coffee_machine_event_ring_read(s_machine_event_ring, 0, 2, &batch));
+    coffee_rx_frame_t parsed = {};
+    parsed.first_us = 100;
+    memcpy(parsed.bytes, original, 5);
+    coffee_machine_event_frame(&parsed, COFFEE_RX_LCC, &raw);
+    assert(!signals);
+    parsed.ready = 1;
+    coffee_machine_event_frame(&parsed, COFFEE_RX_LCC, &raw);
+    assert(signals == 1 && coffee_data_plane_machine_events(0, 2, &batch));
     assert(batch.count == 1);
     const coffee_machine_event_t &pass = batch.records[0];
     assert(pass.rx_us == 100 && pass.frame_ready_us == 250);
@@ -1930,10 +1932,16 @@ int main() {
     controlled.timing_flags = 31;
     memcpy(controlled.output_bytes, original, 5);
     controlled.output_bytes[2] = 0x03;
-    machine_event_push_frame(original, 5, 1000, &controlled);
-    assert(coffee_machine_event_ring_read(s_machine_event_ring, 1, 2, &batch));
+    controlled.frame_id = 117;
+    controlled.control_owner_count = 1;
+    controlled.control_owner_ids[0] = 92;
+    parsed.first_us = 900;
+    coffee_machine_event_frame(&parsed, COFFEE_RX_LCC, &controlled);
+    assert(signals == 2 && coffee_data_plane_machine_events(1, 2, &batch));
     assert(batch.count == 1);
     const coffee_machine_event_t &applied = batch.records[0];
+    assert(applied.frame_id == 117 && applied.rx_us == 1000 && applied.owner_count == 1 &&
+           applied.owner_ids[0] == 92 && applied.sequence == 2);
     assert(applied.original[2] == 0x01 && applied.output[2] == 0x03);
     assert(applied.timing_flags == 31 && applied.tx_fifo_enqueued == 5);
     return 0;
@@ -1944,8 +1952,8 @@ int main() {
             binary = Path(directory) / "machine_frame_view"
             path.write_text(witness)
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
-                "-Werror", "-I", str(CORE_DIR), "-x", "c++", str(path),
-                "-x", "none", *rust_link_args(), "-o", str(binary)],
+                "-Werror", "-I", str(CORE_DIR), "-I", str(Path(__file__).parent / "native_transport"), "-x", "c++", str(path),
+                "-x", "none", *rust_link_args(feature="machine-events-host", discard_unused=True), "-o", str(binary)],
                 text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)
@@ -1960,9 +1968,6 @@ int main() {
         owner_end = data_plane.index(
             '\nextern "C" void coffee_data_plane_startup_confirmed', owner_start)
         owner_api = data_plane[owner_start:owner_end]
-        event_start = data_plane.index("void machine_event_store(")
-        event_end = data_plane.index("\nvoid machine_event_push_gap(", event_start)
-        event_producer = data_plane[event_start:event_end]
         witness = r'''
 #include "data_plane.h"
 #include "brew_observations.hpp"
@@ -2046,8 +2051,7 @@ int owner_mux = 0, pipeline_mux = 0;
 coffee_data_plane_status_t s_status = {};
 BrewObservationOwner s_brew_observations = {};
 #include "display_rotation_state.hpp"
-coffee_machine_event_ring_t event_ring = {};
-coffee_machine_event_ring_t *s_machine_event_ring = &event_ring;
+#include "machine_event_psram.hpp"
 StaticSemaphore_t s_control_owner_wakeup_storage = {};
 SemaphoreHandle_t s_control_owner_wakeup = nullptr;
 #include "coffee_ble_publication.inc.h"
@@ -2058,7 +2062,7 @@ extern "C" bool coffee_scale_enqueue_tare_locked(uint32_t, bool) {
 extern "C" void coffee_scale_publish(const coffee_scale_snapshot_t *, coffee_scale_snapshot_t *);
 static bool touch_locked;
 extern "C" void coffee_slot_lock(bool enter) { assert(enter != touch_locked); touch_locked = enter; }
-''' + owner_api + event_producer + r'''
+''' + owner_api + r'''
 struct WaitState {
     pthread_mutex_t mutex;
     pthread_cond_t changed;
@@ -2084,25 +2088,28 @@ int main() {
     assert(coffee_data_plane_control_owner_wait(-1) == 0);
     assert(coffee_data_plane_control_owner_wake_init());
     assert(coffee_data_plane_control_owner_wait(0) == 0);
-    coffee_machine_event_t event = {};
-    event.kind = COFFEE_MACHINE_EVENT_FRAME;
-    machine_event_store(&event);
+    assert(coffee_test_start_events());
+    coffee_capture_record_t chunk = {};
+    coffee_rx_frame_t frame = {};
+    frame.ready = 1;
+    frame.bytes[0] = 0x80;
+    coffee_machine_event_frame(&frame, COFFEE_RX_LCC, &chunk);
     assert(s_control_owner_wakeup->pending);
     coffee_data_plane_control_owner_wait(0); // early signals coalesce
     assert(!s_control_owner_wakeup->pending);
     coffee_machine_event_batch_t batch = {};
-    assert(coffee_machine_event_ring_read(&event_ring, 0, 4, &batch));
+    assert(coffee_data_plane_machine_events(0, 4, &batch));
     assert(batch.count == 1 && batch.newest_sequence == 1);
-    event.rx_us = 2;
-    machine_event_store(&event);
-    event.rx_us = 3;
-    machine_event_store(&event);
+    frame.first_us = 2;
+    coffee_machine_event_frame(&frame, COFFEE_RX_LCC, &chunk);
+    frame.first_us = 3;
+    coffee_machine_event_frame(&frame, COFFEE_RX_LCC, &chunk);
     coffee_data_plane_control_owner_wake_ui();
     assert(s_control_owner_wakeup->pending);
     assert(coffee_data_plane_control_owner_wait(0) ==
            (COFFEE_CONTROL_OWNER_WAKE_CONTROL | COFFEE_CONTROL_OWNER_WAKE_UI));
     assert(coffee_data_plane_control_owner_wait(0) == 0);
-    assert(coffee_machine_event_ring_read(&event_ring, 1, 4, &batch));
+    assert(coffee_data_plane_machine_events(1, 4, &batch));
     assert(batch.count == 2 && batch.newest_sequence == 3);
 
     WaitState wait_state = {};
@@ -2122,11 +2129,11 @@ int main() {
         &wait_state.mutex, &deadline);
     assert(early == ETIMEDOUT && !wait_state.returned);
     pthread_mutex_unlock(&wait_state.mutex);
-    event.rx_us = 3;
-    machine_event_store(&event);
+    frame.first_us = 3;
+    coffee_machine_event_frame(&frame, COFFEE_RX_LCC, &chunk);
     assert(pthread_join(waiter, nullptr) == 0 && wait_state.returned);
     assert(wait_state.wake_reasons == COFFEE_CONTROL_OWNER_WAKE_CONTROL);
-    assert(coffee_machine_event_ring_read(&event_ring, 3, 4, &batch));
+    assert(coffee_data_plane_machine_events(3, 4, &batch));
     assert(batch.count == 1 && batch.records[0].sequence == 4);
 
     WaitState touch_wait_state = {};
@@ -2248,7 +2255,7 @@ int main() {
                 str(path),
                 # This witness drives scale publication and the wake latch.
                 # Unrelated NimBLE callback drivers are linked by the radio replay.
-                "-x", "none", *rust_link_args(feature="scale-host,screen-host", discard_unused=True),
+                "-x", "none", *rust_link_args(feature="scale-host,screen-host,machine-events-host", discard_unused=True),
                 "-o", str(binary)],
                 text=True, capture_output=True, check=False)
             self.assertEqual(built.returncode, 0, built.stderr)
@@ -4455,16 +4462,14 @@ int main() {
         profile_code = source[profile_start:profile_end]
         parse_start = source.index("bool parse_gicar(")
         parse_end = source.index("\nvoid process_telemetry_record", parse_start)
-        parse_code = """static void machine_event_push_frame(
-    const uint8_t *, uint8_t, uint64_t, const coffee_capture_record_t *);
-""" + source[parse_start:parse_end]
+        parse_code = source[parse_start:parse_end]
         process_start = source.index("void process_telemetry_record(", parse_end)
         process_end = source.index("\nvoid process_telemetry_input", process_start)
         process_code = source[process_start:process_end]
         lifecycle_start = source.index(
             'extern "C" void coffee_data_plane_stop_input_run_begin(')
         lifecycle_end = source.index(
-            '\nextern "C" bool coffee_data_plane_machine_events(', lifecycle_start)
+            '\nextern "C" bool coffee_data_plane_brew_input(', lifecycle_start)
         lifecycle_api = source[lifecycle_start:lifecycle_end]
         witness = r'''
 #include "data_plane.h"
@@ -4509,7 +4514,10 @@ void test_port_enter(int *) { ++cache_lock_entries; }
 #define portEXIT_CRITICAL(lock) ((void)(lock))
 uint64_t now_us();
 void pump_strength_notify_worker() {}
-void coffee_data_plane_control_owner_wake() {}
+#include "machine_event_psram.hpp"
+extern "C" void coffee_slot_lock(bool) {}
+extern "C" bool coffee_wake_ready() { return false; }
+extern "C" void coffee_wake_give() { assert(false); }
 ''' + profile_code + state_code + heater_code + parse_code + r'''
 uint64_t current_now_us = 0;
 uint64_t now_us() { return current_now_us; }
@@ -4637,15 +4645,6 @@ static bool make_cleaning_test_start(void *, uint64_t at,
     start->start_monotonic_us = at;
     return true;
 }
-static uint64_t observed_frame_start_us = 0;
-static uint64_t observed_final_chunk_us = 0;
-static uint8_t observed_frame_length = 0;
-static void machine_event_push_frame(const uint8_t *, uint8_t length, uint64_t start,
-                               const coffee_capture_record_t *record) {
-    observed_frame_start_us = start;
-    observed_final_chunk_us = record->rx_read_us;
-    observed_frame_length = length;
-}
 static void check_stock_timer_after_steam() {
     // After a native brew the recorder follows explicit lifecycle events.
     // A lone forwarded Brew edge can still latch the stock timer. Reproduce
@@ -4725,6 +4724,8 @@ int main() {
     assert(state.meter.view().steam_mode_on_us == 0);
     const uint32_t initial_graph_epoch = state.meter.view().graph_epoch;
 
+    assert(coffee_test_start_events());
+    coffee_machine_event_batch_t frames;
     // Fragmented raw frames retain the first and final chunk timestamps.
     TelemetryState fragmented = {};
     auto fragmented_frame = gicar_frame(0);
@@ -4736,9 +4737,9 @@ int main() {
     final_chunk.rx_read_us = 250;
     fragmented.capture_record = &final_chunk;
     feed_gicar(&fragmented, fragmented_frame.data() + 7, 11, 250);
-    assert(observed_frame_length == 18);
-    assert(observed_frame_start_us == 100);
-    assert(observed_final_chunk_us == 250);
+    assert(coffee_data_plane_machine_events(0, 2, &frames) && frames.count == 1);
+    assert(frames.records[0].length == 18 && frames.records[0].rx_us == 100 &&
+           frames.records[0].frame_ready_us == 250);
     TelemetryState fragmented_lcc = {};
     auto fragmented_command = lcc_frame(0x08);
     coffee_capture_record_t lcc_first_chunk = {};
@@ -4749,9 +4750,9 @@ int main() {
     lcc_final_chunk.rx_read_us = 450;
     fragmented_lcc.capture_record = &lcc_final_chunk;
     feed_lcc(&fragmented_lcc, fragmented_command.data() + 2, 3, 450);
-    assert(observed_frame_length == 5);
-    assert(observed_frame_start_us == 300);
-    assert(observed_final_chunk_us == 450);
+    assert(coffee_data_plane_machine_events(1, 2, &frames) && frames.count == 1);
+    assert(frames.records[0].length == 5 && frames.records[0].rx_us == 300 &&
+           frames.records[0].frame_ready_us == 450);
 
     state.meter.point(900, 50);
     state.meter.point(INT16_MIN, INT16_MIN);
@@ -5527,9 +5528,9 @@ int main() {
             binary = Path(directory) / "steam_mode_edges"
             path.write_text(witness)
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
-                                    "-Werror", "-I", str(CORE_DIR), str(path),
+                                    "-Werror", "-I", str(CORE_DIR), "-I", str(Path(__file__).parent / "native_transport"), str(path),
                                     str(CORE_DIR / "shot_recorder.cpp"),
-                                    *rust_link_args(feature="workspace-host", discard_unused=True), "-o", str(binary)], text=True, capture_output=True)
+                                    *rust_link_args(feature="workspace-host,machine-events-host", discard_unused=True), "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)
             self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -5555,7 +5556,7 @@ int main() {
         lifecycle_start = source.index(
             'extern "C" void coffee_data_plane_stop_input_run_begin(')
         lifecycle_end = source.index(
-            '\nextern "C" bool coffee_data_plane_machine_events(', lifecycle_start)
+            '\nextern "C" bool coffee_data_plane_brew_input(', lifecycle_start)
         lifecycle_api = source[lifecycle_start:lifecycle_end]
         witness = r'''
 #include "data_plane.h"
@@ -5905,7 +5906,7 @@ int main() {
             "\nstatic MP_DEFINE_CONST_FUN_OBJ_0(coffee_uart_stop_input_snapshot_obj")
         lifecycle_api = function(
             data_source, 'extern "C" void coffee_data_plane_stop_input_run_begin(',
-            '\nextern "C" bool coffee_data_plane_machine_events(')
+            '\nextern "C" bool coffee_data_plane_brew_input(')
         self.assertIn("coffee_uart_copy_current_stop_input(&snapshot)", binding)
         self.assertIn('STOP_INPUT_US("scale_published_us", '
                       'snapshot.scale_published_us)', binding)
@@ -6079,7 +6080,7 @@ int main() {
         snapshot_start = source.index(
             'extern "C" bool coffee_data_plane_snapshot(')
         snapshot_end = source.index(
-            '\nextern "C" bool coffee_data_plane_machine_events(', snapshot_start)
+            '\nextern "C" bool coffee_data_plane_brew_input(', snapshot_start)
         snapshot_code = source[snapshot_start:snapshot_end]
         witness = r'''
 #include "data_plane.h"

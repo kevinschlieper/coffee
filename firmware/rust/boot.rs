@@ -142,7 +142,7 @@ impl Startup {
         if !self.ring {
             entering(c"machine_event_ring_enter");
             let before = io::sample();
-            if !io::ring() {
+            if !crate::transport::capture::events_adapter::allocate() {
                 io::failure(c"machine event PSRAM ring", before);
                 return None;
             }

@@ -19,10 +19,6 @@ void publish_machine_snapshot(TelemetryState *state, uint64_t now,
     snapshot.shot_history_revision = s_snapshot.shot_history_revision;
     s_snapshot = snapshot;
     s_brew_observations.publish_telemetry_input_locked(brew_input, state->cycle->powered_at_us);
-    if (s_machine_event_ring != nullptr) {
-        brew_input.machine_event_sequence = s_machine_event_ring->sequence;
-        brew_input.machine_event_lost = s_machine_event_ring->lost;
-    }
     coffee_drive_request_t steam = {};
     steam.active = snapshot.steam_mode;
     const bool reset_pump_target = coffee_drive_command(&s_pump, COFFEE_DRIVE_STEAM, &steam);

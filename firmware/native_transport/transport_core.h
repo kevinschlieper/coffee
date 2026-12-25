@@ -131,6 +131,7 @@ typedef struct {
     coffee_machine_event_t records[COFFEE_MACHINE_EVENT_BATCH_MAX];
 } coffee_machine_event_batch_t;
 
+#ifndef ESP_PLATFORM
 typedef struct {
     coffee_machine_event_t records[COFFEE_MACHINE_EVENT_CAPACITY];
     uint8_t head;
@@ -138,6 +139,7 @@ typedef struct {
     uint32_t sequence;
     uint32_t lost;
 } coffee_machine_event_ring_t;
+#endif
 
 typedef struct {
     coffee_state_t state;
@@ -161,7 +163,9 @@ typedef struct {
 COFFEE_TRANSPORT_SIZE(coffee_capture_record_t, 304);
 COFFEE_TRANSPORT_SIZE(coffee_machine_event_t, 232);
 COFFEE_TRANSPORT_SIZE(coffee_machine_event_batch_t, 3728);
+#ifndef ESP_PLATFORM
 COFFEE_TRANSPORT_SIZE(coffee_machine_event_ring_t, 7440);
+#endif
 COFFEE_TRANSPORT_SIZE(coffee_lifecycle_t, 20);
 COFFEE_TRANSPORT_SIZE(coffee_uart_config_t, 32);
 #undef COFFEE_TRANSPORT_SIZE
@@ -206,12 +210,12 @@ typedef void (*coffee_tx_finish_fn)(void *context,
 extern "C" {
 #endif
 
+#ifndef ESP_PLATFORM
 bool coffee_machine_event_ring_push(coffee_machine_event_ring_t *ring,
                                     const coffee_machine_event_t *event);
 bool coffee_machine_event_ring_read(
     const coffee_machine_event_ring_t *ring, uint32_t after_sequence,
     uint8_t limit, coffee_machine_event_batch_t *batch);
-#ifndef ESP_PLATFORM
 size_t coffee_capture_record_jsonl(const coffee_capture_record_t *record,
                                    const char *runtime_id,
                                    const char *profile_revision,

@@ -135,7 +135,7 @@ DISPLAY_CAPTURE = {"coffee_data_plane_display_capture_" + op for op in (
     "request", "status", "read", "release",
 )}
 START_IO = {"coffee_start_" + op for op in (
-    "initialize", "capture_lock", "ui_lock", "ring", "target",
+    "initialize", "capture_lock", "ui_lock", "target",
     "reserve", "release", "bind", "unbind", "publish", "storage", "gate",
     "reader", "wait", "touch", "display", "pump", "pump_ready",
     "heap",
@@ -423,7 +423,7 @@ ROOTS = OTA_COMMON | {
     "coffee_uart_worker_task",
     "coffee_command_pending", "coffee_command_drain",
     "coffee_command_cancel", "coffee_uart_supervisor_task",
-    "coffee_machine_event_ring_push", "coffee_machine_event_ring_read", "coffee_subscription_next",
+    "coffee_machine_event_frame", "coffee_data_plane_machine_events", "coffee_subscription_next",
     "coffee_owner_claim_mask", "coffee_uart_boot",
     "coffee_scale_task",
     "coffee_cycle_stop", "coffee_cycle_gicar", "coffee_cycle_timeout", "coffee_cycle_loss",

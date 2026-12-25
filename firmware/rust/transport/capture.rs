@@ -2,6 +2,9 @@
 //! oldest entry instead, so a late reader sees the gap and current state.
 use core::mem::MaybeUninit;
 
+mod events;
+#[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
+pub(crate) mod events_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "history-host"))]
 pub(crate) mod history;
 #[cfg(any(target_arch = "xtensa", feature = "history-host"))]
@@ -156,35 +159,34 @@ pub struct EventRing {
     lost: u32,
 }
 
+const _: () = {
+    assert!(size_of::<Event>() == 232);
+    assert!(size_of::<Batch>() == 3728);
+    assert!(size_of::<EventRing>() == 7440);
+};
+
+// The device has one boot-lifetime ring. Standalone parity and replay
+// witnesses also exercise exhaustion and independent cursors directly.
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_machine_event_ring_push(
     ring: Option<&mut EventRing>,
     event: Option<&Event>,
 ) -> bool {
-    let Some(r) = ring else {
-        return false;
-    };
-    let Some(event) = event.filter(|_| r.sequence != u32::MAX) else {
-        r.lost = r.lost.saturating_add(1);
-        return false;
-    };
-    let slot = r.head.wrapping_add(r.count) % CAPACITY;
-    if r.count >= CAPACITY {
-        r.head = r.head.wrapping_add(1) % CAPACITY;
-        r.lost = r.lost.saturating_add(1);
-    } else {
-        r.count += 1;
-    }
-    r.sequence += 1;
-    let out = &mut r.records[slot as usize];
-    *out = *event;
-    out.sequence = r.sequence;
-    if out.frame_id == 0 && out.kind == 0 {
-        out.frame_id = r.sequence;
-    }
-    true
+    ring.is_some_and(|r| r.push(event))
 }
 
+impl Batch {
+    fn clear(out: &mut MaybeUninit<Batch>) -> &mut Batch {
+        // SAFETY: all fields, including every inactive record, are integers.
+        unsafe {
+            out.as_mut_ptr().write_bytes(0, 1);
+            out.assume_init_mut()
+        }
+    }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_machine_event_ring_read(
     ring: Option<&EventRing>,
@@ -192,36 +194,13 @@ pub extern "C" fn coffee_machine_event_ring_read(
     limit: u8,
     batch: Option<&mut MaybeUninit<Batch>>,
 ) -> bool {
-    let (Some(r), Some(batch)) = (ring, batch) else {
+    let (Some(r), Some(batch)) = (ring, batch.filter(|_| limit <= BATCH)) else {
         return false;
     };
-    if limit > BATCH {
-        return false;
-    }
-    // In-place initialization also covers empty reads and unused output slots.
-    let out = unsafe {
-        batch.as_mut_ptr().write_bytes(0, 1);
-        batch.assume_init_mut()
-    };
-    out.newest_sequence = r.sequence;
-    if r.count == 0 {
-        return true;
-    }
-    let oldest = r.records[(r.head % CAPACITY) as usize].sequence;
-    out.lost = oldest.saturating_sub(after).saturating_sub(1);
-    for i in 0..r.count.min(CAPACITY) {
-        if out.count >= limit {
-            break;
-        }
-        let slot = r.head.wrapping_add(i) % CAPACITY;
-        let event = &r.records[slot as usize];
-        if event.sequence > after {
-            out.records[(out.count % BATCH) as usize] = *event;
-            out.count += 1;
-        }
-    }
+    r.read(after, limit, Batch::clear(batch));
     true
 }
+
 mod json;
 
 #[cfg(not(target_arch = "xtensa"))]

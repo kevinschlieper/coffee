@@ -152,7 +152,6 @@ extern "C" void coffee_start_initialize() {
 }
 extern "C" bool coffee_start_capture_lock() { return true; }
 extern "C" bool coffee_start_ui_lock() { return true; }
-extern "C" bool coffee_start_ring() { return s_machine_event_ring != nullptr; }
 extern "C" bool coffee_data_plane_control_owner_wake_init() { return true; }
 extern "C" void *coffee_layout_allocate(size_t size) { return calloc(1, size); }
 #include "display_rotation_state.hpp"

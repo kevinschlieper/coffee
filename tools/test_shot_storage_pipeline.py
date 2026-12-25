@@ -278,17 +278,15 @@ extern "C" bool coffee_ble_output_stop_snapshot(
     *snapshot = g_ble_scale_snapshot;
     return true;
 }
-struct TestMachineEventRing { uint32_t sequence; uint32_t lost; };
-static TestMachineEventRing *s_machine_event_ring = nullptr;
+#include "machine_event_psram.hpp"
+extern "C" void coffee_slot_lock(bool) {}
+extern "C" void coffee_data_plane_control_owner_wake() {}
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) ((void)(lock))
 ''' + extract(source, "struct TemperatureDisplayProfile {", "struct TelemetryState {") + r'''
 static bool begin_stale_gap(struct TelemetryState *, uint64_t);
 static void reset_machine_activity_after_gap(struct TelemetryState *);
 static uint64_t now_us();
-
-static inline void machine_event_push_frame(const uint8_t *, uint8_t, uint64_t,
-                                             const coffee_capture_record_t *) {}
 
 struct TelemetryState {
     CoffeeMeter meter;
@@ -464,6 +462,7 @@ int main() {
     assert(coffee_target_profile(96.0f, false, nullptr));
     TelemetryState state = {};
     Events events = {};
+    assert(coffee_test_start_events());
     state.shot_recorder.configure(emit, &events, make_start, &events);
     accept(&state, false, 1000000);
     publish_telemetry(&state, 1000100);
@@ -486,6 +485,11 @@ int main() {
     publish_telemetry(&state, 2000200);
     coffee_brew_runtime_snapshot_t published = {};
     s_brew_observations.copy_runtime_projection_locked(coffee_data_plane_status_t{}, &published);
+    coffee_machine_event_batch_t frames = {};
+    assert(coffee_data_plane_machine_events(0, 4, &frames) && frames.count == 2);
+    assert(published.input.machine_event_sequence == frames.newest_sequence &&
+           published.input.machine_event_lost == 0 &&
+           !memcmp(frames.records[1].original, split_start, sizeof(split_start)));
     assert(published.machine_powered_at_us == state.cycle->powered_at_us);
     assert(s_snapshot.timer_state == 3 && s_snapshot.timer_seconds == 0 &&
            state.brew_input.timer_state == 3);
@@ -937,6 +941,19 @@ int main() {
     assert(stale_events.items[3].type == COFFEE_SHOT_EVENT_TERMINAL);
     assert(stale_events.items[3].terminal_status == COFFEE_SHOT_INTERRUPTED);
     assert(s_snapshot.sample_age_ms == 6000);
+
+    // A changed capture-drop counter emits a single timestamped gap.
+    assert(coffee_data_plane_machine_events(0, 0, &frames));
+    const auto cursor = frames.newest_sequence;
+    const auto dropped = stale.cycle->telemetry_dropped_seen + 3;
+    assert(coffee_cycle_drop(&stale.cycle, &stale.brew_input,
+           &stale.shot_recorder, dropped, 1007000002));
+    assert(!coffee_cycle_drop(&stale.cycle, &stale.brew_input,
+           &stale.shot_recorder, dropped, 1007000003));
+    assert(coffee_data_plane_machine_events(cursor, 2, &frames) && frames.count == 1);
+    const auto &gap = frames.records[0];
+    assert(gap.kind == COFFEE_MACHINE_EVENT_GAP && gap.lost == 3 &&
+           gap.direction == UINT8_MAX && gap.rx_us == 1007000002);
     puts("PASS production telemetry effective GICAR lifecycle");
     return 0;
 }
@@ -950,7 +967,7 @@ int main() {
             built = subprocess.run([
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(NATIVE), "-I", str(ROOT / "tools/native_transport"), str(source_file),
-                str(NATIVE / "shot_recorder.cpp"), *rust_link_args(), "-o", str(executable),
+                str(NATIVE / "shot_recorder.cpp"), *rust_link_args(feature="machine-events-host", discard_unused=True), "-o", str(executable),
             ], cwd=ROOT, text=True, capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             result = subprocess.run([str(executable)], cwd=ROOT, text=True,
@@ -1774,7 +1791,7 @@ int main() {
                     'extern "C" bool coffee_data_plane_stop_input_snapshot(',
                     'extern "C" bool coffee_data_plane_stop_learning_completion('),
             extract(source,
-                    'extern "C" bool coffee_data_plane_machine_events(',
+                    'extern "C" bool coffee_data_plane_brew_input(',
                     'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
             extract_function(source, 'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
             extract(source,
@@ -1962,8 +1979,6 @@ struct BrewPumpDecisionScratch;
 ShotRecipes s_recipes;
 ''' + extract(source, "enum TelemetryInputKind : uint8_t {",
               "\nQueueHandle_t s_telemetry_queue") + r'''
-static coffee_machine_event_ring_t machine_ring = {};
-static coffee_machine_event_ring_t *s_machine_event_ring = &machine_ring;
 QueueHandle_t s_telemetry_queue = nullptr;
 constexpr size_t kJobSlots = 8;
 #define MALLOC_CAP_SPIRAM 1
@@ -2095,9 +2110,6 @@ static uint8_t s_random_byte = 1;
 void esp_fill_random(void *buffer, size_t length) {
     memset(buffer, s_random_byte++, length);
 }
-static inline void machine_event_push_frame(const uint8_t *, uint8_t, uint64_t,
-                                             const coffee_capture_record_t *) {}
-
 #include "data_plane_telemetry_state.inc.hpp"
 extern "C" void coffee_capture_observe(int8_t *, bool, const char *, uint64_t,
     const coffee_pump_flow_settings_t *, const coffee_pump_flow_model_t *,
@@ -4871,6 +4883,15 @@ static bool replay_client_during_shot(TelemetryState &telemetry, FakeQueue &queu
     assert(s_pump.state.desired_percent == 56 && s_pump.state.acknowledged_percent == 43 &&
         s_pump.state.desired_generation == generation && s_pump.state.shot_recipe_percent == 75);
 
+    // A client cursor is independent of the recorder and the brew owner.
+    // Reattachment must preserve the frame history and its sequence.
+    coffee_machine_event_batch_t before = {};
+    assert(coffee_data_plane_machine_events(0, 16, &before) && before.count == 6 &&
+           !before.lost && before.newest_sequence == 6);
+    const auto &pressed = before.records[1];
+    assert(pressed.direction == COFFEE_DIR_GICAR_TO_LCC && pressed.length == 18 &&
+           pressed.rx_us == 2000000 && pressed.frame_ready_us == 2000000 &&
+           pressed.original[1] == 8 && !memcmp(pressed.original, pressed.output, 18));
     // Revoke and replace the client between the second and third bytes.
     // The control core checks that the original frame emerges unmodified.
     assert(coffee_identity_matches_locked("a"));
@@ -4884,6 +4905,10 @@ static bool replay_client_during_shot(TelemetryState &telemetry, FakeQueue &queu
         telemetry.shot_recorder.active() && s_recipes.live().recipe.revision == 1);
     for (uint64_t at = 7000000; at < 12000000; at += 1000000)
         assert(parse_gicar_cycle_at(&telemetry, false, at));
+    coffee_machine_event_batch_t after = {};
+    assert(coffee_data_plane_machine_events(before.newest_sequence, 16, &after) &&
+           after.count == 5 && !after.lost && after.records[0].sequence == 7 &&
+           after.records[0].rx_us == 7000000 && after.newest_sequence == 11);
     assert(parse_gicar_cycle_at(&telemetry, true, 12000000));
     assert(persist_queue(&queue));
     coffee_shot_record_t shot = {};

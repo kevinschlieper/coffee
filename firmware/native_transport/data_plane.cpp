@@ -174,7 +174,6 @@ void pump_strength_notify_worker() {
 coffee_data_plane_status_t s_status = {};
 coffee_machine_snapshot_t s_snapshot = {};
 // Bulk event records live in PSRAM; s_lock remains internal for synchronization.
-coffee_machine_event_ring_t *s_machine_event_ring = nullptr;
 // Opaque crypto driver context for the storage worker.
 mbedtls_sha256_context s_usb_ota_poc_receive_hash = {};
 
@@ -210,7 +209,6 @@ InternalHeapSample internal_heap_sample() {
 // Keep capture-record scratch out of the storage loop frame that dispatches OTA.
 #include "data_plane_storage_worker.inc.hpp"
 
-#include "data_plane_machine_events.inc.hpp"
 #include "data_plane_display_temperature_profile.inc.hpp"
 #include "data_plane_telemetry_state.inc.hpp"
 #include "data_plane_brew_pump_observations.inc.hpp"
@@ -268,13 +266,6 @@ extern "C" bool coffee_start_capture_lock() {
 extern "C" bool coffee_start_ui_lock() {
     s_display_ui_mutex = xSemaphoreCreateMutex();
     return s_display_ui_mutex != nullptr;
-}
-
-extern "C" bool coffee_start_ring() {
-    s_machine_event_ring = static_cast<coffee_machine_event_ring_t *>(
-        heap_caps_calloc(1, sizeof(coffee_machine_event_ring_t),
-                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    return s_machine_event_ring != nullptr;
 }
 
 extern "C" int32_t coffee_start_target() {

@@ -30,7 +30,6 @@ DATA_PLANE_OWNER_FILES = {
         "data_plane_ota_api.inc.hpp",
     ),
     "telemetry": (
-        "data_plane_machine_events.inc.hpp",
         "data_plane_display_temperature_profile.inc.hpp",
         "data_plane_telemetry_state.inc.hpp",
         "data_plane_brew_pump_observations.inc.hpp",

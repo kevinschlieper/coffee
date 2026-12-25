@@ -43,7 +43,14 @@ extern "C" fn coffee_cycle_drop(
     count: u32,
     at: u64,
 ) -> bool {
-    c.dropped(s, rec, count, at)
+    #[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
+    let lost = count.wrapping_sub(c.telemetry_dropped_seen);
+    let changed = c.dropped(s, rec, count, at);
+    #[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
+    if changed {
+        crate::transport::capture::events_adapter::gap(lost, at);
+    }
+    changed
 }
 #[unsafe(no_mangle)]
 extern "C" fn coffee_cycle_loss(c: &mut Cycle, s: &mut Signals, rec: &mut Recorder, at: u64) {

@@ -42,7 +42,11 @@ pub(crate) use native::*;
 // Isolated producer tests supply their own notification sink.
 #[cfg(not(any(target_arch = "xtensa", feature = "wake-host")))]
 unsafe extern "C" {
-    #[cfg(any(feature = "brew-host", feature = "lifecycle-host"))]
+    #[cfg(any(
+        feature = "brew-host",
+        feature = "lifecycle-host",
+        feature = "machine-events-host"
+    ))]
     #[link_name = "coffee_data_plane_control_owner_wake"]
     pub(crate) safe fn control();
     #[cfg(any(feature = "delivery-host", feature = "screen-host"))]

@@ -2392,7 +2392,7 @@ int main(void) {
         read_start = data_source.index(
             'extern "C" bool coffee_data_plane_stop_input_snapshot(')
         read_end = data_source.index(
-            '\nextern "C" bool coffee_data_plane_machine_events(', read_start)
+            '\nextern "C" bool coffee_data_plane_brew_input(', read_start)
         read_code = data_source[read_start:read_end]
         ble_source = read_native_source((native / "coffee_ble.c"))
         format_start = ble_source.index("static void format_address(")

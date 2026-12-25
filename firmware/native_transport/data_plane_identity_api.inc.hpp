@@ -79,20 +79,6 @@ extern "C" bool coffee_data_plane_stop_learning_completion(
         summary->sequence == expected_sequence;
 }
 
-extern "C" bool coffee_data_plane_machine_events(
-    uint32_t after_sequence, uint8_t limit,
-    coffee_machine_event_batch_t *batch) {
-    if (batch == nullptr || limit > COFFEE_MACHINE_EVENT_BATCH_MAX ||
-        s_machine_event_ring == nullptr) {
-        return false;
-    }
-    portENTER_CRITICAL(&s_lock);
-    bool result = coffee_machine_event_ring_read(
-        s_machine_event_ring, after_sequence, limit, batch);
-    portEXIT_CRITICAL(&s_lock);
-    return result;
-}
-
 extern "C" bool coffee_data_plane_brew_input(coffee_brew_input_t *input) {
     if (input == nullptr) return false;
     portENTER_CRITICAL(&s_lock);

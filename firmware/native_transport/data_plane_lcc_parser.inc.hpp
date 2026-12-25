@@ -5,10 +5,7 @@ void parse_lcc(TelemetryState *state, const coffee_rx_frame_t &frame, uint64_t a
     coffee_cycle_lcc(&state->cycle, &state->brew_input, &state->shot_recorder,
         state->capture_record, &frame, at, now, state->meter.view().steam_mode);
     if (!frame.ready) return;
-    if (state->capture_record != nullptr) {
-        machine_event_push_frame(frame.bytes, COFFEE_BUILTIN_FRAME_LCC_COMMAND_LENGTH,
-                                 frame.first_us, state->capture_record);
-    }
+    coffee_machine_event_frame(&frame, COFFEE_RX_LCC, state->capture_record);
     observe_lcc_pump_command(state, frame.pump, at);
     heater_add(state, at, frame.heater);
 }

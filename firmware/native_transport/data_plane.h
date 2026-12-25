@@ -347,6 +347,8 @@ void coffee_cycle_gap(CoffeeCycle *, coffee_brew_input_t *, void *, uint64_t);
 void coffee_cycle_egress(CoffeeCycle *, coffee_brew_input_t *, void *,
     const coffee_capture_record_t *, uint64_t);
 #ifndef NO_QSTR
+void coffee_machine_event_frame(const coffee_rx_frame_t *, uint8_t kind,
+                                const coffee_capture_record_t *);
 void coffee_cycle_gicar(CoffeeCycle *, coffee_brew_input_t *, void *, const coffee_rx_frame_t *,
     uint64_t, const coffee_meter_view_t *);
 void coffee_telemetry_publish(const CoffeeCycle *, coffee_brew_input_t *,

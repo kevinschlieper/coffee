@@ -1,9 +1,6 @@
 
 bool parse_gicar(TelemetryState *state, const coffee_rx_frame_t &frame, uint64_t at) {
-    if (state->capture_record != nullptr) {
-        machine_event_push_frame(frame.bytes, COFFEE_BUILTIN_FRAME_GICAR_REPLY_LENGTH,
-                                 frame.first_us, state->capture_record);
-    }
+    coffee_machine_event_frame(&frame, COFFEE_RX_GICAR, state->capture_record);
     const float sensor = frame.sensor;
     if (!isfinite(sensor)) return false;
     if (begin_stale_gap(state, at)) reset_machine_activity_after_gap(state);

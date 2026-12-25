@@ -14,7 +14,9 @@ signal-host = []
 # Exercise control revocation and stop input without the storage worker.
 workspace-host = ["signal-host", "history-host", "pump-host"]
 # Run the production brew worker with its real signal, pump and storage owners.
-machine-host = ["screen-host", "scale-host", "sensor-host", "workspace-host", "logs-host", "update-host", "lifecycle-host", "delivery-host", "jobs-host"]
+machine-host = ["machine-events-host", "screen-host", "scale-host", "sensor-host", "workspace-host", "logs-host", "update-host", "lifecycle-host", "delivery-host", "jobs-host"]
+# Replay frame and gap publication with a platform lock and PSRAM.
+machine-events-host = []
 # Publish bounded JSON receipts with host lock, clock and PSRAM adapters.
 jobs-host = []
 # Exercise file and directory operations with the storage task log owner.
