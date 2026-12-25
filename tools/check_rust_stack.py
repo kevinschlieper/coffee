@@ -320,6 +320,7 @@ ROOTS = OTA_COMMON | {
     "coffee_uart_request_stop",
     "coffee_telemetry_task", "coffee_telemetry_bytes", "coffee_telemetry_item_bytes",
     "coffee_storage_task", "coffee_storage_take", "coffee_storage_deliver",
+    "coffee_vfs_claim", "coffee_vfs_release",
     "coffee_db_apply",
     *DISPLAY_LAYOUT, "coffee_layout_snapshot", "coffee_layout_invalidate_locked",
     "coffee_layout_parse_begin", "coffee_layout_parse_end",

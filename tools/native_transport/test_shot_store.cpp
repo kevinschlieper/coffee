@@ -1740,8 +1740,16 @@ int main() {
         static_cast<size_t>(vfs->szOsFile)));
     CHECK(journal != nullptr);
     char journal_path[272] = {};
-    snprintf(journal_path, sizeof(journal_path), "%s-journal", path);
     int out_flags = 0;
+    // A competing path must not attach a journal to this connection or
+    // erase the real owner's name. Only its own journal can open next.
+    snprintf(journal_path, sizeof(journal_path), "%s-journal", other_path);
+    rc = vfs->xOpen(vfs, journal_path, journal,
+        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_MAIN_JOURNAL,
+        &out_flags);
+    CHECK(rc == SQLITE_CANTOPEN && journal->pMethods == nullptr);
+    CHECK(stat(journal_path, &other_info) != 0 && errno == ENOENT);
+    snprintf(journal_path, sizeof(journal_path), "%s-journal", path);
     rc = vfs->xOpen(vfs, journal_path, journal,
         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_MAIN_JOURNAL,
         &out_flags);

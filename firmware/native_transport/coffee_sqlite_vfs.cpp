@@ -21,20 +21,20 @@
 
 namespace {
 
-enum : int { kRoleOther = 0, kRoleMain = 1, kRoleJournal = 2 };
+enum : uint8_t { kRoleOther = 'O', kRoleMain = 'M', kRoleJournal = 'J' };
+extern "C" const char *coffee_vfs_claim(uint8_t, const char *, size_t, bool *);
+extern "C" void coffee_vfs_release(uint8_t);
 constexpr size_t kPathBytes = 512;
 
 struct CoffeeFile {
     sqlite3_file base;
     int fd;
-    int role;
+    uint8_t role;
     int lock_level;
 };
 
 sqlite3_vfs s_vfs = {};
 bool s_registered = false;
-bool s_main_open = false;
-char s_main_path[kPathBytes] = {};
 char s_last_error[128] = {};
 bool s_error_scope_active = false;
 bool s_error_scope_recorded = false;
@@ -65,10 +65,7 @@ void mark_error_recorded() {
 }
 
 char role_code(const CoffeeFile *file) {
-    if (file == nullptr) return '?';
-    if (file->role == kRoleMain) return 'M';
-    if (file->role == kRoleJournal) return 'J';
-    return 'O';
+    return file == nullptr ? '?' : static_cast<char>(file->role);
 }
 
 void remember_error(const char *operation, int error_number) {
@@ -131,10 +128,7 @@ int file_close(sqlite3_file *base) {
         result = SQLITE_IOERR_CLOSE;
     }
     file->fd = -1;
-    if (file->role == kRoleMain) {
-        s_main_open = false;
-        s_main_path[0] = '\0';
-    }
+    coffee_vfs_release(file->role);
     file->role = kRoleOther;
     file->lock_level = SQLITE_LOCK_NONE;
     file->base.pMethods = nullptr;
@@ -368,42 +362,15 @@ int vfs_open(sqlite3_vfs *, sqlite3_filename name, sqlite3_file *base,
     CoffeeFile *file = reinterpret_cast<CoffeeFile *>(base);
     memset(file, 0, sizeof(*file));
     file->fd = -1;
-    file->role = kRoleOther;
     file->lock_level = SQLITE_LOCK_NONE;
-    const bool main_db = (flags & SQLITE_OPEN_MAIN_DB) != 0;
-    const bool main_journal = (flags & SQLITE_OPEN_MAIN_JOURNAL) != 0;
-    char path[kPathBytes] = {};
-    if (name == nullptr || !copy_path(name, path, sizeof(path))) {
-        remember_error("invalid open path", EINVAL);
-        return SQLITE_CANTOPEN;
-    }
-    if (main_db) {
-        if (s_main_open) {
-            remember_error("second database owner", EBUSY);
-            return SQLITE_CANTOPEN;
-        }
-        if (!copy_path(path, s_main_path, sizeof(s_main_path))) {
-            remember_error("database path too long", ENAMETOOLONG);
-            return SQLITE_CANTOPEN;
-        }
-        s_main_open = true;
-        file->role = kRoleMain;
-    } else if (main_journal) {
-        char expected[kPathBytes] = {};
-        const size_t path_length = strlen(s_main_path);
-        if (!s_main_open || path_length + sizeof("-journal") > sizeof(expected)) {
-            remember_error("journal without database owner", EBUSY);
-            return SQLITE_CANTOPEN;
-        }
-        memcpy(expected, s_main_path, path_length);
-        memcpy(expected + path_length, "-journal", sizeof("-journal"));
-        if (strcmp(expected, path) != 0) {
-            remember_error("foreign journal path", EBUSY);
-            return SQLITE_CANTOPEN;
-        }
-        file->role = kRoleJournal;
-    } else {
-        remember_error("unsupported temporary file", EINVAL);
+    file->role = flags & SQLITE_OPEN_MAIN_DB ? kRoleMain :
+        flags & SQLITE_OPEN_MAIN_JOURNAL ? kRoleJournal : kRoleOther;
+    bool busy = false;
+    const char *refused = coffee_vfs_claim(file->role, name,
+        name ? strnlen(name, kPathBytes) : 0, &busy);
+    if (refused) {
+        remember_error(refused, busy ? EBUSY : EINVAL);
+        file->role = kRoleOther;
         return SQLITE_CANTOPEN;
     }
 
@@ -412,13 +379,10 @@ int vfs_open(sqlite3_vfs *, sqlite3_filename name, sqlite3_file *base,
 #ifdef O_BINARY
     open_flags |= O_BINARY;
 #endif
-    file->fd = open(path, open_flags, 0660);
+    file->fd = open(name, open_flags, 0660);
     if (file->fd < 0) {
         remember_error("open", errno);
-        if (file->role == kRoleMain) {
-            s_main_open = false;
-            s_main_path[0] = '\0';
-        }
+        coffee_vfs_release(file->role);
         file->role = kRoleOther;
         return SQLITE_CANTOPEN;
     }

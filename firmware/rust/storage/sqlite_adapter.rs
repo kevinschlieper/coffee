@@ -9,6 +9,8 @@ use core::{
     sync::atomic::{AtomicPtr, Ordering},
 };
 
+mod vfs;
+
 struct Database {
     task: AtomicPtr<c_void>,
     session: UnsafeCell<Session>,

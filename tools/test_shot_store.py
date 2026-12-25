@@ -604,6 +604,7 @@ int main() {
             built = subprocess.run([
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
                 *includes, str(driver), str(sqlite_object), str(vfs_object),
+                *rust_link_args(feature="sqlite-host", discard_unused=True),
                 "-o", str(executable),
             ], cwd=ROOT, text=True, capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

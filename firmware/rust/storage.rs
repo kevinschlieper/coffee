@@ -93,5 +93,7 @@ mod schema;
 mod sqlite_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 mod task;
+#[cfg(any(target_arch = "xtensa", feature = "sqlite-host"))]
+mod vfs;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 mod worker_adapter;
