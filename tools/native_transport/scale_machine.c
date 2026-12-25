@@ -197,9 +197,8 @@ static int driver(uint8_t op, coffee_radio_turn_t *turn) {
     case COFFEE_RADIO_READBACK: {
         assert(turn->handles.cccd == 10);
         coffee_scale_readback_t result = { .length = 2, .connection = HANDLE, .attribute = 10, .value = {1} };
-        coffee_scale_lifecycle_enter();
-        coffee_scale_readback_result_locked(turn->generation, &result, true, false);
-        coffee_scale_leave();
+        coffee_scale_readback_reply(turn->generation, NULL, false);
+        coffee_scale_readback_reply(turn->generation, &result, true);
         break;
     }
     case COFFEE_RADIO_WRITE_TARE:

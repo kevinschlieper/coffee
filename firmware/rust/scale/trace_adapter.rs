@@ -9,6 +9,7 @@ use core::mem::MaybeUninit;
 // means empty, with neither a connection nor an active deadline.
 pub(super) const EMPTY: Snapshot = unsafe { core::mem::zeroed() };
 
+#[cfg(not(target_arch = "xtensa"))]
 unsafe fn locked<T>(f: impl FnOnce(&mut Trace) -> T) -> T {
     // SAFETY: the caller holds owner_mux for the metadata borrow.
     unsafe { super::lifecycle_adapter::borrowed(|radio| f(&mut radio.trace)) }
@@ -295,8 +296,8 @@ unsafe extern "C" fn coffee_scale_att_trace_read(
     // SAFETY: the owner lock excludes all metadata changes and the VM
     // provides a separate output slot. read never lends a pending payload.
     unsafe {
-        locked(|s| {
-            let Some((page, record)) = s.read(id, cursor) else {
+        super::lifecycle_adapter::diagnostic(|radio| {
+            let Some((page, record)) = radio.trace.read(id, cursor) else {
                 return false;
             };
             if let Some(record) = record {

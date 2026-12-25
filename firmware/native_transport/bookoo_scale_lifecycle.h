@@ -88,7 +88,7 @@ typedef struct {
     uint16_t connection, attribute, length, ingress_connection, ingress_attribute;
     uint8_t reason;
 } coffee_scale_notifications_t;
-void coffee_scale_ingress_locked(uint16_t connection, uint16_t attribute);
+void coffee_scale_ingress(uint16_t connection, uint16_t attribute);
 // The NimBLE packet is borrowed synchronously for this callback only.
 void coffee_scale_receive(uint32_t generation, uint16_t connection,
     uint16_t attribute, void *packet, size_t length);

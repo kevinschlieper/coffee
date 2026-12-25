@@ -1,4 +1,4 @@
-//! Scale lifecycle ABI. The caller holds owner_mux for each operation.
+//! Rust takes owner_mux for callbacks and workspace operations.
 //! Only values are copied out. A timer or NimBLE call never holds a loan.
 #[cfg(not(target_arch = "xtensa"))]
 mod discovery;
@@ -47,6 +47,7 @@ pub(super) unsafe fn borrowed<T>(f: impl FnOnce(&mut Radio) -> T) -> T {
     f(unsafe { &mut *STATE.0.get() })
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 unsafe fn locked<T>(f: impl FnOnce(&mut Owner) -> T) -> T {
     unsafe { borrowed(|radio| f(&mut radio.lifecycle)) }
 }
@@ -70,6 +71,21 @@ pub(super) fn access<T>(f: impl FnOnce(&mut Radio) -> T) -> T {
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn manager<T>(f: impl FnOnce(&mut Owner) -> T) -> T {
     access(|radio| f(&mut radio.lifecycle))
+}
+
+// Only the isolated, single-threaded codec harness has no RTOS lock.
+// SAFETY: that harness must serialize callers. Real callbacks and the
+// complete host runtime always enter the same lock as the manager.
+#[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
+pub(super) unsafe fn diagnostic<T>(f: impl FnOnce(&mut Radio) -> T) -> T {
+    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+    {
+        access(f)
+    }
+    #[cfg(not(any(target_arch = "xtensa", feature = "scale-host")))]
+    unsafe {
+        borrowed(f)
+    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -457,9 +473,10 @@ unsafe extern "C" fn coffee_scale_timer_link_locked() -> super::timer::Link {
     unsafe { locked(|o| o.timer_link()) }
 }
 
+#[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_scale_ingress_locked(connection: u16, attribute: u16) {
-    unsafe { locked(|o| o.ingress(connection, attribute)) }
+unsafe extern "C" fn coffee_scale_ingress(connection: u16, attribute: u16) {
+    unsafe { diagnostic(|radio| radio.lifecycle.ingress(connection, attribute)) }
 }
 
 #[cfg(not(target_arch = "xtensa"))]

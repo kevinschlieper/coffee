@@ -13,6 +13,7 @@ impl State {
     pub(super) const EMPTY: Self = unsafe { core::mem::zeroed() };
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 unsafe fn locked<T>(f: impl FnOnce(&mut State) -> T) -> T {
     // SAFETY: the caller holds owner_mux for the entire borrow.
     unsafe { super::lifecycle_adapter::borrowed(|radio| f(&mut radio.diagnostics)) }
@@ -26,12 +27,20 @@ unsafe extern "C" fn coffee_test_att_seed(counters: &Receive) {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_rx_diag_dispatch(handle: u16, opcode: u8) {
-    unsafe { locked(|s| s.receive.dispatch(handle, opcode)) }
+    unsafe {
+        super::lifecycle_adapter::diagnostic(|radio| {
+            radio.diagnostics.receive.dispatch(handle, opcode)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_rx_diag_notify_pullup_failure(handle: u16, result: i32) {
-    unsafe { locked(|s| s.receive.failed(handle, result)) }
+    unsafe {
+        super::lifecycle_adapter::diagnostic(|radio| {
+            radio.diagnostics.receive.failed(handle, result)
+        })
+    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -168,19 +177,15 @@ unsafe extern "C" fn coffee_scale_link_diag_status(out: &mut MaybeUninit<Status>
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_link_diag_snapshot(out: &mut MaybeUninit<Snapshot>) {
-    // The full ring goes directly to caller storage. Only the explicit
-    // history query takes this copy. The regular poll uses Status above.
+    // Copy directly into detached caller storage. No sort or workspace
+    // conversion runs while a callback is blocked on the radio lock.
     unsafe {
-        locked(|s| {
+        super::lifecycle_adapter::diagnostic(|radio| {
             out.as_mut_ptr()
-                .copy_from_nonoverlapping(&s.history.view, 1)
-        })
+                .copy_from_nonoverlapping(&radio.diagnostics.history.view, 1)
+        });
+        out.assume_init_mut().sort();
     }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn coffee_scale_link_diag_sort_snapshot(out: &mut Snapshot) {
-    out.sort()
 }
 
 #[unsafe(no_mangle)]

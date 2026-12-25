@@ -125,8 +125,6 @@ void coffee_scale_link_diag_record_termination_failure(
 /* Copy under owner_mux, then sort the detached copy after release. */
 void coffee_scale_link_diag_snapshot(
     coffee_scale_link_diag_snapshot_t *snapshot);
-void coffee_scale_link_diag_sort_snapshot(
-    coffee_scale_link_diag_snapshot_t *snapshot);
 const char *coffee_scale_link_diag_kind_name(uint8_t kind);
 const char *coffee_scale_link_diag_origin_name(uint8_t origin);
 

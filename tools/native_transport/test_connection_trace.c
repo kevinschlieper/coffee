@@ -3,6 +3,7 @@
 #include <string.h>
 #include "scale_session.h"
 #include "bookoo_scale_link_diag.h"
+#include "bookoo_scale_att_diag.h"
 #include "bookoo_scale_att_trace.h"
 
 static coffee_scale_att_trace_snapshot_t read_trace(void) {
@@ -44,7 +45,8 @@ static int ble_gap_conn_find(uint16_t handle, struct ble_gap_conn_desc *desc) {
     return 0;
 }
 #include "link.inc"
-void coffee_scale_lifecycle_enter(void) { portENTER_CRITICAL(&owner_mux); }
+static unsigned entries;
+void coffee_scale_lifecycle_enter(void) { portENTER_CRITICAL(&owner_mux); ++entries; }
 void coffee_scale_leave(void) { portEXIT_CRITICAL(&owner_mux); }
 static unsigned signals, allocations;
 void coffee_scale_signal_manager(void) { assert(!owner_mux); ++signals; }
@@ -59,9 +61,9 @@ bool coffee_scale_packet_copy(void *packet, uint8_t *destination, size_t count) 
     // Inspect from a second caller while the mbuf copy is in progress.
     coffee_scale_att_trace_page_t page;
     coffee_scale_att_trace_record_t out;
-    portENTER_CRITICAL(&owner_mux);
+    unsigned before = entries;
     assert(coffee_scale_att_trace_read(1, 0, &out, &page) && !page.has_record);
-    portEXIT_CRITICAL(&owner_mux);
+    assert(entries == before + 1 && !owner_mux);
     memcpy(destination, packet, count);
     return copy_ok;
 }
@@ -89,6 +91,11 @@ int main(void) {
     scale_connect();
     assert(coffee_scale_lifecycle_transition_locked(COFFEE_SCALE_CONNECTING,
         COFFEE_SCALE_STAGE_CONNECT, 11));
+    unsigned before = entries;
+    coffee_ble_diag_att_dispatch(0x77, 0x1b);
+    coffee_ble_diag_att_notify_pullup_failed(0x77, -7);
+    coffee_ble_diag_att_notify_rx(0x77, 9);
+    assert(entries == before + 3 && !owner_mux);
     // A competing cancellation while NimBLE holds its own lock must not
     // attach a stale descriptor to the history of the next connection.
     assert(coffee_scale_lifecycle_begin_attempt_locked(31));
@@ -121,9 +128,13 @@ int main(void) {
     now = 120;
     connected(&event, 30);
     coffee_scale_link_diag_snapshot_t history;
-    portENTER_CRITICAL(&owner_mux);
+    before = entries;
     coffee_scale_link_diag_snapshot(&history);
-    portEXIT_CRITICAL(&owner_mux);
+    assert(entries == before + 1 && !owner_mux);
+    coffee_scale_att_rx_diag_t counters;
+    coffee_scale_att_rx_diag_snapshot(&counters);
+    assert(counters.all == 1 && counters.notify == 1 && counters.notify_pullup_failures == 1);
+    assert(counters.notify_pullup_result == -7 && counters.last_connection_handle == 0x77);
     assert(lookups == 1 && history.status.count == 1);
     const coffee_scale_link_diag_event_t *link = &history.events[0];
     assert(link->kind == COFFEE_SCALE_LINK_DIAG_CONNECT);
@@ -151,7 +162,6 @@ int main(void) {
     assert(captured.gattc_timeout_status == 99 && captured.gattc_timeout_generation == 30);
     coffee_scale_att_trace_page_t page;
     coffee_scale_att_trace_record_t out;
-    portENTER_CRITICAL(&owner_mux);
     assert(coffee_scale_att_trace_read(1, 0, &out, &page) && page.has_record);
     assert(out.direction == 1 && out.result == 29 && out.captured_length == 527);
     assert(!memcmp(out.pdu, bytes, 527) && out.flags == COFFEE_SCALE_ATT_TRACE_FLAG_TRUNCATED);
@@ -159,7 +169,6 @@ int main(void) {
     assert(out.direction == 2 && !out.captured_length && (out.flags & COFFEE_SCALE_ATT_TRACE_FLAG_COPY_FAILED));
     assert(coffee_scale_att_trace_read(1, 2, &out, &page) && out.result == 33);
     assert((out.flags & COFFEE_SCALE_ATT_TRACE_FLAG_NO_PDU) && page.at_end);
-    portEXIT_CRITICAL(&owner_mux);
     coffee_trace_stop(&reply);
     assert(reply.stopped && reply.state == COFFEE_SCALE_ATT_TRACE_STOPPED && signals == 4);
     coffee_trace_arm(1, &reply);

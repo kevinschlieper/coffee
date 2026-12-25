@@ -1,10 +1,11 @@
-//! Detached values only. As with other lifecycle operations, every
-//! call requires the BLE owner lock.
+//! Take the BLE owner lock after the driver has detached its result.
 #[cfg(not(target_arch = "xtensa"))]
 use super::MaybeUninit;
+#[cfg(not(target_arch = "xtensa"))]
 use super::locked;
 #[cfg(not(target_arch = "xtensa"))]
 use crate::scale::probe::Probe;
+#[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
 use crate::scale::probe::ReadResult;
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -125,6 +126,26 @@ unsafe extern "C" fn coffee_scale_readback_begin_locked(connection: u16, descrip
     unsafe { locked(|o| o.begin_readback(connection, descriptor)) }
 }
 
+#[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_scale_readback_reply(
+    generation: u32,
+    result: Option<&ReadResult>,
+    attribute: bool,
+) {
+    // A callback without a status cannot complete an outstanding read.
+    if let Some(result) = result {
+        unsafe {
+            super::diagnostic(|radio| {
+                radio
+                    .lifecycle
+                    .read_result(generation, *result, attribute, false)
+            })
+        }
+    }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_readback_result_locked(
     generation: u32,

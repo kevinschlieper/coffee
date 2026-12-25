@@ -2,25 +2,19 @@
 /* Called by the opt-in NimBLE source patches on the host task.  Counters stay
  * cumulative for this boot so a disconnect cannot erase receive evidence. */
 void coffee_ble_diag_att_dispatch(uint16_t conn_handle, uint8_t opcode) {
-    portENTER_CRITICAL(&owner_mux);
     coffee_scale_att_rx_diag_dispatch(conn_handle, opcode);
-    portEXIT_CRITICAL(&owner_mux);
 }
 
 void coffee_ble_diag_att_notify_pullup_failed(uint16_t conn_handle,
                                                int result) {
-    portENTER_CRITICAL(&owner_mux);
     coffee_scale_att_rx_diag_notify_pullup_failure(conn_handle, result);
-    portEXIT_CRITICAL(&owner_mux);
 }
 
 /* Called after the notify request base has been pulled up and before security
  * and GAP filtering. */
 void coffee_ble_diag_att_notify_rx(uint16_t conn_handle,
                                    uint16_t attr_handle) {
-    portENTER_CRITICAL(&owner_mux);
-    coffee_scale_ingress_locked(conn_handle, attr_handle);
-    portEXIT_CRITICAL(&owner_mux);
+    coffee_scale_ingress(conn_handle, attr_handle);
 }
 
 void coffee_ble_diag_att_trace_connection_birth(uint16_t conn_handle,

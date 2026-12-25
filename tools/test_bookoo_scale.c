@@ -1159,7 +1159,6 @@ static void test_link_diagnostic_ring_wrap_reset_and_termination_fence(void) {
         if (time_us == 100) break;
     }
     coffee_scale_link_diag_snapshot(&snapshot);
-    coffee_scale_link_diag_sort_snapshot(&snapshot);
     assert(snapshot.events[0].time_us == 100);
     assert(snapshot.events[1].time_us == 200);
     assert(snapshot.events[2].time_us == 300);
@@ -1175,7 +1174,6 @@ static void test_link_diagnostic_ring_wrap_reset_and_termination_fence(void) {
         assert(coffee_scale_link_diag_record(&event) == index);
     }
     coffee_scale_link_diag_snapshot(&snapshot);
-    coffee_scale_link_diag_sort_snapshot(&snapshot);
     assert(snapshot.status.count == COFFEE_SCALE_LINK_DIAG_CAPACITY);
     assert(snapshot.status.overwritten == 4);
     assert(snapshot.events[0].sequence == 5);

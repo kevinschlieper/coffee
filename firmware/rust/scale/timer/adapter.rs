@@ -26,17 +26,16 @@ unsafe extern "C" fn coffee_timer_admit(
 #[cfg(feature = "machine-host")]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_test_timer_take(out: Option<&mut MaybeUninit<Event>>) -> bool {
-    super::super::lifecycle_adapter::manager(|_| unsafe {
-        locked(|_, queue| {
-            let Some(out) = out else {
-                return queue.count != 0;
-            };
-            let Some(event) = queue.pop() else {
-                return false;
-            };
-            out.write(event);
-            true
-        })
+    super::super::lifecycle_adapter::access(|radio| {
+        let queue = &mut radio.events;
+        let Some(out) = out else {
+            return queue.count != 0;
+        };
+        let Some(event) = queue.pop() else {
+            return false;
+        };
+        out.write(event);
+        true
     })
 }
 

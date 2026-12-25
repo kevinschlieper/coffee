@@ -160,19 +160,17 @@ static int cccd_readback_callback(uint16_t connection,
         const struct ble_gatt_error *error, struct ble_gatt_attr *attribute,
         void *argument) {
     uint32_t generation = (uint32_t)(uintptr_t)argument;
-    if (error == NULL) return 0;
-
-    coffee_scale_readback_t result = { .status = error->status, .connection = connection };
-    if (attribute != NULL) {
+    coffee_scale_readback_t result = {
+        .status = error == NULL ? 0 : error->status, .connection = connection,
+    };
+    if (error != NULL && attribute != NULL) {
         result.attribute = attribute->handle;
         size_t length = attribute->om == NULL ? 0 : OS_MBUF_PKTLEN(attribute->om);
         result.length = length > UINT16_MAX ? UINT16_MAX : (uint16_t)length;
         if (length > sizeof(result.value)) length = sizeof(result.value);
         if (length) result.copy_status = os_mbuf_copydata(attribute->om, 0, length, result.value);
     }
-    portENTER_CRITICAL(&owner_mux);
-    coffee_scale_readback_result_locked(generation, &result, attribute != NULL, false);
-    portEXIT_CRITICAL(&owner_mux);
+    coffee_scale_readback_reply(generation, error == NULL ? NULL : &result, attribute != NULL);
     return 0;
 }
 

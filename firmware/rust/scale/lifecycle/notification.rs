@@ -50,6 +50,7 @@ impl Counters {
 }
 
 impl Owner {
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     pub(crate) fn ingress(&mut self, connection: u16, attribute: u16) {
         if self.link.on_handle(connection) {
             let count = &mut self.notifications;

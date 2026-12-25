@@ -182,10 +182,8 @@ static mp_obj_t coffee_ble_att_trace_page(mp_obj_t capture_obj,
     uint32_t cursor = (uint32_t)cursor_value;
     coffee_ble_att_trace_page_data_t *page_data =
         m_new_obj(coffee_ble_att_trace_page_data_t);
-    portENTER_CRITICAL(&owner_mux);
     bool valid = coffee_scale_att_trace_read(capture_id, cursor,
         &page_data->record, &page_data->page);
-    portEXIT_CRITICAL(&owner_mux);
     if (!valid) {
         m_del_obj(coffee_ble_att_trace_page_data_t, page_data);
         mp_raise_ValueError(MP_ERROR_TEXT(
@@ -211,9 +209,6 @@ static MP_DEFINE_CONST_FUN_OBJ_2(coffee_ble_att_trace_page_obj,
 
 static mp_obj_t coffee_ble_link_diagnostics(void) {
     coffee_scale_link_diag_snapshot_t snapshot;
-    portENTER_CRITICAL(&owner_mux);
     coffee_scale_link_diag_snapshot(&snapshot);
-    portEXIT_CRITICAL(&owner_mux);
-    coffee_scale_link_diag_sort_snapshot(&snapshot);
     return link_diagnostics_object(&snapshot);
 }

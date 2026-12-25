@@ -412,7 +412,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
         result.length = 2;
         result.value[0] = 1;
         result.status = 0;
-        coffee_scale_readback_result_locked(turn->generation, &result, true, false);
+        coffee_scale_readback_reply(turn->generation, &result, true);
         if (scenario == LOCAL || scenario == TIMER_EXPIRED) start_writes();
         ++ready;
         return 0;
@@ -464,11 +464,17 @@ int main(void) {
             coffee_scale_link_diag_snapshot_t history;
             coffee_scale_link_diag_snapshot(&history);
             assert(history.status.count == 2 && !history.status.pending_active);
-            assert(history.events[0].kind == COFFEE_SCALE_LINK_DIAG_TERMINATE_ATTEMPT);
-            assert(history.events[0].origin == COFFEE_SCALE_LINK_DIAG_ORIGIN_MANUAL_SCAN);
-            assert(history.events[0].requested_reason == 0x13);
-            assert(history.events[1].kind == COFFEE_SCALE_LINK_DIAG_DISCONNECT);
-            assert(history.events[1].flags & COFFEE_SCALE_LINK_DIAG_TERMINATION_MATCHED);
+            // This queued callback was timestamped before the manager turn
+            // that requested termination. The detached view is chronological,
+            // while sequence identifies the request that matched at delivery.
+            const coffee_scale_link_diag_event_t *end = &history.events[0];
+            const coffee_scale_link_diag_event_t *attempt = &history.events[1];
+            assert(end->kind == COFFEE_SCALE_LINK_DIAG_DISCONNECT);
+            assert(end->time_us == 10101 && end->time_us < attempt->time_us);
+            assert(attempt->kind == COFFEE_SCALE_LINK_DIAG_TERMINATE_ATTEMPT);
+            assert(attempt->origin == COFFEE_SCALE_LINK_DIAG_ORIGIN_MANUAL_SCAN);
+            assert(attempt->requested_reason == 0x13 && end->cause_sequence == attempt->sequence);
+            assert(end->flags & COFFEE_SCALE_LINK_DIAG_TERMINATION_MATCHED);
             scale_candidate_t rows[COFFEE_BLE_MAX_CANDIDATES];
             uint32_t generation;
             assert(coffee_scale_candidates_locked(rows, &generation) == 1);

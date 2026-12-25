@@ -214,12 +214,13 @@ typedef struct {
     uint8_t value[2];
     bool started, seen;
 } coffee_scale_readback_t;
+// A null result denotes a callback without a NimBLE status.
+void coffee_scale_readback_reply(uint32_t generation,
+    const coffee_scale_readback_t *result, bool has_attribute);
 #ifndef __XTENSA__
 uint32_t coffee_scale_readback_begin_locked(uint16_t connection, uint16_t descriptor);
-#endif
 void coffee_scale_readback_result_locked(uint32_t generation,
     const coffee_scale_readback_t *result, bool has_attribute, bool submission);
-#ifndef __XTENSA__
 void coffee_scale_readback_snapshot_locked(coffee_scale_readback_t *out);
 #endif
 
