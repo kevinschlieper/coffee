@@ -98,6 +98,7 @@ impl Link {
         self.handle == connection
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
     pub(super) fn route(
         &self,
         ready: bool,

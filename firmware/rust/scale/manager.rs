@@ -13,6 +13,10 @@ use crate::recorder::constants::{
 use crate::snapshots::RadioTurn;
 include!(concat!(env!("OUT_DIR"), "/radio_commands.rs"));
 
+pub(super) fn advertisement(kind: u8) -> bool {
+    kind == LINK_ADVERTISEMENT
+}
+
 pub(super) type Batch = [RawFrame; CAPACITY];
 struct Manager<'a> {
     driver: &'a Driver,

@@ -36,6 +36,7 @@ impl Counters {
         reason: 0,
     };
 
+    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
     pub(crate) fn failed(&mut self, copied: bool) {
         let count = if copied {
             self.reason = 6;
@@ -58,6 +59,7 @@ impl Owner {
         }
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
     pub(crate) fn notify(
         &mut self,
         generation: u32,

@@ -127,6 +127,23 @@ mod ingress {
         fn coffee_scale_pipeline_leave();
     }
 
+    // Producers own the event until the synchronous, zero-wait copy
+    // returns. Loss accounting and notification happen after queue access.
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_scale_queue_callback(event: &mut crate::snapshots::RadioLink) {
+        unsafe extern "C" {
+            safe fn coffee_scale_send_callback(event: &crate::snapshots::RadioLink) -> bool;
+        }
+        if event.received_us == 0 {
+            event.received_us = coffee_scale_received_us();
+        }
+        if !coffee_scale_send_callback(event) {
+            let advertisement = crate::scale::manager::advertisement(event.kind);
+            manager(|owner| owner.losses.missed(advertisement, event.received_us));
+        }
+        coffee_scale_signal_manager();
+    }
+
     // The GAP callback keeps the mbuf alive only until this function returns.
     #[unsafe(no_mangle)]
     unsafe extern "C" fn coffee_scale_receive(

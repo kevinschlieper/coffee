@@ -129,6 +129,10 @@ typedef struct {
     uint8_t advertisement[31];
 } coffee_radio_link_t;
 
+// Each producer passes a local event. The queue copies it before return.
+void coffee_scale_queue_callback(coffee_radio_link_t *event);
+bool coffee_scale_send_callback(const coffee_radio_link_t *event);
+
 typedef struct {
     uint16_t service_start;
     uint16_t service_end;

@@ -35,6 +35,31 @@ bool coffee_scale_packet_copy(void *packet, uint8_t *out, size_t count) {
 uint64_t coffee_scale_received_us(void) { assert(!held); return 400 + copies; }
 void coffee_scale_signal_manager(void) { assert(!held); ++signals; }
 
+static bool accept_callback;
+static uint64_t callback_time;
+bool coffee_scale_send_callback(const coffee_radio_link_t *event) {
+    assert(!held);
+    callback_time = event->received_us;
+    return accept_callback;
+}
+
+static void callbacks(void) {
+    coffee_scale_lifecycle_reset_host();
+    const unsigned before = signals;
+    coffee_radio_link_t event = {.kind = COFFEE_RADIO_LINK_ADVERTISEMENT};
+    coffee_scale_queue_callback(&event);
+    assert(callback_time == 400 && signals == before + 1);
+    event.kind = COFFEE_RADIO_LINK_DISCONNECT;
+    event.received_us = 123;
+    coffee_scale_queue_callback(&event);
+    assert(callback_time == 123 && signals == before + 2);
+    accept_callback = true;
+    coffee_scale_queue_callback(&event);
+    uint32_t dropped, advertisements;
+    coffee_scale_drops_locked(&dropped, &advertisements);
+    assert(dropped == 2 && advertisements == 1 && signals == before + 3 && !held);
+}
+
 static const ble_addr_t saved = { 1, {1, 2, 3, 4, 5, 6} };
 static const scale_candidate_t known = { .address_type = 1, .address = {1, 2, 3, 4, 5, 6},
     .rssi = -42, .name = "saved" };
@@ -415,5 +440,6 @@ int main(int argc, char **argv) {
     exact_peer_after_retry();
     manual_requests();
     disconnect_before_dequeue();
+    callbacks();
     return 0;
 }

@@ -38,8 +38,8 @@ static int ble_gap_conn_find(uint16_t handle, struct ble_gap_conn_desc *desc) {
     return 0;
 }
 #include "link.inc"
-static void queue_callback_event(callback_event_t *event, bool advertisement) {
-    assert(!owner_mux && !advertisement && event->kind == EVENT_CONNECT);
+void coffee_scale_queue_callback(callback_event_t *event) {
+    assert(!owner_mux && event->kind == EVENT_CONNECT);
     if (event->generation == 30)
         assert(read_trace().connected_at_us == now);
     ++queued;

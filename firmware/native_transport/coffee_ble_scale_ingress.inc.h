@@ -13,16 +13,7 @@ bool coffee_ble_brew_timer_event(const coffee_bookoo_timer_event_t *event) {
     return accepted;
 }
 
-static void queue_callback_event(const callback_event_t *event,
-                                 bool advertisement) {
+bool coffee_scale_send_callback(const coffee_radio_link_t *event) {
     QueueHandle_t queue = callback_queue;
-    callback_event_t stamped = *event;
-    if (stamped.received_us == 0)
-        stamped.received_us = (uint64_t)esp_timer_get_time();
-    if (queue == NULL || xQueueSend(queue, &stamped, 0) != pdTRUE) {
-        portENTER_CRITICAL(&owner_mux);
-        coffee_scale_missed_locked(advertisement, stamped.received_us);
-        portEXIT_CRITICAL(&owner_mux);
-    }
-    wake_manager();
+    return queue && xQueueSend(queue, event, 0) == pdTRUE;
 }

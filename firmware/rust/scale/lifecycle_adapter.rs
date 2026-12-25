@@ -225,6 +225,7 @@ extern "C" fn coffee_scale_lifecycle_transition(
     view.transition(next, stage)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_missed_locked(advertisement: bool, at: u64) {
     unsafe { locked(|o| o.losses.missed(advertisement, at)) }

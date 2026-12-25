@@ -88,7 +88,7 @@ static void link_diag_record_actual_event(uint8_t kind, uint16_t handle,
 
 static void sync_callback(void) {
     callback_event_t event = { .kind = EVENT_SYNC };
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
 }
 
 static void reset_callback(int reason) {
@@ -97,5 +97,5 @@ static void reset_callback(int reason) {
         .status = reason,
         .received_us = (uint64_t)esp_timer_get_time(),
     };
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
 }

@@ -8,7 +8,7 @@ static int setup_mtu_callback(uint16_t connection,
         .mtu = mtu,
         .received_us = (uint64_t)esp_timer_get_time(),
     };
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
     return 0;
 }
 
@@ -24,7 +24,7 @@ static int service_discovery_callback(uint16_t handle,
         event.end = service->end_handle;
         event.uuid = uuid16_value(&service->uuid);
     }
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
     return 0;
 }
 
@@ -41,7 +41,7 @@ static int characteristic_discovery_callback(uint16_t handle,
         event.uuid = uuid16_value(&characteristic->uuid);
         event.properties = characteristic->properties;
     }
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
     return 0;
 }
 
@@ -65,7 +65,7 @@ static int queue_descriptor_discovery_event(uint16_t handle,
         event.value = descriptor->handle;
         event.uuid = uuid16_value(&descriptor->uuid);
     }
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
     return 0;
 }
 
@@ -110,7 +110,7 @@ static int queue_write_complete_event(uint16_t handle,
         .generation = generation,
         .received_us = (uint64_t)esp_timer_get_time(),
         .subkind = (uint8_t)kind };
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
     return 0;
 }
 
@@ -149,7 +149,7 @@ static int diagnostic_mtu_callback(uint16_t connection,
         .value = mtu,
         .received_us = (uint64_t)esp_timer_get_time(),
     };
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
     return 0;
 }
 
@@ -168,7 +168,7 @@ static int diagnostic_command_write_callback(uint16_t connection,
         .request_id = request_id,
         .received_us = (uint64_t)esp_timer_get_time(),
     };
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
     return 0;
 }
 
@@ -257,7 +257,7 @@ static void nimble_host_task(void *argument) {
     (void)argument;
     nimble_port_run();
     callback_event_t event = { .kind = EVENT_HOST_RESET, .status = ESP_FAIL };
-    queue_callback_event(&event, false);
+    coffee_scale_queue_callback(&event);
     hold_unavailable_until_reboot();
     return;
 }

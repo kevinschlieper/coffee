@@ -28,14 +28,14 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             if (data_length != 0 && event->disc.data != NULL) {
                 memcpy(copy.advertisement, event->disc.data, data_length);
             }
-            queue_callback_event(&copy, true);
+            coffee_scale_queue_callback(&copy);
             break;
         }
         case BLE_GAP_EVENT_DISC_COMPLETE:
             copy.kind = EVENT_SCAN_COMPLETE;
             copy.status = event->disc_complete.reason;
             copy.generation = (uint32_t)(uintptr_t)argument;
-            queue_callback_event(&copy, false);
+            coffee_scale_queue_callback(&copy);
             break;
         case BLE_GAP_EVENT_CONNECT:
             copy.kind = EVENT_CONNECT;
@@ -55,7 +55,7 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             link_diag_record_actual_event(COFFEE_SCALE_LINK_DIAG_CONNECT, copy.connection,
                 copy.generation, copy.status, copy.received_us);
 #endif
-            queue_callback_event(&copy, false);
+            coffee_scale_queue_callback(&copy);
             break;
         case BLE_GAP_EVENT_MTU: {
             uint32_t generation = (uint32_t)(uintptr_t)argument;
@@ -68,7 +68,7 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             bool recorded = coffee_scale_record_mtu_locked(copy.connection, generation,
                 copy.channel, BLE_L2CAP_CID_ATT, copy.mtu, copy.received_us);
             portEXIT_CRITICAL(&owner_mux);
-            if (recorded) queue_callback_event(&copy, false);
+            if (recorded) coffee_scale_queue_callback(&copy);
             break;
         }
         case BLE_GAP_EVENT_DISCONNECT:
@@ -86,7 +86,7 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
                 (void)coffee_scale_peer_locked(&copy.address_type, copy.address);
             }
             portEXIT_CRITICAL(&owner_mux);
-            queue_callback_event(&copy, false);
+            coffee_scale_queue_callback(&copy);
             break;
 #ifdef COFFEE_BLE_ATT_RX_DIAG
         case BLE_GAP_EVENT_CONN_UPDATE_REQ:
@@ -123,7 +123,7 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             copy.status = event->term_failure.status;
             copy.connection = event->term_failure.conn_handle;
             copy.generation = (uint32_t)(uintptr_t)argument;
-            queue_callback_event(&copy, false);
+            coffee_scale_queue_callback(&copy);
             break;
 #endif
         case BLE_GAP_EVENT_NOTIFY_RX: {
