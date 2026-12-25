@@ -1,8 +1,6 @@
 //! The data-plane lock protects rotation and touch publication.
 //! Return only detached copies. No driver call may overlap a loan.
-#[cfg(not(target_arch = "xtensa"))]
-use super::rotation::View;
-use super::rotation::{Disposition, Rotation, Token};
+use super::rotation::{Disposition, Rotation, Token, View};
 use super::touch::History;
 use crate::snapshots::{TouchBatch, TouchEvent};
 use core::{cell::UnsafeCell, mem::MaybeUninit};

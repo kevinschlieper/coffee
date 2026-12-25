@@ -7,6 +7,7 @@ use crate::{
     pressure::Status as Pressure,
     snapshots::{Changes, DriveRun, DriveStop, DriveTelemetry, StopInput, StopRun, StopSample},
 };
+#[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU32, Ordering};
 
