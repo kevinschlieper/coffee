@@ -32,6 +32,7 @@ mod path;
 #[cfg(any(feature = "update-host", target_arch = "xtensa"))]
 mod readback;
 mod record;
+mod record_adapter;
 #[cfg(any(feature = "boot-host", target_arch = "xtensa"))]
 mod recovery;
 #[cfg(any(feature = "boot-host", target_arch = "xtensa"))]
@@ -84,7 +85,8 @@ mod watch_adapter;
 
 #[cfg(not(target_arch = "xtensa"))]
 mod transaction_adapter;
-use record::{Record, coffee_ota_record_valid};
+use record::Record;
+use record_adapter::coffee_ota_record_valid;
 
 // Journal values are part of the installed wire format (ota_transaction.h).
 const STAGED: u8 = 1;

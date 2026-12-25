@@ -1,6 +1,6 @@
 //! Host adapter for the deployed C test vectors. Firmware links neither
 //! the callback table nor the old command/result translation.
-use super::{Record, Step, coffee_ota_record_valid, confirm, record, recover};
+use super::{Record, Step, coffee_ota_record_valid, confirm, record_adapter, recover};
 use core::{ffi::c_void, mem::MaybeUninit};
 type Context = *mut c_void;
 type Store = unsafe extern "C" fn(Context, &Record) -> bool;
@@ -43,7 +43,7 @@ unsafe extern "C" fn coffee_ota_record_set_backup(
         return false;
     };
     let mut next = MaybeUninit::uninit();
-    if !unsafe { record::prepare_backup(Some(r), size, sha, &mut next) } {
+    if !unsafe { record_adapter::prepare_backup(Some(r), size, sha, &mut next) } {
         return false;
     }
     let next = unsafe { next.assume_init_ref() };
@@ -80,7 +80,7 @@ unsafe extern "C" fn coffee_ota_recovery_step(
     if !coffee_ota_record_valid(Some(r)) {
         return finish(error, -1);
     }
-    let id = unsafe { record::read_id(release) };
+    let id = unsafe { record_adapter::read_id(&release) };
     let plan = recover(
         r.phase,
         slot,
@@ -125,7 +125,7 @@ unsafe extern "C" fn coffee_ota_confirm_running_main(
     if !coffee_ota_record_valid(Some(r)) {
         return finish(error, -1);
     }
-    let Some(id) = (unsafe { record::read_id(release) }) else {
+    let Some(id) = (unsafe { record_adapter::read_id(&release) }) else {
         return finish(error, -1);
     };
     let plan = confirm(r.phase, id == &r.candidate, id == &r.previous);

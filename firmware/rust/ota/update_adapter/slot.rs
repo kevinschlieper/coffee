@@ -6,7 +6,8 @@ pub(in crate::ota) use super::queue::{clock, locked, publish_job};
 use crate::ota::usb::nvs;
 use crate::ota::{
     journal::Journal,
-    record::{Id, read_hex},
+    record::Id,
+    record_adapter::embedded,
     staging::{Path, Paths},
     stream_adapter as stream,
     usb::{Authority, receive::BLOCK, worker::Worker},
@@ -353,7 +354,7 @@ impl Main {
 }
 pub(in crate::ota) fn identity() -> Option<&'static Id> {
     // The embedded payload string has static lifetime, unlike a VM ID.
-    unsafe { read_hex::<true>(coffee_slot_release_id()) }
+    unsafe { embedded(coffee_slot_release_id()) }
 }
 pub(in crate::ota) fn absent() -> bool {
     locked(|s| s.slots.absent())

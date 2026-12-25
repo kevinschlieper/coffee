@@ -1,9 +1,9 @@
 //! Two-slot USB update authority. Persist a known-good descriptor before
 //! truncating the other slot and persist Pending before erasing the main app.
 //! No receipt from the device can promote an unverified upload.
-#[cfg(not(target_arch = "xtensa"))]
-use super::record::read_hex;
 use super::record::{Id, MAX_IMAGE, crc32};
+#[cfg(not(target_arch = "xtensa"))]
+use super::record_adapter::read_hex;
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 use core::mem::offset_of;
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn coffee_usb_ota_poc_record_init(
     };
     let record = out.write(Authority::EMPTY);
     let (Some(digest), Some(release)) =
-        (unsafe { (read_hex::<true>(digest), read_hex::<true>(release)) })
+        (unsafe { (read_hex::<true>(&digest), read_hex::<true>(&release)) })
     else {
         return false;
     };
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn coffee_usb_ota_poc_begin_upload(
         return false;
     };
     let (Some(digest), Some(release)) =
-        (unsafe { (read_hex::<true>(digest), read_hex::<true>(release)) })
+        (unsafe { (read_hex::<true>(&digest), read_hex::<true>(&release)) })
     else {
         return false;
     };
@@ -241,7 +241,7 @@ pub unsafe extern "C" fn coffee_usb_ota_poc_finish_upload(
         return false;
     };
     let (Some(digest), Some(release)) =
-        (unsafe { (read_hex::<true>(digest), read_hex::<true>(release)) })
+        (unsafe { (read_hex::<true>(&digest), read_hex::<true>(&release)) })
     else {
         return false;
     };
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn coffee_usb_ota_poc_candidate_matches(
         return false;
     };
     let (Some(digest), Some(release)) =
-        (unsafe { (read_hex::<true>(digest), read_hex::<true>(release)) })
+        (unsafe { (read_hex::<true>(&digest), read_hex::<true>(&release)) })
     else {
         return false;
     };
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn coffee_usb_trial_slot(
     let Some(record) = record else {
         return -1;
     };
-    trial::candidate(record, main, unsafe { read_hex::<true>(release) })
+    trial::candidate(record, main, unsafe { read_hex::<true>(&release) })
         .map_or(-1, |(slot, _)| slot as i32)
 }
 
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn coffee_usb_ota_poc_runtime_release_matches(
     command: *const u8,
     embedded: *const u8,
 ) -> bool {
-    unsafe { read_hex::<true>(command).is_some_and(|id| Some(id) == read_hex::<true>(embedded)) }
+    unsafe { read_hex::<true>(&command).is_some_and(|id| Some(id) == read_hex::<true>(&embedded)) }
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -324,7 +324,7 @@ pub unsafe extern "C" fn coffee_usb_ota_poc_confirm(
     if !r.valid() {
         return Reject;
     }
-    let Some(release) = (unsafe { read_hex::<true>(embedded) }) else {
+    let Some(release) = (unsafe { read_hex::<true>(&embedded) }) else {
         return Reject;
     };
     out.write(*r).confirm(release)

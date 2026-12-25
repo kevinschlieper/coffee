@@ -3,7 +3,7 @@
 use super::Update;
 use crate::{
     ota::{
-        record::read_hex,
+        record_adapter::read_hex,
         usb::{Authority, status},
     },
     snapshots::{UpdateDiagnostics, UploadStatus},
@@ -34,7 +34,7 @@ pub(crate) fn display_present(id: &super::super::record::Id) {
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_update_present(id: *const u8) {
-    if let Some(id) = unsafe { super::read_id(id) } {
+    if let Some(id) = unsafe { super::read_id(&id) } {
         display_present(id);
     }
 }
@@ -73,7 +73,7 @@ unsafe extern "C" fn coffee_data_plane_ota_status(
     let key = if id.is_null() || unsafe { *id } == 0 {
         None
     } else {
-        Some(unsafe { read_hex::<true>(id) }.unwrap_or(&[0; 65]))
+        Some(unsafe { read_hex::<true>(&id) }.unwrap_or(&[0; 65]))
     };
     status::observe(key, out)
 }

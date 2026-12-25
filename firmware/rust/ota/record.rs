@@ -1,10 +1,10 @@
 //! SD journal version 1. The CRC covers the wire bytes, including reserved
 //! bytes. There is no implicit alignment or host-endian integer on disk.
+#![forbid(unsafe_code)]
+use super::record_adapter::{coffee_ota_record_crc32, coffee_ota_record_valid};
 use super::{
     BACKUP_VERIFIED, MAIN_CONFIRMING, MAIN_SELECTED, RESTORE_SELECTED, ROLLBACK_CONFIRMING, STAGED,
 };
-#[cfg(not(target_arch = "xtensa"))]
-use core::mem::MaybeUninit;
 use core::mem::offset_of;
 
 const MAGIC: [u8; 8] = *b"COFOTA1\0";
@@ -44,29 +44,6 @@ pub(super) fn valid_id(id: &Id) -> bool {
     id[64] == 0 && id[..64].iter().copied().all(hex)
 }
 
-// An ID supplied by the platform can be a short C string. Inspect only
-// through the first terminator. All 65 bytes must be present on success.
-pub(super) unsafe fn read_id<'a>(src: *const u8) -> Option<&'a Id> {
-    unsafe { read_hex::<false>(src) }
-}
-
-// The USB format allows both hex cases. SD documents require lowercase.
-pub(super) unsafe fn read_hex<'a, const UPPER: bool>(src: *const u8) -> Option<&'a Id> {
-    if src.is_null() {
-        return None;
-    }
-    for i in 0..64 {
-        let b = unsafe { *src.add(i) };
-        if !(hex(b) || UPPER && (b'A'..=b'F').contains(&b)) {
-            return None;
-        }
-    }
-    if unsafe { *src.add(64) } != 0 {
-        return None;
-    }
-    Some(unsafe { &*src.cast::<Id>() })
-}
-
 impl Record {
     #[cfg(any(feature = "update-host", feature = "sd-host", target_arch = "xtensa"))]
     pub(super) fn backup_size(&self) -> u32 {
@@ -102,16 +79,11 @@ impl Record {
         coffee_ota_record_valid(Some(self))
     }
 
-    pub(super) fn bytes(&self) -> &[u8; 357] {
-        // Every field contains initialized bytes, and the layout has no padding.
-        unsafe { &*core::ptr::from_ref(self).cast() }
-    }
-
     pub(super) fn generation(&self) -> u32 {
         u32::from_le_bytes(self.generation)
     }
 
-    fn seal(&mut self) {
+    pub(super) fn seal(&mut self) {
         self.magic = MAGIC;
         self.version = VERSION;
         self.length = LENGTH;
@@ -131,13 +103,10 @@ impl Record {
     }
 }
 
-#[inline(never)]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_ota_record_crc32(record: Option<&Record>) -> u32 {
-    let Some(record) = record else {
-        return 0;
-    };
-    crc32(&record.bytes()[..offset_of!(Record, crc)])
+impl Record {
+    pub(super) fn checksum(&self) -> u32 {
+        crc32(&self.bytes()[..offset_of!(Record, crc)])
+    }
 }
 
 pub(super) fn crc32(bytes: &[u8]) -> u32 {
@@ -151,60 +120,35 @@ pub(super) fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_ota_record_seal(record: Option<&mut Record>) {
-    if let Some(record) = record {
-        record.seal();
-    }
-}
-
-#[inline(never)]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_ota_record_valid(record: Option<&Record>) -> bool {
-    let Some(r) = record else {
-        return false;
-    };
-    if r.magic != MAGIC
-        || r.version != VERSION
-        || r.length != LENGTH
-        || r.generation() == 0
-        || !(STAGED..=ROLLBACK_CONFIRMING).contains(&r.phase)
-        || !valid_id(&r.transaction)
-        || !valid_id(&r.previous)
-        || !valid_id(&r.candidate)
-        || !valid_id(&r.candidate_digest)
-        || !(1..=MAX_IMAGE).contains(&u32::from_le_bytes(r.candidate_bytes))
-        || coffee_ota_record_crc32(Some(r)).to_le_bytes() != r.crc
-    {
-        return false;
-    }
-    let bytes = u32::from_le_bytes(r.backup_bytes);
-    if r.phase == STAGED {
-        bytes == 0 && r.backup_digest[0] == 0
-    } else {
-        (1..=MAX_IMAGE).contains(&bytes) && valid_id(&r.backup_digest)
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_ota_classify_state_lookup(result: i32, success: i32, missing: i32) -> i32 {
-    if result == success {
-        1
-    } else if result == missing {
-        0
-    } else {
-        -1
+impl Record {
+    pub(super) fn valid(&self) -> bool {
+        if self.magic != MAGIC
+            || self.version != VERSION
+            || self.length != LENGTH
+            || self.generation() == 0
+            || !(STAGED..=ROLLBACK_CONFIRMING).contains(&self.phase)
+            || !valid_id(&self.transaction)
+            || !valid_id(&self.previous)
+            || !valid_id(&self.candidate)
+            || !valid_id(&self.candidate_digest)
+            || !(1..=MAX_IMAGE).contains(&u32::from_le_bytes(self.candidate_bytes))
+            || coffee_ota_record_crc32(Some(self)).to_le_bytes() != self.crc
+        {
+            return false;
+        }
+        let bytes = u32::from_le_bytes(self.backup_bytes);
+        if self.phase == STAGED {
+            bytes == 0 && self.backup_digest[0] == 0
+        } else {
+            (1..=MAX_IMAGE).contains(&bytes) && valid_id(&self.backup_digest)
+        }
     }
 }
 
 // Both activation and health checks must reach this same fail-closed
 // decision as a separately verifiable vertex in the linked image.
-#[inline(never)]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_ota_untracked_boot_decision(
-    present: bool,
-    record: Option<&Record>,
-) -> i32 {
+#[inline(always)]
+pub(super) fn untracked_boot_decision(present: bool, record: Option<&Record>) -> i32 {
     match (present, record) {
         (false, None) => 0,
         (true, Some(r))
@@ -240,78 +184,4 @@ pub(super) fn select(first: Option<&Record>, second: Option<&Record>) -> Option<
         (Some(a), Some(b)) => (b.generation().wrapping_sub(a.generation()) as i32) > 0,
     };
     Some(choose_second.into())
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_ota_record_select(
-    first: *const Record,
-    second: *const Record,
-    selected: *mut Record,
-    slot: Option<&mut MaybeUninit<u32>>,
-) -> bool {
-    let Some(index) = select(unsafe { first.as_ref() }, unsafe { second.as_ref() }) else {
-        return false;
-    };
-    let choose_second = index == 1;
-    if !selected.is_null() {
-        let source = if choose_second { second } else { first };
-        // The output may be one of the slots.
-        unsafe { core::ptr::copy(source, selected, 1) };
-    }
-    if let Some(slot) = slot {
-        slot.write(choose_second.into());
-    }
-    true
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_ota_record_init(
-    out: Option<&mut MaybeUninit<Record>>,
-    transaction: *const u8,
-    previous: *const u8,
-    candidate: *const u8,
-    bytes: u32,
-    digest: *const u8,
-) -> bool {
-    let Some(out) = out else {
-        return false;
-    };
-    if !(1..=MAX_IMAGE).contains(&bytes) {
-        return false;
-    }
-    let (Some(transaction), Some(previous), Some(candidate), Some(digest)) = (unsafe {
-        (
-            read_id(transaction),
-            read_id(previous),
-            read_id(candidate),
-            read_id(digest),
-        )
-    }) else {
-        return false;
-    };
-    // All-zero is a valid bit pattern for every field.
-    let r = out.write(unsafe { core::mem::zeroed() });
-    r.start(1, transaction, previous, candidate, bytes, digest)
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-pub(super) unsafe fn prepare_backup(
-    record: Option<&Record>,
-    bytes: u32,
-    digest: *const u8,
-    out: &mut MaybeUninit<Record>,
-) -> bool {
-    let Some(r) = record else {
-        return false;
-    };
-    if r.phase != STAGED || !coffee_ota_record_valid(Some(r)) || !(1..=MAX_IMAGE).contains(&bytes) {
-        return false;
-    }
-    let Some(digest) = (unsafe { read_id(digest) }) else {
-        return false;
-    };
-    let next = out.write(*r);
-    next.backup(bytes, digest)
 }

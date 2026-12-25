@@ -3,7 +3,8 @@
 #![forbid(unsafe_code)]
 use super::{
     media_adapter::File,
-    record::{Record, coffee_ota_record_valid, select},
+    record::{Record, select},
+    record_adapter::coffee_ota_record_valid,
 };
 use core::ffi::CStr;
 

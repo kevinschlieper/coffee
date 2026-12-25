@@ -4,7 +4,7 @@ pub(in crate::ota) use super::view::locked;
 use super::{Update, view::critical};
 use crate::{
     job_adapter,
-    ota::{dispatch, record::read_id, update::*},
+    ota::{dispatch, record_adapter::read_id, update::*},
     snapshots::UpdateRequest as Request,
 };
 use core::{
@@ -73,12 +73,12 @@ unsafe fn image(
 ) -> Option<()> {
     req.kind = kind;
     req.size_bytes = size;
-    req.sha256 = *unsafe { read_id(sha) }?;
-    req.release_id = *unsafe { read_id(release) }?;
+    req.sha256 = *unsafe { read_id(&sha) }?;
+    req.release_id = *unsafe { read_id(&release) }?;
     Some(())
 }
 unsafe fn stage(kind: u8, id: *const u8, size: u32, sha: *const u8, release: *const u8) -> u32 {
-    let Some(tx) = (unsafe { read_id(id) }) else {
+    let Some(tx) = (unsafe { read_id(&id) }) else {
         return 0;
     };
     let mut req = Request::EMPTY;
@@ -116,7 +116,7 @@ unsafe fn stream(
     len: u16,
     length: u32,
 ) -> u32 {
-    let Some(tx) = (unsafe { read_id(id) }) else {
+    let Some(tx) = (unsafe { read_id(&id) }) else {
         return 0;
     };
     let prefix = if len == 0 {
@@ -160,7 +160,7 @@ unsafe extern "C" fn coffee_data_plane_usb_ota_poc_http_receive_stream(
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_data_plane_ota_upload_complete(id: *const u8) -> u32 {
-    let Some(tx) = (unsafe { read_id(id) }) else {
+    let Some(tx) = (unsafe { read_id(&id) }) else {
         return 0;
     };
     let mut req = Request::EMPTY;
@@ -170,7 +170,7 @@ unsafe extern "C" fn coffee_data_plane_ota_upload_complete(id: *const u8) -> u32
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_data_plane_ota_activate(id: *const u8, off: bool) -> u32 {
-    let Some(tx) = (unsafe { read_id(id) }) else {
+    let Some(tx) = (unsafe { read_id(&id) }) else {
         return 0;
     };
     let mut req = Request::EMPTY;
@@ -181,7 +181,7 @@ unsafe extern "C" fn coffee_data_plane_ota_activate(id: *const u8, off: bool) ->
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_data_plane_ota_confirm_boot(release: *const u8) -> u32 {
-    let Some(id) = (unsafe { read_id(release) }) else {
+    let Some(id) = (unsafe { read_id(&release) }) else {
         return 0;
     };
     let mut req = Request::EMPTY;

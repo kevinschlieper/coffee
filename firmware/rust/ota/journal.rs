@@ -3,7 +3,8 @@
 #![forbid(unsafe_code)]
 use super::{
     MAIN_CONFIRMING, Outcome, ROLLBACK_CONFIRMING, Step, confirm,
-    record::{Id, Record, coffee_ota_untracked_boot_decision, valid_id},
+    record::{Id, Record, valid_id},
+    record_adapter::coffee_ota_untracked_boot_decision,
     staging::{Path, Paths},
     update,
     update_adapter::slot::{self as io, Boot, Main, locked},

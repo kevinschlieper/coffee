@@ -95,11 +95,11 @@ extern "C" fn coffee_data_plane_usb_ota_poc_receive_abort(lease: u32) -> bool {
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_data_plane_usb_ota_poc_http_receive_complete(id: *const u8) -> bool {
-    unsafe { read_id(id) }.is_some_and(|id| sender::http(id, false))
+    unsafe { read_id(&id) }.is_some_and(|id| sender::http(id, false))
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_data_plane_usb_ota_poc_http_receive_abort(id: *const u8) -> bool {
-    unsafe { read_id(id) }.is_some_and(|id| sender::http(id, true))
+    unsafe { read_id(&id) }.is_some_and(|id| sender::http(id, true))
 }
 
 // Each binding call provides private, aligned storage until one terminal

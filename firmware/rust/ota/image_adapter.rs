@@ -1,7 +1,7 @@
 //! Synchronous FILE and mbedTLS calls. Each live digest exclusively
 //! borrows its own aligned context until cleanup, including failed starts.
 #[cfg(not(target_arch = "xtensa"))]
-use super::{image, record::read_id};
+use super::{image, record_adapter::read_id};
 use core::{
     ffi::{CStr, c_char, c_void},
     mem::{ManuallyDrop, MaybeUninit},
@@ -120,8 +120,8 @@ unsafe extern "C" fn coffee_recovery_verify_image_file(
             image::verify(
                 Path(CStr::from_ptr(path)),
                 size,
-                read_id(sha),
-                read_id(release),
+                read_id(&sha),
+                read_id(&release),
                 core::slice::from_raw_parts_mut(scratch, len),
                 &mut checks,
             )

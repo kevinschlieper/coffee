@@ -1,5 +1,6 @@
 use super::{
-    record::{Id, read_hex},
+    record::Id,
+    record_adapter::embedded,
     usb::{Authority, trial},
     watch::Watch,
 };
@@ -65,7 +66,7 @@ pub(super) fn running() -> (bool, bool) {
 }
 pub(super) fn release() -> Option<&'static Id> {
     // The marker is embedded in the running image for its whole lifetime.
-    unsafe { read_hex::<true>(coffee_watch_release()) }
+    unsafe { embedded(coffee_watch_release()) }
 }
 pub(super) fn stamp(digest: &Id, release: &Id, generation: u32, slot: u8) -> bool {
     crate::retained::stage(digest, release, Some((generation, slot)))
