@@ -12,7 +12,6 @@
 
 using BrewObservationStopRun = coffee_observation_run_t;
 extern "C" {
-void coffee_boot_bind_locked(uint32_t capacity, uint64_t now);
 #ifndef ESP_PLATFORM
 bool coffee_observe_prepare(coffee_stop_input_snapshot_t *, const BrewObservationStopRun *,
     const coffee_brew_input_t *, const coffee_shot_live_summary_t *,

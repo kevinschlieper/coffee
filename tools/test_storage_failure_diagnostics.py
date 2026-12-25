@@ -59,7 +59,7 @@ static int s_lock;
 extern "C" void coffee_test_storage_failure(void *, int);
 #include "shot_storage.hpp"
 ShotStorage storage = {};
-QueueHandle_t s_shot_event_queue = nullptr;
+#include "boot_resources.h"
 static FakeQueue s_queue = {4};
 static uint32_t s_capture_depth = 9;
 static uint32_t s_capture_high_water = 32;
@@ -140,7 +140,7 @@ int main(int argc, char **) {
     assert(mkdtemp(log_directory) && coffee_log_start(storage.files.capture));
     s_status.shot_queue_dropped = 7;
     s_status.shot_queue_high_water = 6;
-    s_shot_event_queue = &s_queue;
+    coffee_test_install_events(&s_queue);
     assert(capture(false));
     assert(coffee_data_plane_storage_failure_diagnostics(&snapshot_copy));
     assert(!snapshot_copy.first_capture_failure.valid && !s_sd_info_calls);

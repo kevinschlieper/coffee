@@ -86,15 +86,15 @@ pub(in crate::storage) unsafe extern "C" fn coffee_storage_take(
     out: &mut MaybeUninit<ShotEvent>,
     waiting: &mut bool,
 ) -> bool {
-    unsafe extern "C" {
-        fn coffee_storage_read(out: &mut MaybeUninit<ShotEvent>, peek: bool) -> bool;
-    }
+    let Some(queue) = super::ports_adapter::Events::get() else {
+        return false;
+    };
     let Some(store) = Store::client(owner) else {
         return false;
     };
     if store.fit_slot().is_some() {
         // SAFETY: FreeRTOS copies the entire tagged event on success.
-        if !unsafe { coffee_storage_read(out, true) } {
+        if !queue.read(out, true) {
             return false;
         }
         if super::delivery::defer(unsafe { out.assume_init_ref() }) {
@@ -102,5 +102,5 @@ pub(in crate::storage) unsafe extern "C" fn coffee_storage_take(
             return false;
         }
     }
-    unsafe { coffee_storage_read(out, false) }
+    queue.read(out, false)
 }

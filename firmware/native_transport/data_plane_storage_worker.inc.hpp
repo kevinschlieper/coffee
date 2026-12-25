@@ -1,7 +1,6 @@
-extern "C" bool coffee_storage_read(coffee_shot_event_t *out, bool peek) {
-    if (!s_shot_event_queue) return false;
-    return (peek ? xQueuePeek(s_shot_event_queue, out, 0) :
-                   xQueueReceive(s_shot_event_queue, out, 0)) == pdTRUE;
+extern "C" bool coffee_storage_read(QueueHandle_t queue, coffee_shot_event_t *out, bool peek) {
+    return (peek ? xQueuePeek(queue, out, 0) :
+                   xQueueReceive(queue, out, 0)) == pdTRUE;
 }
 
 extern "C" void coffee_storage_parts(ShotStorage *storage, void **db,
@@ -19,10 +18,6 @@ extern "C" void coffee_storage_parts(ShotStorage *storage, void **db,
 
 extern "C" bool coffee_queue_take(OtaCommand *command) {
     return s_ota_queue && xQueueReceive(s_ota_queue, command, 0) == pdTRUE;
-}
-
-extern "C" int coffee_storage_depth() {
-    return s_shot_event_queue ? static_cast<int>(uxQueueMessagesWaiting(s_shot_event_queue)) : -1;
 }
 
 extern "C" bool coffee_storage_receive(coffee_shot_request_t *request) {

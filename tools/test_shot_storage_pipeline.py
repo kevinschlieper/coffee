@@ -1932,7 +1932,6 @@ static coffee_data_job_t job_status(uint32_t id) {
     assert(coffee_data_plane_job(id, &job));
     return job;
 }
-QueueHandle_t s_shot_event_queue = nullptr;
 static ShotStorage storage = {};
 #include "replay_task.h"
 static bool machine_storage;
@@ -2364,7 +2363,7 @@ static int reject_reset(void *context) {
 }
 
 static bool shot_query_owner_notification_case() {
-    s_shot_event_queue = nullptr;
+    coffee_test_install_events(nullptr);
     char directory[] = "/tmp/coffee-shot-query-wake-XXXXXX";
     if (mkdtemp(directory) == nullptr) return false;
     char path[256] = {};
@@ -2524,13 +2523,13 @@ static bool shot_query_owner_notification_case() {
         strcpy(cancel.start.profile_revision, "profile");
         assert(xQueueSend(&incoming, &cancel, 0));
     }
-    s_shot_event_queue = &incoming;
+    coffee_test_install_events(&incoming);
     assert(drain_shots(storage, true));
     assert(incoming.count == 1 && s_shot_job_queue && !s_query_ui_wake_calls);
     assert(!has_loss() && !storage_status().shot_store_error[0]);
     assert(drain_shots(storage, true));
     assert(!incoming.count);
-    s_shot_event_queue = nullptr;
+    coffee_test_install_events(nullptr);
     assert(!s_shot_job_queue);
     if (!s_query_ui_wake_pending || s_query_ui_wake_calls != 1 ||
         s_query_ui_observed_state != 2 || s_query_ui_observed_length == 0 ||
@@ -3015,7 +3014,7 @@ static bool live_summary_publication_case(bool flow_enabled_first,
     reset_brew_decision_scratch();
     FakeQueue queue = {};
     queue.capacity = 16;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     s_status = {};
     s_pump.state = {};
     s_pump.model = {};
@@ -3548,7 +3547,7 @@ static bool auto_stop_handoff_publication_case(bool lifecycle_mismatch) {
     reset_brew_decision_scratch();
     FakeQueue queue = {};
     queue.capacity = 16;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     s_status = {};
     s_pump.state = {};
     s_pump.model = {};
@@ -3796,7 +3795,7 @@ static bool cleaning_auto_stop_cancellation_case() {
     reset_brew_decision_scratch();
     FakeQueue queue = {};
     queue.capacity = 16;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     s_status = {};
     coffee_event_reset();
     s_pump.state = {};
@@ -3909,7 +3908,7 @@ static bool flow_handback_publication_case() {
     reset_brew_decision_scratch();
     FakeQueue queue = {};
     queue.capacity = 16;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     s_status = {};
     TelemetryState state = {};
     StartContext start = {};
@@ -4216,7 +4215,7 @@ static bool native_preinfusion_flow_case() {
     reset_brew_decision_scratch();
     FakeQueue queue = {};
     queue.capacity = 64;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     s_status = {};
     s_pump.state = {};
     s_pump.stop = {};
@@ -4357,7 +4356,7 @@ static bool preinfusion_dataplane_control_composition_case(
     reset_brew_decision_scratch();
     FakeQueue queue = {};
     queue.capacity = 64;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     s_status = {};
     s_pump.state = {};
     s_pump.model = {};
@@ -4642,7 +4641,7 @@ static bool preinfusion_dataplane_control_composition_case(
 
     FakeQueue failure_queue = {};
     failure_queue.capacity = 64;
-    s_shot_event_queue = &failure_queue;
+    coffee_test_install_events(&failure_queue);
     s_status = {};
     s_pump.state = {};
     coffee_pump_strength_init(&s_pump.state);
@@ -4746,7 +4745,7 @@ static bool idle_manual_handoff_case() {
     FakeQueue queue = {};
     reset_brew_decision_scratch();
     queue.capacity = 16;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     s_status = {};
     coffee_event_reset();
     coffee_pump_strength_init(&s_pump.state);
@@ -4958,7 +4957,7 @@ static bool native_gicar_reading_loss_case() {
 
     FakeQueue queue = {};
     queue.capacity = 1;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     TelemetryState telemetry = {};
     telemetry.cycle.seed().brew_active = -1;
     telemetry.shot_recorder.configure(nullptr, nullptr,
@@ -5103,7 +5102,7 @@ static bool loss_before_close_case() {
     coffee_event_reset();
     FakeQueue queue = {};
     queue.capacity = 8;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
 
     coffee_shot_event_t start_a = {};
     start_a.type = COFFEE_SHOT_EVENT_START;
@@ -5195,7 +5194,7 @@ static bool overlap_late_loss_case() {
     coffee_event_reset();
     FakeQueue queue = {};
     queue.capacity = 16;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     StartContext start = {};
     CoffeeShotRecorder recorder{};
     recorder.configure(nullptr, nullptr, make_start, &start);
@@ -5258,7 +5257,7 @@ static bool run_drop_case(uint32_t capacity, uint8_t failed_type,
     coffee_event_reset();
     FakeQueue queue = {};
     queue.capacity = capacity;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     StartContext start = {};
     CoffeeShotRecorder recorder{};
     recorder.configure(nullptr, nullptr, make_start, &start);
@@ -5384,7 +5383,7 @@ static bool loss_snapshot_interleaving_case() {
     coffee_event_reset();
     FakeQueue queue = {};
     queue.capacity = 16;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
 
     coffee_shot_event_t start = {};
     start.type = COFFEE_SHOT_EVENT_START;
@@ -5471,7 +5470,7 @@ static bool input_gap_quality_case() {
     coffee_event_reset();
     FakeQueue queue = {};
     queue.capacity = 16;
-    s_shot_event_queue = &queue;
+    coffee_test_install_events(&queue);
     StartContext start = {};
     CoffeeShotRecorder recorder{};
     recorder.configure(nullptr, nullptr, make_start, &start);

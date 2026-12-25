@@ -100,7 +100,6 @@ constexpr size_t kOtaQueueDepth = 2;
 constexpr uint32_t kStorageTaskStackBytes = 8192;
 constexpr char kStorageLogTag[] = "coffee_storage";
 
-QueueHandle_t s_shot_event_queue = nullptr;
 QueueHandle_t s_shot_job_queue = nullptr;
 QueueHandle_t s_log_queue = nullptr;
 QueueHandle_t s_ota_queue = nullptr;
@@ -205,18 +204,14 @@ extern "C" int32_t coffee_start_target() {
     return result == ESP_OK ? value : -1;
 }
 
-extern "C" void coffee_start_bind(void *events, void *jobs, void *logs, void *ota) {
-    s_shot_event_queue = static_cast<QueueHandle_t>(events);
+extern "C" void coffee_start_bind(void *jobs, void *logs, void *ota) {
     s_shot_job_queue = static_cast<QueueHandle_t>(jobs);
     s_log_queue = static_cast<QueueHandle_t>(logs);
     s_ota_queue = static_cast<QueueHandle_t>(ota);
-    portENTER_CRITICAL(&s_lock);
-    coffee_boot_bind_locked(kShotEventQueueDepth, now_us());
-    portEXIT_CRITICAL(&s_lock);
 }
 
 extern "C" void coffee_start_unbind() {
-    s_shot_event_queue = s_shot_job_queue = nullptr;
+    s_shot_job_queue = nullptr;
     s_log_queue = s_ota_queue = nullptr;
 }
 

@@ -680,14 +680,14 @@ static int s_lock = 0;
 #include "brew_observations.hpp"
 static void esp_fill_random(void *, size_t) { abort(); }
 static uint64_t now_us() { return 1000000; }
-static void *s_shot_event_queue = nullptr;
+using QueueHandle_t = void *;
 static const int pdTRUE = 1;
 static int xQueueSend(void *, const coffee_shot_event_t *, int) { abort(); }
 static uint32_t uxQueueMessagesWaiting(void *) { abort(); }
 static uint32_t uxQueueSpacesAvailable(void *) { abort(); }
 extern "C" uint64_t coffee_slot_clock() {return now_us();}
 extern "C" void coffee_uart_storage_queue_snapshot(uint32_t *, uint32_t *, uint32_t *) { abort(); }
-extern "C" uint32_t coffee_status_shots() { abort(); }
+extern "C" uint32_t coffee_status_shots(QueueHandle_t) { abort(); }
 extern "C" bool coffee_failure_volume(uint64_t *, uint64_t *) { abort(); }
 void coffee_data_plane_control_owner_wake_ui() { ++s_test_history_wakes; }
 extern "C" void coffee_slot_lock(bool enter) {

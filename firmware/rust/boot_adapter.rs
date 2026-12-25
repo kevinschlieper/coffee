@@ -69,7 +69,8 @@ unsafe extern "C" {
     pub(super) safe fn wake_init() -> bool;
     fn coffee_start_reserve(resource: u8, input: Option<Handle>) -> Option<Handle>;
     fn coffee_start_release(resource: u8, token: Handle);
-    fn coffee_start_bind(events: Handle, jobs: Handle, logs: Handle, ota: Handle);
+    safe fn coffee_slot_clock() -> u64;
+    fn coffee_start_bind(jobs: Handle, logs: Handle, ota: Handle);
     #[link_name = "coffee_start_unbind"]
     safe fn unbind();
     safe fn coffee_start_storage() -> bool;
@@ -291,12 +292,14 @@ impl Queues {
         // SAFETY: storage is not running. Failed creation unbinds before
         // these queue handles can drop. Successful creation retains them.
         unsafe {
-            coffee_start_bind(
-                self.events.control.0,
-                self.jobs.control.0,
-                self.logs.0,
-                self.ota.0,
-            )
+            let events = self.events.control.0;
+            let capacity = crate::storage::ports_adapter::coffee_event_space(events);
+            crate::storage::ports_adapter::bind(events);
+            coffee_start_bind(self.jobs.control.0, self.logs.0, self.ota.0);
+            let now = coffee_slot_clock();
+            coffee_slot_lock(true);
+            bind_locked(capacity, now);
+            coffee_slot_lock(false);
         }
         Bound(self)
     }
@@ -306,12 +309,14 @@ pub(super) struct Bound(Queues);
 impl Drop for Bound {
     fn drop(&mut self) {
         // Remove all published pointers before dropping the queues.
+        unsafe { crate::storage::ports_adapter::withdraw() };
         unbind();
     }
 }
 
 impl Bound {
     pub(super) fn publish(self) {
+        crate::storage::ports_adapter::publish();
         // SAFETY: this exact queue uses Item-sized slots. Both the queue
         // control block and its backing array are retained until reboot.
         unsafe { crate::recorder::mail_adapter::publish(self.0.captures.control.0) };
@@ -422,8 +427,8 @@ impl Binding<'_> {
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_boot_bind_locked(capacity: u32, now: u64) {
+#[inline(never)]
+unsafe fn bind_locked(capacity: u32, now: u64) {
     // All five records are withdrawn during binding. Boot holds s_lock
     // and has not published the queue to any producer.
     unsafe { crate::display::reset_touch_locked() };

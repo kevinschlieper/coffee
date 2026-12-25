@@ -187,22 +187,18 @@ extern "C" void coffee_start_release(uint8_t kind, void *handle) {
     if (kind == COFFEE_BOOT_SHOTS) storage.json = nullptr;
     reserved[kind] = false;
 }
-extern "C" void coffee_start_bind(void *events, void *jobs, void *, void *) {
+extern "C" void coffee_start_bind(void *jobs, void *, void *) {
     if (machine_storage) {
         assert(jobs == sd_requests && !s_shot_job_queue && !sd_pending);
         s_shot_job_queue = sd_requests;
     }
-    assert(events == &startup_events && !s_shot_event_queue && !pool_blocks);
-    s_shot_event_queue = &startup_events;
-    portENTER_CRITICAL(&s_lock);
-    coffee_boot_bind_locked(startup_events.capacity, now_us());
-    portEXIT_CRITICAL(&s_lock);
+    assert(coffee_test_bound_events() == &startup_events && !pool_blocks);
     check_pool = true;
 }
 extern "C" void coffee_start_unbind() {
     assert(!pool_blocks && check_pool && !coffee_test_storage_pending());
     check_pool = false;
-    s_shot_event_queue = nullptr;
+    assert(!coffee_test_bound_events());
     s_shot_job_queue = nullptr;
 }
 extern "C" bool coffee_start_storage() {

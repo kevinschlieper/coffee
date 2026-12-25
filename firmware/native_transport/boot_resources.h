@@ -13,3 +13,14 @@
 #define COFFEE_BOOT_JSON 20U
 #define COFFEE_BOOT_BREW 21U
 #define COFFEE_BOOT_TELEMETRY 22U
+
+#ifndef __XTENSA__
+#ifdef __cplusplus
+extern "C" {
+#endif
+void coffee_test_install_events(void *queue);
+void *coffee_test_bound_events(void);
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -126,18 +126,17 @@ fn boundary(event: &ShotEvent) -> bool {
 // The only producer is telemetry. The consumer can free room during
 // admission, so the queue's actual send result is authoritative.
 pub(super) fn emit(event: &mut ShotEvent) -> bool {
-    if !io::coffee_event_available() {
+    let Some(queue) = crate::storage::ports_adapter::Events::get() else {
         if !optional(event) {
             io::latch(event, true);
         }
         return false;
-    }
+    };
     if !io::prepare(event) {
         return false;
     }
     let mut depth = 0;
-    let sent = (boundary(event) || io::coffee_event_space() > 3)
-        && io::coffee_event_send(event, &mut depth);
+    let sent = (boundary(event) || queue.space() > 3) && queue.send(event, &mut depth);
     io::receipt(event, sent.then_some(depth));
     sent
 }

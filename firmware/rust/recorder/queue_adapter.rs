@@ -7,12 +7,6 @@ use crate::{
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit};
 
-unsafe extern "C" {
-    pub(super) safe fn coffee_event_available() -> bool;
-    pub(super) safe fn coffee_event_space() -> u32;
-    pub(super) safe fn coffee_event_send(event: &ShotEvent, depth: &mut u32) -> bool;
-}
-
 struct Shared(UnsafeCell<Ledger>);
 // SAFETY: only locked() accesses this storage. All callers hold the
 // existing data-plane lock and no borrow survives its critical section.

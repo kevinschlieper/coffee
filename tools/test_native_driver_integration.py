@@ -573,7 +573,7 @@ static uint64_t fake_now_us = 2000000;
 #include "brew_observations.hpp"
 #include "coffee_text.h"
 static int queue_token = 0;
-QueueHandle_t s_shot_event_queue = &queue_token;
+#include "boot_resources.h"
 coffee_shot_event_t queued_event = {};
 static unsigned queued_events = 0;
 #define pdTRUE 1
@@ -612,7 +612,7 @@ extern "C" bool coffee_uart_preinfusion_update(
 extern "C" bool coffee_uart_preinfusion_stop_request(
         const char *, uint32_t) { return true; }
 int xQueueSend(QueueHandle_t queue, const coffee_shot_event_t *event, int) {
-    assert(!lock_held && queue == s_shot_event_queue && event != nullptr);
+    assert(!lock_held && queue == &queue_token && event != nullptr);
     queued_event = *event;
     ++queued_events;
     return pdTRUE;
@@ -629,6 +629,7 @@ static void set_short_metadata() {
     coffee_identity_bind_locked("runtime-short", "profile-short", "firmware-short", nullptr);
 }
 static void reset_fixture() {
+    coffee_test_install_events(&queue_token);
     s_recipes.seed_selected() = {};
     s_recipes.seed_requested() = {};
     s_recipes.seed_live() = {};
@@ -749,7 +750,7 @@ int main() {
 
     // A delayed storage acknowledgement must not erase a later loss
     // with the same revision, even if it is for the same shot.
-    s_shot_event_queue = nullptr;
+    coffee_test_install_events(nullptr);
     coffee_shot_event_t event = {};
     event.start = selected;
     event.type = COFFEE_SHOT_EVENT_PROFILE;
@@ -759,7 +760,7 @@ int main() {
     event.type = COFFEE_SHOT_EVENT_TERMINAL;
     assert(!coffee_event_emit(&event) && coffee_loss_snapshot(&first_loss));
     assert(s_status.shot_queue_dropped == 1 && first_loss.generation != 0);
-    s_shot_event_queue = &queue_token;
+    coffee_test_install_events(&queue_token);
     assert(coffee_loss_ack(first_loss.generation, first_loss.revision));
     const auto next = coffee_event_lost(&event);
     assert(next != first_loss.generation);

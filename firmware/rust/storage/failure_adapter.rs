@@ -8,7 +8,6 @@ unsafe extern "C" {
     safe fn coffee_slot_clock() -> u64;
     #[cfg(not(any(target_arch = "xtensa", feature = "history-host")))]
     safe fn coffee_uart_storage_queue_snapshot(depth: &mut u32, high: &mut u32, dropped: &mut u32);
-    safe fn coffee_status_shots() -> u32;
     safe fn coffee_failure_volume(total: &mut u64, free: &mut u64) -> bool;
 }
 
@@ -74,7 +73,7 @@ pub(super) fn sample() -> Context {
         &mut c.capture.high,
         &mut c.capture.dropped,
     );
-    c.shots.depth = coffee_status_shots();
+    c.shots.depth = super::ports_adapter::Events::get().map_or(0, |queue| queue.depth());
     unsafe {
         coffee_slot_lock(true);
         crate::machine_adapter::locked(|m| {

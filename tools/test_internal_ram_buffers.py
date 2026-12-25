@@ -406,16 +406,21 @@ extern "C" void coffee_display_capture_unlock() {
     assert(capture_held);
     capture_held = false;
 }
-extern "C" void coffee_start_bind(void *events, void *jobs, void *logs, void *ota) {
+extern "C" uint64_t coffee_slot_clock() { assert(!locked); return 42; }
+extern "C" uint32_t coffee_event_space(QueueHandle_t queue) {
+    assert(!locked && queue && queue->items);
+    return queue->length;
+}
+extern "C" void coffee_start_bind(void *jobs, void *logs, void *ota) {
     assert(!bound && have_target && ready_queues);
-    queues[1] = static_cast<QueueHandle_t>(events);
+    queues[1] = static_cast<QueueHandle_t>(coffee_test_bound_events());
     queues[2] = static_cast<QueueHandle_t>(jobs);
     queues[3] = static_cast<QueueHandle_t>(logs);
     queues[4] = static_cast<QueueHandle_t>(ota);
     bound = true;
 }
 extern "C" void coffee_start_unbind() {
-    assert(bound && !storage_count && live_queues == 5 && !rows);
+    assert(bound && !storage_count && live_queues == 5 && !rows && !coffee_test_bound_events());
     bound = false;
 }
 extern "C" bool coffee_start_storage() {

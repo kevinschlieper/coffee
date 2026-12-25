@@ -7,7 +7,6 @@ use core::mem::MaybeUninit;
 unsafe extern "C" {
     fn coffee_slot_lock(enter: bool);
     safe fn coffee_slot_clock() -> u64;
-    safe fn coffee_status_shots() -> u32;
 }
 
 #[unsafe(no_mangle)]
@@ -16,7 +15,7 @@ extern "C" fn coffee_data_plane_status(out: Option<&mut MaybeUninit<DataPlaneSta
         return false;
     };
     let history = history::snapshot();
-    let shots = coffee_status_shots();
+    let shots = super::ports_adapter::Events::get().map_or(0, |queue| queue.depth());
     // SAFETY: every owner is borrowed under the same lock. Only detached
     // fields reach the caller. Queue drivers and the clock run outside it.
     let status = unsafe {

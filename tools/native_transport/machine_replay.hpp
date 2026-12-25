@@ -60,7 +60,7 @@ static bool replay_machine_shot(const char *dir) {
     g_now_us = 500000;
     replay_client_begin();
     drain_telemetry();
-    assert(coffee_data_plane_started() && s_shot_event_queue == &queue);
+    assert(coffee_data_plane_started() && coffee_test_bound_events() == &queue);
     assert(launches == 3);
     const auto initial_status = storage_status();
     panel_replay::start();

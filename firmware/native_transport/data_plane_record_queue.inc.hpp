@@ -1,10 +1,10 @@
-// The queue handle is stable until the telemetry worker exits.
-extern "C" bool coffee_event_available() { return s_shot_event_queue != nullptr; }
-extern "C" uint32_t coffee_event_space() { return uxQueueSpacesAvailable(s_shot_event_queue); }
+extern "C" uint32_t coffee_event_space(QueueHandle_t queue) {
+    return uxQueueSpacesAvailable(queue);
+}
 
-extern "C" bool coffee_event_send(const coffee_shot_event_t *event, uint32_t *depth) {
-    if (xQueueSend(s_shot_event_queue, event, 0) != pdTRUE) return false;
-    *depth = uxQueueMessagesWaiting(s_shot_event_queue);
+extern "C" bool coffee_event_send(QueueHandle_t queue, const coffee_shot_event_t *event, uint32_t *depth) {
+    if (xQueueSend(queue, event, 0) != pdTRUE) return false;
+    *depth = uxQueueMessagesWaiting(queue);
     return true;
 }
 

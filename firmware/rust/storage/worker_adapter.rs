@@ -22,14 +22,13 @@ unsafe extern "C" {
         update: &mut Context,
     );
     fn coffee_storage_receive(request: &mut MaybeUninit<super::request_adapter::Request>) -> bool;
-    fn coffee_storage_depth() -> i32;
     #[cfg(not(target_arch = "xtensa"))]
     fn coffee_sd_test_database() -> *const core::ffi::c_char;
     #[link_name = "coffee_storage_wait"]
     pub(super) safe fn wait();
 }
 pub(super) fn depth() -> Option<u32> {
-    u32::try_from(unsafe { coffee_storage_depth() }).ok()
+    super::ports_adapter::Events::get().map(|queue| queue.depth())
 }
 
 pub(super) struct Workspace {
@@ -245,6 +244,7 @@ unsafe extern "C" fn coffee_storage_task(layout: &Layout) {
     if context.is_null() {
         return;
     }
+    super::ports_adapter::publish();
     let io = unsafe { Workspace::take(context) };
     unsafe {
         crate::ota::Consumer::init(io.update.cast());
