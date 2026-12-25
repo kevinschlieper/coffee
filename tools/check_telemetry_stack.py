@@ -247,14 +247,26 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
     check_path(paths, "Workspace shot submission", check_platform_stack.shot_submission_depth(frames, paths),
           check_platform_stack.PRODUCER_CAP)
 
+    def rust_prefix(*names):
+        # Use the decoded Rust graph for scheduled CALLX8 loads. The
+        # target need not be loaded immediately before the call.
+        total = 0
+        for caller, callee in zip(names, names[1:]):
+            node = platform.rust[symbol(caller)[0]]
+            destination = hex(symbol(callee)[0])
+            if destination not in (*node["callees"], *node["platform_callees"]):
+                raise ValueError(f"unverified Rust call {caller} -> {callee}")
+            total += node["frame_bytes"]
+        return total
+
     # Cold boot enters before the VM starts, on the newly created mp_task.
     # This path does not include unrelated LittleFS reads or hashing.
     boot_budget = _boot_stack_bytes(assembly("app_main"), symbol("app_main"),
         frame("app_main"), symbol("mp_task"), symbol("xTaskCreatePinnedToCore")) - reserve
     boot = ("mp_task", "coffee_machine_boot")
     check_path(paths, "Cold boot profile request", path(*boot, "coffee_profile_requested"), boot_budget)
-    check_path(paths, "Cold boot hardware profile", path(*boot, "coffee_machine_profile_load",
-          "coffee_machine_profile_decode"), boot_budget)
+    rust_prefix("coffee_machine_profile_load", "coffee_machine_profile_decode")
+    check_path(paths, "Cold boot hardware profile", path(*boot, "coffee_machine_profile_load"), boot_budget)
     # From the profile result onward the boot sequence has one Rust
     # caller. Walk all its branches, including PSRAM, locks and the
     # creation failure path. The spawned task has its own stack.
@@ -279,21 +291,9 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
     if application[symbol(io.TASK)[0]][1] != table[0]:
         raise ValueError("unexpected storage task argument")
 
-    def storage_prefix(*names):
-        # The task no longer yields to a driver callback. Check each direct
-        # edge in the decoded Rust graph, including scheduled CALLX8 loads.
-        total = 0
-        for caller, callee in zip(names, names[1:]):
-            node = platform.rust[symbol(caller)[0]]
-            destination = hex(symbol(callee)[0])
-            if destination not in (*node["callees"], *node["platform_callees"]):
-                raise ValueError(f"unverified storage call {caller} -> {callee}")
-            total += node["frame_bytes"]
-        return total
-
-    check_path(paths, "Storage capture JSONL", storage_prefix(io.TASK, io.CYCLE, io.LOG_WRITER + "capture",
+    check_path(paths, "Storage capture JSONL", rust_prefix(io.TASK, io.CYCLE, io.LOG_WRITER + "capture",
           io.CAPTURE_JSON) + platform.rust[symbol(io.CAPTURE_JSON)[0]]["peak_bytes"], storage)
-    check_path(paths, "Storage thermal calibration", storage_prefix(io.TASK, io.CYCLE,
+    check_path(paths, "Storage thermal calibration", rust_prefix(io.TASK, io.CYCLE,
           io.WORKSPACE + "drain", "coffee_db_fit_next") + rust["coffee_db_fit_next"], storage)
 
     # The manager has its own buffers and takes no driver from C.
