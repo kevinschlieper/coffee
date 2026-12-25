@@ -18,7 +18,7 @@ is the same formatter. There are 11 distinct library entries left to bound.
 
 | Fully traced entry | Allocation | Available | Standard peak | Diagnostic peak | Margin |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| UART worker, each direction | 5,120 | 4,560 | 2,000 | 2,000 | 2,560 |
+| UART worker, each direction | 5,120 | 4,560 | 1,984 | 1,984 | 2,576 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
 | Brew | 4,096 | 3,536 | 1,872 | 1,872 | 1,664 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
@@ -629,8 +629,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 200 | 1,084 | 59 | 141 | 3,524 | 190 |
-| Bluetooth diagnostics | 220 | 1,113 | 63 | 157 | 3,559 | 206 |
+| Standard | 204 | 1,093 | 63 | 141 | 3,534 | 190 |
+| Bluetooth diagnostics | 224 | 1,122 | 67 | 157 | 3,569 | 206 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -877,10 +877,10 @@ caller's frames.
 
 | Control operation | Rust peak | With platform calls |
 | --- | ---: | ---: |
-| Open | 256 | 640 |
-| Publish plan | 528 | 816 |
-| Publish service | 512 | 688 |
-| Inject | 256 | 1,328 |
+| Open | 272 | 656 |
+| Publish plan | 528 | 864 |
+| Publish service | 528 | 704 |
+| Inject | 272 | 1,344 |
 | Renew | 176 | 1,296 |
 | Close | 608 | 1,360 |
 | Read receipt | 80 | 592 |
@@ -928,7 +928,7 @@ offline verifier checks the frame against the linked unwind information.
 | --- | ---: | ---: | ---: | ---: |
 | Workspace attachment | 320 | 2,720 | 3,040 | 32 |
 | Workspace detachment | 32 | 1,072 | 1,104 | 1,968 |
-| Workspace command submission | 96 | 800 | 896 | 2,176 |
+| Workspace command submission | 96 | 752 | 848 | 2,224 |
 | Workspace UART stop | 32 | 1,120 | 1,152 | 1,920 |
 | Workspace stop input | 672 | 192 | 864 | 2,208 |
 
@@ -976,7 +976,7 @@ The check reads the task creation arguments from the linked
 A parked worker reuses its original stack on every grant.
 
 Each [UART worker](../firmware/rust/transport/worker.rs) uses
-1,472 bytes in Rust and 2,000 bytes including the linked driver calls.
+1,456 bytes in Rust and 1,984 bytes including the linked driver calls.
 The check requires paths through command execution, route publication,
 input processing, service, completion and the platform locks. The worker and client paths share the same route commit under the UART
 state lock.
@@ -1004,8 +1004,15 @@ could reach the full steam activation path while revoking a request.
 generation and withdraws steam without building an activation plan.
 The worker releases route scratch space before parsing the next frame.
 
+The shutdown reference scan in builds `20261225221943` and `20261225222016`
+found apparent calls in stripped Wi-Fi ADDBA instructions and SQLite
+integrity messages. It now checks the reachable store and reload or
+both message pointers, loads and calls before excluding those bytes.
+The [linked tests](../tools/test_firmware_stacks.py) alter a register,
+a load or the message text while leaving the candidate bytes intact.
+
 [Command submission](../firmware/rust/transport/submit.rs) uses
-368 bytes in Rust and 800 including platform calls.
+368 bytes in Rust and 752 including platform calls.
 The linked check includes startup preemption, route publication,
 pump notification and queue submission. The VM caller's live frames
 are outside this bound.
@@ -1246,22 +1253,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225220502` was built from `53a6e03c7af427189725ae18f285513de459ea40`.
+Firmware `20261225222916` was built from `0f337cb201c77de399b66ba83981c8e3209dc639`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `ea8cc1376380c180d0b81b0d8b9270bad3edad2ce0c0d1c9e5b5c5849cacd2e2` |
-| `stack-checks/result.json` | `291431a79c8060a1d2bcfe0b568707fcfd88c6aec6aa9fd89bcbbb612869a4fc` |
-| `recovery.elf` | `2ae72df855c52b7683c05136e0ad99c19055ae0d1f10775b865c15e70de811d3` |
-| `stack-checks/recovery/result.json` | `3efca55b09d5a0a583c2e8c703a357efcdcb54e034b4fc77d15f29819439ac65` |
+| `micropython.elf` | `4b2241d9a296baff0204d5bb9cae94877741e747216fadb5a29b4da460aed913` |
+| `stack-checks/result.json` | `0e4d9e05c1824b1f4d193c7264399bef972246d046bdba7a1f0b73e0cecd034a` |
+| `recovery.elf` | `43ba64bdf5025b1b36dc7aa0d79e094a36320268c8d7004c0f843620454dac7b` |
+| `stack-checks/recovery/result.json` | `7bdfa9d579ec45d4041b9bff08d636f537084fd26b0774f71e73ddf2811bb876` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225220425` was built from `95c20192bb2d2df597141c223bb2e53374807022`.
+Firmware `20261225222844` was built from `12f323617c0ee2d62c39788d12b1a0c044fd553c`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `836daf3b7cb9004585018eca58cc3fa75096f9c3a6c4420d734792a636caafb6` |
-| `stack-checks/result.json` | `a4043113db479ed588c8f2658c5de88b43cc77cf3b270e6400cd5c47501f36ec` |
-| `recovery.elf` | `4c6321bb24a419caa7fec14ce307cd1c6cc0e60e7fe4be890a407240c0bfa1fc` |
-| `stack-checks/recovery/result.json` | `80174956de16de49939f7c2364065e2d4a836260c0906e814084d63dffd45725` |
+| `micropython.elf` | `5948e75e15a0dde7fb544f91bbde2babdffd1955f060e7d9dc428de8dd0b3d1b` |
+| `stack-checks/result.json` | `3824b8bd44b51cac3a12512baceccc2b4dd343a8ce03144eec5939a21c1d21e1` |
+| `recovery.elf` | `9ac3f7c6014f60e0140d53ced1940ebd5f8b01851bb9a1ad553df8076777fd66` |
+| `stack-checks/recovery/result.json` | `783b39b402a51f6b8cca347a3b34e1e74a33a518960eb2b8df6febcdb249efb4` |

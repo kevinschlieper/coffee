@@ -229,8 +229,15 @@ configured receive thresholds. A failed install never publishes the
 event handle returned on the error path. Shutdown waits for submitters,
 cancels queued commands and retries a raced removal up to four times
 per cleanup pass. A retry preserves each successful removal and avoids
-counting flushed input twice. The [driver](../firmware/native_transport/coffee_uart_port.inc.h)
-holds the FreeRTOS handles and the temporary event records.
+counting flushed input twice. The [Rust queue owner](../firmware/rust/transport/lifecycle/queues_adapter.rs)
+retains the FreeRTOS handles and the eight temporary records. Each worker
+snapshots its handles after accepting a grant. The [driver](../firmware/native_transport/coffee_uart_port.inc.h)
+receives only the selected handles and a single staging slot.
+The [lease owner](../firmware/rust/transport/lifecycle/lease_adapter.rs)
+keeps the start and completion gates across restarts. The [transmit
+owner](../firmware/rust/transport/tx_adapter.rs) shares each permanent
+port mutex between the worker, control and drain paths. Drain charges time
+spent acquiring the mutex to the same deadline, including tick wrap.
 
 The [receive path](../firmware/rust/transport/worker/input.rs) forwards
 stock bytes in order, flushes them before a control frame and rechecks
@@ -965,6 +972,15 @@ take scoped views of the machine. Only detached data reaches the caller.
 The [clock owner](../firmware/rust/clock.rs) handles network changes,
 time synchronization and recovery from startup errors. The driver runs
 the selected operation on the TCP/IP thread.
+
+The [release index](../firmware/rust/release.rs) compares the full path,
+including any embedded NUL, and checks the asset extent against the immutable
+firmware payload. No VM string is retained. The VM stream holds just a
+flash slice, position and closed flag. Rust validates exact reads, short
+stream reads and seek positions before the binding updates the cursor.
+The [Unix MicroPython test](../tools/test_embedded_release.py) reads every
+asset, checks failure leaves the position intact and rejects a path whose
+valid prefix used to alias an asset after truncation.
 
 The [CPU sampler](../firmware/rust/cpu.rs) owns the role assignments and
 a single reusable collection buffer. A nested request cannot overwrite
