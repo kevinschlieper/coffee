@@ -1,11 +1,11 @@
 //! Locked calls from the data plane. The epoch hint remains a separate
 //! atomic so a reader can test it without touching the publication.
 use super::observations::Observations;
-use crate::snapshots::{Completed, Live, Request, Signals, Snapshot, StopInput};
+use crate::snapshots::{Completed, Live, Request, Signals, Snapshot};
 #[cfg(not(target_arch = "xtensa"))]
 use crate::{
     pressure::Status as Pressure,
-    snapshots::{Changes, DriveRun, DriveStop, DriveTelemetry, StopRun, StopSample},
+    snapshots::{Changes, DriveRun, DriveStop, DriveTelemetry, StopInput, StopRun, StopSample},
 };
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -15,40 +15,31 @@ use crate::snapshots::MachineSnapshot;
 
 // Only the epoch may be inspected before taking the data-plane lock.
 // The reader validates the run again under lock before clearing its history.
-static EPOCH: AtomicU32 = AtomicU32::new(0);
+pub(super) static EPOCH: AtomicU32 = AtomicU32::new(0);
 
 #[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub(crate) extern "C" fn coffee_observation_changed(epoch: u32) -> bool {
     EPOCH.load(Ordering::Acquire) != epoch
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_run_begin_locked(generation: u32, at: u64, cutoff: u32) {
-    let epoch = unsafe { locked(|m| m.readings.cache.begin(generation, at, cutoff)) };
-    EPOCH.store(epoch, Ordering::Release);
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_run_invalidate_locked(generation: u32) -> bool {
-    let epoch = unsafe { locked(|m| m.readings.cache.invalidate(generation)) };
-    if epoch == 0 {
-        return false;
+#[cfg(all(not(target_arch = "xtensa"), feature = "workspace-host"))]
+mod replay {
+    use crate::brew::stop;
+    use crate::snapshots::StopInput;
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_data_plane_stop_input_run_begin(generation: u32, at: u64, cutoff: u32) {
+        stop::begin(generation, at, cutoff);
     }
-    EPOCH.store(epoch, Ordering::Release);
-    true
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_stop_copy_locked(
-    generation: u32,
-    out: &mut MaybeUninit<StopInput>,
-) -> bool {
-    unsafe {
-        locked(|m| {
-            let Some(row) = m.readings.cache.read(generation) else {
-                return false;
-            };
-            out.write(*row);
-            true
-        })
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_data_plane_stop_input_run_invalidate(generation: u32) {
+        stop::invalidate(generation);
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_data_plane_stop_input_snapshot(
+        generation: u32,
+        out: Option<&mut StopInput>,
+    ) -> bool {
+        out.is_some_and(|dest| stop::read(generation, dest))
     }
 }
 #[unsafe(no_mangle)]

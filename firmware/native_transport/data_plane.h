@@ -891,13 +891,15 @@ void coffee_storage_snapshot_locked(coffee_data_plane_status_t *status);
 void coffee_telemetry_snapshot_locked(coffee_data_plane_status_t *status);
 void coffee_data_plane_capture(const coffee_capture_record_t *record);
 #endif
+#ifndef ESP_PLATFORM
 void coffee_data_plane_stop_input_run_begin(uint32_t run_generation,
     uint64_t admission_us, uint32_t capture_sequence_cutoff);
 void coffee_data_plane_stop_input_run_invalidate(uint32_t run_generation);
-// Binding read. Recheck the UART generation after the data-plane copy.
-bool coffee_uart_copy_current_stop_input(coffee_stop_input_snapshot_t *snapshot);
 bool coffee_data_plane_stop_input_snapshot(uint32_t run_generation,
     coffee_stop_input_snapshot_t *snapshot);
+#endif
+// Binding read. Recheck the UART generation after the data-plane copy.
+bool coffee_uart_copy_current_stop_input(coffee_stop_input_snapshot_t *snapshot);
 bool coffee_data_plane_stop_learning_completion(uint32_t expected_sequence,
     coffee_shot_completed_summary_t *summary);
 bool coffee_data_plane_scale_event(const coffee_shot_scale_event_t *event);

@@ -26,9 +26,6 @@ void coffee_request_locked(coffee_brew_request_snapshot_t *);
 bool coffee_observation_changed(uint32_t);
 #endif
 uint8_t coffee_live_phase_locked();
-void coffee_run_begin_locked(uint32_t, uint64_t, uint32_t);
-bool coffee_run_invalidate_locked(uint32_t);
-bool coffee_stop_copy_locked(uint32_t, coffee_stop_input_snapshot_t *);
 bool coffee_completion_locked(uint32_t, coffee_shot_completed_summary_t *);
 
 }

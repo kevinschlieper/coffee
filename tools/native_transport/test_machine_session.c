@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "data_plane.h"
 #include "builtin_protocol.h"
 #include "coffee_profile_metrics.h"
 #include "control_requests.h"
@@ -25,7 +26,17 @@ static coffee_uart_state_t coffee_uart;
 static coffee_control_core_t core;
 static bool locked, data_available = true;
 static bool generated_command_running(void);
-static uint32_t cutoff, run;
+extern const void *coffee_test_observations(void);
+extern void coffee_observe_run(const void *, coffee_observation_run_t *);
+static coffee_observation_run_t current_run(void) {
+    coffee_observation_run_t current;
+    coffee_observe_run(coffee_test_observations(), &current);
+    return current;
+}
+static uint32_t active_run(void) {
+    coffee_observation_run_t current = current_run();
+    return current.run_active ? current.run_generation : 0;
+}
 #ifndef COFFEE_SHOT_REPLAY
 static uint32_t resets, revokes, releases;
 static coffee_brew_command_result_t reset_result = COFFEE_BREW_RESULT_OK;
@@ -124,7 +135,7 @@ static int xQueueSend(void *queue, const coffee_uart_transfer_t *item, int wait)
 }
 static unsigned wake_stops;
 void coffee_uart_wake_stop(bool fault) {
-    assert(!locked && fault && !run);
+    assert(!locked && fault && !active_run());
     ++wake_stops;
 }
 extern int32_t coffee_flow_restore(void);
@@ -132,7 +143,7 @@ extern int32_t coffee_flow_restore(void);
 extern void coffee_data_plane_set_identity(const char *, const char *, const char *, const char *);
 #else
 extern bool coffee_identity_bind_locked(const char *, const char *, const char *, const char *);
-static void coffee_data_plane_set_identity(const char *id, const char *profile,
+void coffee_data_plane_set_identity(const char *id, const char *profile,
         const char *firmware, const char *transport) {
     assert(id && profile && firmware && transport && !locked);
     assert(!coffee_identity_bind_locked(id, profile, firmware, transport));
@@ -154,22 +165,25 @@ extern void coffee_data_plane_pump_strength_startup_notify(void);
 void coffee_data_plane_pump_strength_startup_notify(void) {}
 void coffee_data_plane_release_pump_control(void) { releases++; }
 #endif
+#ifndef COFFEE_SHOT_REPLAY
 static bool stop_during_begin;
-void coffee_data_plane_stop_input_run_begin(uint32_t generation, uint64_t now,
-                                                   uint32_t sequence) {
-    assert(now && !locked);
-    run = generation;
-    cutoff = sequence;
+void coffee_brew_enter(void) {
+    assert(!locked);
+    coffee_slot_lock(true);
+}
+void coffee_brew_leave(void) {
+    coffee_slot_lock(false);
+    // A real supervisor stop can intervene immediately after publication.
     if (stop_during_begin) {
         stop_during_begin = false;
         state_lock();
-        assert(coffee_uart_run_stop_locked(7) == generation);
+        assert(coffee_uart_run_stop_locked(7) == 8);
         state_unlock();
     }
 }
-void coffee_data_plane_stop_input_run_invalidate(uint32_t generation) {
-    if (run == generation) run = 0;
-}
+bool coffee_wake_ready(void) { assert(!data_locked); return false; }
+void coffee_wake_give(void) { assert(false); }
+#endif
 #ifndef COFFEE_SHOT_REPLAY
 static bool fail_create;
 bool coffee_brew_runtime_start(bool *task_create_failed) {
@@ -270,24 +284,24 @@ static void replay_client_begin(void) {
         assert(coffee_uart_run_reset_locked() == i);
     assert(coffee_uart_run_stop_locked(0) == 6);
     state_unlock();
-    assert(!coffee_uart_commit_run() && !run && !generated_command_running());
+    assert(!coffee_uart_commit_run() && !active_run() && !generated_command_running());
     state_lock();
     assert(coffee_uart_run_reset_locked() == 7);
     state_unlock();
-    assert(coffee_uart_commit_run() && !run);
+    assert(coffee_uart_commit_run() && !active_run());
     for (unsigned i = 0; i < 50; ++i) observe_byte();
     assert(coffee_machine_attach(first, other) == MACHINE_PROFILE_MISMATCH);
     data_available = false;
-    assert(coffee_machine_attach(first, profile) == MACHINE_START_FAILED && !run);
+    assert(coffee_machine_attach(first, profile) == MACHINE_START_FAILED && !active_run());
     assert(!generated_command_running() && !coffee_identity_matches_locked(first));
 #ifdef COFFEE_SHOT_REPLAY
     // Retry once with both optional rows present. A failed launch
     // must release the complete reservation and revoke this client.
-    assert(coffee_machine_attach(first, profile) == MACHINE_START_FAILED && !run);
+    assert(coffee_machine_attach(first, profile) == MACHINE_START_FAILED && !active_run());
     assert(!generated_command_running() && !coffee_identity_matches_locked(first));
 #endif
     data_available = true;
-    assert(coffee_machine_attach(first, profile) == MACHINE_ATTACHED && cutoff == 50);
+    assert(coffee_machine_attach(first, profile) == MACHINE_ATTACHED && current_run().capture_sequence_cutoff == 50);
     assert(coffee_identity_matches_locked(first));
     assert(!coffee_uart_retry(first, profile));
     coffee_uart.published_lifecycle.state = COFFEE_STATE_FAULT;
@@ -310,7 +324,7 @@ int main(void) {
     replay_client_begin();
 #endif
     observe_byte();
-    assert(coffee_machine_attach(first, profile) == MACHINE_ATTACHED && cutoff == 50);
+    assert(coffee_machine_attach(first, profile) == MACHINE_ATTACHED && current_run().capture_sequence_cutoff == 50);
     assert(coffee_machine_attach(second, profile) == MACHINE_PROFILE_MISMATCH);
     coffee_command_receipt_t receipt;
     const uint8_t bytes[] = {0x80, 0x11, 0x02, 0x03};
@@ -453,7 +467,7 @@ int main(void) {
             assert(coffee_identity_matches_locked(first));
             assert(!total && coffee_machine_detach());
             assert(!coffee_identity_matches_locked(first));
-            assert(!run);
+            assert(!active_run());
 #ifdef COFFEE_SHOT_REPLAY
             coffee_brew_runtime_status(&status);
             coffee_brew_revocation_t revoked;
@@ -481,7 +495,7 @@ int main(void) {
             assert(failed.id == returning && !failed.state);
             assert(coffee_command_drain(0) == COFFEE_ISSUE_DONE);
             assert(coffee_identity_matches_locked(second));
-            assert(run == 7 && cutoff == 51 && coffee_control_owned_mask() == 1);
+            assert(active_run() == 7 && current_run().capture_sequence_cutoff == 51 && coffee_control_owned_mask() == 1);
         }
         bool consumed = false;
         while (!consumed) {
@@ -496,7 +510,7 @@ int main(void) {
     }
     assert(total == sizeof(output) && !memcmp(original, output, total));
     assert(coffee_machine_attach(second, profile) == MACHINE_ATTACHED);
-    assert(run == 7 && cutoff == 51 && generated_command_running());
+    assert(active_run() == 7 && current_run().capture_sequence_cutoff == 51 && generated_command_running());
     assert(coffee_control_close(&core, "old") == COFFEE_CONTROL_ERR_SESSION);
     open.service_session = false;
     open.runtime_id = second;
@@ -512,7 +526,7 @@ int main(void) {
     // ledger. Retry with no brew worker must still release pump authority.
     reset_result = COFFEE_BREW_RESULT_TIMEOUT;
     assert(!coffee_machine_detach());
-    assert(!generated_command_running() && !run && releases == 1);
+    assert(!generated_command_running() && !active_run() && releases == 1);
     assert(coffee_machine_attach(first, profile) == MACHINE_PROFILE_MISMATCH);
     assert(!strcmp(coffee_test_control_ledger(&core)->session_id, next));
     reset_result = COFFEE_BREW_RESULT_UNAVAILABLE;
@@ -529,19 +543,19 @@ int main(void) {
     assert(coffee_uart_run_reset_locked() == 8);
     state_unlock();
     stop_during_begin = true;
-    assert(coffee_uart_commit_run() && !run && !generated_command_running());
+    assert(coffee_uart_commit_run() && !active_run() && !generated_command_running());
     state_lock();
     assert(coffee_uart_run_fault_locked() == 7);
     assert(coffee_uart_run_reset_locked() == 9);
     state_unlock();
-    assert(coffee_uart_commit_run() && run == 9 && generated_command_running());
+    assert(coffee_uart_commit_run() && active_run() == 9 && generated_command_running());
     open.session_id = old;
     open.runtime_id = first;
     assert(coffee_uart_control_open_native(&open, &opened) == COFFEE_UART_CONTROL_NATIVE_OK);
     assert(opened.run_generation == 9);
     const unsigned before_fault = revokes;
     coffee_uart_stop_workers(17);
-    assert(wake_stops == 1 && !run && !generated_command_running());
+    assert(wake_stops == 1 && !active_run() && !generated_command_running());
     assert(!coffee_control_authority(&core).session_active && revokes == before_fault + 1);
 #endif
     return 0;

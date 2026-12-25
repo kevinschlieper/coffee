@@ -73,6 +73,12 @@ impl Access {
         unsafe { owner::status_locked(&self.0.as_ref().pump, out) };
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    pub(crate) fn readings(&mut self) -> &mut crate::brew::observations::Observations {
+        // SAFETY: the loan ends before Drop releases the publication lock.
+        &mut unsafe { self.0.as_mut() }.readings
+    }
+
     pub(crate) fn enter() -> Self {
         // SAFETY: the platform grants exclusive non-reentrant access.
         // No driver can acquire another machine loan until Drop.

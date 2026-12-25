@@ -3,6 +3,8 @@
 use super::*;
 #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
 pub(super) use crate::brew::recipes::delivery::brew_lifecycle;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(super) use crate::brew::stop::read as stop_input_snapshot;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) use crate::pump::state::commands::{
     admit as pump_strength_auto_stop_admit, cancel as pump_strength_auto_stop_cancel,
@@ -91,6 +93,7 @@ unsafe extern "C" {
 pub(super) use crate::scale::coffee_ble_output_stop_snapshot as ble_output_stop_snapshot;
 
 unsafe extern "C" {
+    #[cfg(not(any(target_arch = "xtensa", feature = "workspace-host")))]
     #[link_name = "coffee_data_plane_stop_input_snapshot"]
     pub(super) safe fn stop_input_snapshot(generation: u32, dest: &mut StopInput) -> bool;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]

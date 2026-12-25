@@ -4312,11 +4312,6 @@ int main() {
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
         profile_code = (CORE_DIR / "data_plane_display_temperature_profile.inc.hpp").read_text()
-        lifecycle_start = source.index(
-            'extern "C" void coffee_data_plane_stop_input_run_begin(')
-        lifecycle_end = source.index(
-            '\nextern "C" bool coffee_data_plane_brew_input(', lifecycle_start)
-        lifecycle_api = source[lifecycle_start:lifecycle_end]
         witness = r'''
 #include "data_plane.h"
 #include "brew_observations.hpp"
@@ -4370,7 +4365,7 @@ static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32
     coffee_test_boundary(s, now_us(), &value);
     coffee_test_readiness(s, now_us());
 }
-''' + lifecycle_api + r'''
+extern "C" uint64_t coffee_brew_tick() { return now_us(); }
 // Single-frame probes start with an empty prefix. Stream probes below
 // pass arbitrary fragments through the task's persistent decoder.
 static bool parse_gicar(TelemetryState *state, const uint8_t *bytes, uint64_t at) {
@@ -5383,12 +5378,6 @@ int main() {
     def test_stop_input_publisher_is_complete_and_rejects_paused_old_run(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
-        lifecycle_start = source.index(
-            'extern "C" void coffee_data_plane_stop_input_run_begin(')
-        lifecycle_end = source.index(
-            '\nextern "C" bool coffee_data_plane_brew_input(', lifecycle_start)
-        lifecycle_api = source[lifecycle_start:lifecycle_end]
         witness = r'''
 #include "data_plane.h"
 #include "brew_observations.hpp"
@@ -5457,7 +5446,7 @@ void fake_enter(int *) {
 extern "C" void coffee_brew_enter() { fake_enter(&s_lock); }
 extern "C" void coffee_brew_leave() {}
 #include "../../tools/native_transport/telemetry_frames.hpp"
-''' + lifecycle_api + r'''
+extern "C" uint64_t coffee_brew_tick() { return now_us(); }
 static unsigned shot_number = 0;
 static bool make_start(void *, uint64_t at_us, coffee_shot_start_t *start) {
     memset(start, 0, sizeof(*start));
@@ -5721,7 +5710,6 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         uart_source = read_native_source((CORE_DIR / "coffee_uart.c"))
-        data_source = read_native_source("data_plane.cpp")
 
         def function(source, signature, end_signature):
             start = source.index(signature)
@@ -5731,9 +5719,6 @@ int main() {
         binding = function(
             uart_source, "static mp_obj_t coffee_uart_stop_input_snapshot(void) {",
             "\nstatic MP_DEFINE_CONST_FUN_OBJ_0(coffee_uart_stop_input_snapshot_obj")
-        lifecycle_api = function(
-            data_source, 'extern "C" void coffee_data_plane_stop_input_run_begin(',
-            '\nextern "C" bool coffee_data_plane_brew_input(')
         self.assertIn("coffee_uart_copy_current_stop_input(&snapshot)", binding)
         self.assertIn('STOP_INPUT_US("scale_published_us", '
                       'snapshot.scale_published_us)', binding)
@@ -5757,8 +5742,11 @@ int main() {
 int s_lock = 0;
 #include "../../tools/native_transport/machine_fixture.hpp"
 bool lose_authority_during_read = false;
-extern "C" void coffee_data_plane_control_owner_wake(void) {}
-uint64_t now_us() {
+extern "C" void coffee_brew_enter() { (void)s_lock; }
+extern "C" void coffee_brew_leave() {}
+extern "C" bool coffee_wake_ready() { return false; }
+extern "C" void coffee_wake_give() { assert(false); }
+extern "C" uint64_t coffee_brew_tick() {
     if (lose_authority_during_read) {
         lose_authority_during_read = false;
         coffee_uart_run_stop_locked(0);
@@ -5767,7 +5755,6 @@ uint64_t now_us() {
 }
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) ((void)(lock))
-''' + lifecycle_api + '\n' + r'''
 static void fresh_projection(uint32_t generation, uint64_t admission) {
     coffee_brew_input_t brew = {};
     brew.gicar_known = brew.lcc_known = brew.timer_known = 1;
@@ -5909,7 +5896,8 @@ int main() {
 #include <cmath>
 #include <cstdint>
 #include <climits>
-void coffee_data_plane_control_owner_wake() {}
+extern "C" bool coffee_wake_ready() { return false; }
+extern "C" void coffee_wake_give() { assert(false); }
 int s_lock = 0;
 #include "../../tools/native_transport/machine_fixture.hpp"
 bool publish_during_clock_read = false;
@@ -5942,6 +5930,9 @@ uint64_t now_us() {
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) fake_exit(lock)
 ''' + profile_code + '\n' + snapshot_code + r'''
+extern "C" uint64_t coffee_brew_tick() { return now_us(); }
+extern "C" void coffee_brew_enter() {}
+extern "C" void coffee_brew_leave() { fake_exit(&s_lock); }
 void fake_exit(int *lock) {
     (void)lock;
     if (!interleave_run_invalidate || inside_run_invalidate) return;
@@ -6032,7 +6023,7 @@ int main() {
             binary = Path(directory) / "snapshot_pair"
             path.write_text(witness)
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
-                "-Werror", "-I", str(CORE_DIR), str(path), *rust_link_args(), "-o", str(binary)],
+                "-Werror", "-I", str(CORE_DIR), str(path), *rust_link_args(feature="workspace-host", discard_unused=True), "-o", str(binary)],
                 text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)

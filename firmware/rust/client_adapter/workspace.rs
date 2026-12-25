@@ -1,6 +1,7 @@
 //! Only the workspace port calls these entries. The binding supplies
 //! initialized fixed-size strings on its own stack for the entire call.
 use super::{Client, Id};
+pub(crate) use crate::brew::stop::{begin, invalidate, read};
 use crate::control::{Core, RequestLedger};
 #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 use core::ffi::c_void;
@@ -19,12 +20,6 @@ unsafe extern "C" {
     pub(crate) safe fn booted() -> bool;
     #[link_name = "coffee_brew_tick"]
     pub(crate) safe fn clock() -> u64;
-    #[link_name = "coffee_data_plane_stop_input_snapshot"]
-    pub(crate) safe fn read(generation: u32, snapshot: &mut crate::snapshots::StopInput) -> bool;
-    #[link_name = "coffee_data_plane_stop_input_run_begin"]
-    pub(crate) safe fn begin(generation: u32, now: u64, cutoff: u32);
-    #[link_name = "coffee_data_plane_stop_input_run_invalidate"]
-    pub(crate) safe fn invalidate(generation: u32);
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     fn coffee_brew_runtime_revoke(
         id: &crate::client::Session,

@@ -21,38 +21,6 @@ extern "C" bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot) 
     return true;
 }
 
-extern "C" void coffee_data_plane_stop_input_run_begin(
-    uint32_t run_generation, uint64_t admission_us,
-    uint32_t capture_sequence_cutoff) {
-    if (run_generation == 0 || admission_us == 0) return;
-    portENTER_CRITICAL(&s_lock);
-    coffee_run_begin_locked(run_generation,
-        admission_us, capture_sequence_cutoff);
-    portEXIT_CRITICAL(&s_lock);
-    coffee_data_plane_control_owner_wake();
-}
-
-extern "C" void coffee_data_plane_stop_input_run_invalidate(
-    uint32_t run_generation) {
-    portENTER_CRITICAL(&s_lock);
-    const bool changed =
-        coffee_run_invalidate_locked(run_generation);
-    portEXIT_CRITICAL(&s_lock);
-    if (changed) coffee_data_plane_control_owner_wake();
-}
-
-extern "C" bool coffee_data_plane_stop_input_snapshot(
-    uint32_t run_generation, coffee_stop_input_snapshot_t *snapshot) {
-    if (snapshot == nullptr || run_generation == 0) return false;
-    portENTER_CRITICAL(&s_lock);
-    const bool copied = coffee_stop_copy_locked(
-        run_generation, snapshot);
-    portEXIT_CRITICAL(&s_lock);
-    if (!copied) return false;
-    snapshot->read_us = now_us();
-    return snapshot->read_us != 0;
-}
-
 extern "C" bool coffee_data_plane_stop_learning_completion(
     uint32_t expected_sequence, coffee_shot_completed_summary_t *summary) {
     if (summary == nullptr || expected_sequence == 0) return false;

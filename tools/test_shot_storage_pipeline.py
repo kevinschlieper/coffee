@@ -1700,9 +1700,6 @@ int main() {
             "static void reset_brew_decision_scratch() {"
             " *s_brew_pump_decision = BrewPumpDecisionScratch{}; }",
             extract(source,
-                    'extern "C" bool coffee_data_plane_stop_input_snapshot(',
-                    'extern "C" bool coffee_data_plane_stop_learning_completion('),
-            extract(source,
                     'extern "C" bool coffee_data_plane_brew_input(',
                     'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
             extract_function(source, 'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
@@ -6249,7 +6246,7 @@ static void run_telemetry() {
     coffee_test_telemetry_turn(telemetry_worker);
     assert(last_wait == 10 && isnan(s_snapshot.temperature_c));
     g_now_us = 10000000;
-    coffee_run_begin_locked(8, g_now_us, 100);
+    coffee_data_plane_stop_input_run_begin(8, g_now_us, 100);
     coffee_test_telemetry_turn(telemetry_worker);
 
     auto sensor = [](uint32_t sequence, bool pressed, uint64_t at) {
@@ -6294,7 +6291,7 @@ static void run_telemetry() {
     coffee_test_telemetry_turn(telemetry_worker);
     assert(last_wait == 10);
     // A replacement run retires the detached sample even on an empty turn.
-    coffee_run_begin_locked(9, ++g_now_us, 102);
+    coffee_data_plane_stop_input_run_begin(9, ++g_now_us, 102);
     coffee_test_telemetry_turn(telemetry_worker);
     assert(isnan(s_snapshot.temperature_c));
 }
