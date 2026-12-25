@@ -1922,7 +1922,6 @@ static BaseType_t host_take(SemaphoreHandle_t semaphore, TickType_t timeout) {
 #include "scale_manager.h"
 #define portENTER_CRITICAL(lock) do { assert(!radio_locked); if ((lock) == &owner_mux) radio_locked = true; } while (0)
 #define portEXIT_CRITICAL(lock) do { if ((lock) == &owner_mux) { assert(radio_locked); radio_locked = false; } } while (0)
-int s_lock = 0;
 int owner_mux = 0, pipeline_mux = 0;
 #define BLE_HS_ETIMEOUT 13
 #include "scale_session.h"
@@ -1939,6 +1938,8 @@ extern "C" bool coffee_scale_enqueue_tare_locked(uint32_t, bool) {
 extern "C" void coffee_scale_publish(const coffee_scale_snapshot_t *, coffee_scale_snapshot_t *);
 static bool touch_locked;
 extern "C" void coffee_slot_lock(bool enter) { assert(enter != touch_locked); touch_locked = enter; }
+extern "C" void coffee_brew_enter() { assert(!radio_locked); coffee_slot_lock(true); }
+extern "C" void coffee_brew_leave() { coffee_slot_lock(false); }
 ''' + owner_api + r'''
 struct WaitState {
     pthread_mutex_t mutex;
@@ -2130,9 +2131,7 @@ int main() {
                 "-Werror", "-pthread", "-I", str(CORE_DIR),
                 "-I", str(Path(__file__).parent / "native_transport"), "-x", "c++",
                 str(path),
-                # This witness drives scale publication and the wake latch.
-                # Unrelated NimBLE callback drivers are linked by the radio replay.
-                "-x", "none", *rust_link_args(feature="scale-host,screen-host,machine-events-host", discard_unused=True),
+                "-x", "none", *rust_link_args(feature="machine-host", discard_unused=True),
                 "-o", str(binary)],
                 text=True, capture_output=True, check=False)
             self.assertEqual(built.returncode, 0, built.stderr)
