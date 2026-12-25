@@ -141,14 +141,18 @@ pub(super) extern "C" fn coffee_pump_view(
         pre.write(s.preinfusion.projection());
     }
     if let Some(inlet) = inlet {
-        inlet.write(Inlet {
-            last_sample_us: s.flow.sampled,
-            predicted_flow_g_s: s.flow.predicted,
-            state: s.flow.state,
-        });
+        inlet.write(inlet_view(s));
     }
     if let Some(settings) = settings {
         settings.write(s.flow_settings);
+    }
+}
+
+pub(super) fn inlet_view(s: &State) -> Inlet {
+    Inlet {
+        last_sample_us: s.flow.sampled,
+        predicted_flow_g_s: s.flow.predicted,
+        state: s.flow.state,
     }
 }
 

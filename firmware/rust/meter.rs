@@ -223,6 +223,31 @@ impl Meter {
         )
     }
 
+    #[cfg(any(
+        target_arch = "xtensa",
+        all(feature = "machine-events-host", feature = "pump-host")
+    ))]
+    pub(crate) fn prune(&mut self, now: u64) {
+        self.apply(SETTLE, now, false, false);
+    }
+
+    #[cfg(any(
+        target_arch = "xtensa",
+        all(feature = "machine-events-host", feature = "pump-host")
+    ))]
+    pub(crate) fn sample(&mut self, now: u64, sensor_at: u64, temperature: f32) {
+        self.history.sample(
+            &mut self.view,
+            &MeterTurn {
+                at: now,
+                sensor_at,
+                temperature,
+                fresh_ms: crate::snapshots::TELEMETRY_FRESH_MS,
+                ..MeterTurn::EMPTY
+            },
+        );
+    }
+
     pub(crate) fn reset_transport(&mut self, at: u64) {
         self.apply(GAP, at, false, false);
     }

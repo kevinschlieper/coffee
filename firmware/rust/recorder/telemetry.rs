@@ -27,6 +27,7 @@ pub(crate) struct State {
     live: Live,
     stop: StopInput,
     pressure: PressureStatus,
+    snapshot: super::MachineSnapshot,
     pub(super) recording: Recording,
 }
 
@@ -310,5 +311,80 @@ impl State {
             &drive,
             at,
         );
+    }
+}
+
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
+impl State {
+    // Drop both short guards before emitting any thermal record.
+    #[inline(never)]
+    fn sample_thermal(&mut self, now: u64, offset: f32) {
+        if now == 0 {
+            return;
+        }
+        let mut sample = super::ThermalReading {
+            at_us: now,
+            display_offset_c: offset,
+            ..super::ThermalReading::EMPTY
+        };
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        crate::brew::copy_status(&mut self.thermal_status);
+        crate::pump::state::Access::enter().thermal(&mut self.thermal_flow, &mut sample);
+        sample.observe(
+            &mut self.cycle,
+            &mut self.input,
+            &mut self.recording.recorder,
+            &self.thermal_status,
+            &self.meter.view,
+            &self.thermal_flow,
+        );
+    }
+
+    #[inline(never)]
+    pub(crate) fn publish(&mut self, now: u64) {
+        use crate::pump::state::Access;
+        if self.stale(now) && self.cycle.powered != 0 {
+            self.cycle.stale(&mut self.input);
+        }
+        self.cycle.cleaning.age(now);
+        let (brew, steam) = Access::enter().targets();
+        let (target, offset, active) = crate::temperature::profile(
+            brew,
+            steam,
+            self.meter.view.steam_mode_known != 0,
+            self.meter.view.steam_mode != 0,
+        );
+        let value = if self.cycle.sensor_c.is_finite() {
+            self.cycle.sensor_c - offset
+        } else {
+            f32::NAN
+        };
+        self.meter.prune(now);
+        self.sample_thermal(now, offset);
+        self.meter.sample(now, self.cycle.last_frame_us, value);
+
+        // Keep the entire detached snapshot in task memory, including the
+        // graph arrays. Unused graph tails must not leak the previous epoch.
+        let snapshot = &mut self.snapshot;
+        *snapshot = super::MachineSnapshot::EMPTY;
+        snapshot.temperature_c = value;
+        snapshot.target_temperature_c = brew;
+        snapshot.steam_target_temperature_c = steam;
+        snapshot.effective_target_temperature_c = target;
+        snapshot.display_offset_c = offset;
+        snapshot.steam_mode = active.into();
+        snapshot.publish(&self.cycle, &mut self.input, &self.meter.view, now);
+        let reset =
+            Access::enter().publish_snapshot(snapshot, &self.input, self.cycle.powered_at_us);
+        if reset {
+            #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+            crate::control::brew::cancel_prime();
+            #[cfg(not(any(target_arch = "xtensa", feature = "pump-api-host")))]
+            super::telemetry_fixture::coffee_uart_startup_prime_cancel();
+            crate::pump::state::notify_worker();
+        }
     }
 }

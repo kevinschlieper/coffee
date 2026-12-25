@@ -29,6 +29,8 @@ pub(crate) mod profile;
 ))]
 mod runtime;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use runtime::copy_status;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use runtime::mail::{revoke_session as revoke, start as start_brew, submit_reset};
 #[cfg(any(
     target_arch = "xtensa",

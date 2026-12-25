@@ -21,6 +21,7 @@ struct TelemetryState {
     coffee_shot_live_summary_t live = {};
     coffee_stop_input_snapshot_t stop = {};
     coffee_pressure_status_t flow_pressure_candidate = {};
+    coffee_machine_snapshot_t snapshot = {};
     CoffeeShotRecorder shot_recorder{};
     TelemetryState() {
         assert(coffee_test_telemetry_layout(sizeof(*this), offsetof(TelemetryState, cycle),

@@ -222,15 +222,6 @@ int main() {
             shutil.which("g++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        publish = extract(source, "void heater_prune(", 'extern "C" void coffee_cycle_thermal(')
-        publish += "\nstatic void sample_shot_thermal_context("
-        publish += "TelemetryState *, uint64_t, float) {}\n"
-        publish += extract(source, "void publish_machine_snapshot(",
-                           "void publish_telemetry_snapshot(")
-        publish += extract(source, "void publish_telemetry_snapshot(",
-                           "void publish_telemetry(")
-        publish += extract(source, "void publish_telemetry(",
-                           "bool parse_gicar(")
         sync_readiness = extract_function(source, "static void telemetry_sync_scale_readiness(")
         harness = r'''
 #include "shot_recorder.h"
@@ -254,8 +245,6 @@ struct TelemetryBrewLifecycleInput {
     uint64_t at_us;
 };
 
-static int s_lock;
-static constexpr uint32_t kFreshMs = 5000;
 #include "../../tools/native_transport/machine_fixture.hpp"
 static coffee_ble_output_stop_snapshot_t g_ble_scale_snapshot = {};
 extern "C" bool coffee_ble_output_stop_snapshot(
@@ -267,24 +256,19 @@ extern "C" bool coffee_ble_output_stop_snapshot(
 #include "machine_event_psram.hpp"
 extern "C" void coffee_slot_lock(bool) {}
 extern "C" void coffee_data_plane_control_owner_wake() {}
-#define portENTER_CRITICAL(lock) ((void)(lock))
-#define portEXIT_CRITICAL(lock) ((void)(lock))
-#include "data_plane_display_temperature_profile.inc.hpp"
+static bool publishing;
+extern "C" void coffee_brew_enter() { assert(!publishing); publishing = true; }
+extern "C" void coffee_brew_leave() { assert(publishing); publishing = false; }
 static uint64_t current_now_us;
 static uint64_t now_us() { return current_now_us; }
 #include "../../tools/native_transport/telemetry_frames.hpp"
-static bool begin_stale_gap(TelemetryState *s, uint64_t at) {
-    return coffee_test_stale(s, at);
-}
-static void reset_machine_activity_after_gap(TelemetryState *s) {
-    coffee_cycle_stale(&s->cycle, &s->brew_input);
-}
+extern "C" void coffee_test_publish(TelemetryState *, uint64_t);
 static unsigned pump_wakes;
 static unsigned prime_cancels;
-static void pump_strength_notify_worker() { ++pump_wakes; }
-extern "C" void coffee_uart_startup_prime_cancel() { ++prime_cancels; }
+extern "C" void coffee_data_plane_pump_strength_startup_notify() { assert(!publishing); ++pump_wakes; }
+extern "C" void coffee_uart_startup_prime_cancel() { assert(!publishing); ++prime_cancels; }
 
-''' + publish + sync_readiness + r'''
+''' + sync_readiness + r'''
 static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
                                          uint32_t epoch, uint64_t at, uint32_t cutoff) {
     const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active)};
@@ -440,15 +424,15 @@ int main() {
     assert(coffee_test_start_events());
     state.shot_recorder.configure(emit, &events, make_start, &events);
     accept(&state, false, 1000000);
-    publish_telemetry(&state, 1000100);
+    coffee_test_publish(&state, 1000100);
     // ADC 704 is 101.12194 C before the ten-degree offset.
     assert(fabsf(s_snapshot.temperature_c - 91.12194f) < 0.0001f &&
            s_snapshot.timer_state == COFFEE_MACHINE_TIMER_WARMING);
     assert(coffee_target_profile(93.0f, false));
-    publish_telemetry(&state, 1000200);
+    coffee_test_publish(&state, 1000200);
     assert(s_snapshot.timer_state == COFFEE_MACHINE_TIMER_READY);
     assert(coffee_target_profile(88.0f, false));
-    publish_telemetry(&state, 1000300);
+    coffee_test_publish(&state, 1000300);
     assert(s_snapshot.timer_state == COFFEE_MACHINE_TIMER_COOLING);
     assert(coffee_target_profile(96.0f, false));
     uint8_t split_start[18];
@@ -457,7 +441,7 @@ int main() {
     assert(events.count == 0 && state.shot_recorder.active() == false);
     accept_mirrored_chunk(&state, split_start + 7, 11, 2000000, 2000100);
     assert(events.count == 1 && events.items[0].type == COFFEE_SHOT_EVENT_START);
-    publish_telemetry(&state, 2000200);
+    coffee_test_publish(&state, 2000200);
     coffee_brew_runtime_snapshot_t published = {};
     s_brew_observations.copy_runtime_projection_locked(coffee_data_plane_status_t{}, &published);
     coffee_machine_event_batch_t frames = {};
@@ -470,13 +454,17 @@ int main() {
            state.brew_input.timer_state == 3);
     accept(&state, false, 3000000);
     assert(state.shot_recorder.active());
-    assert(events.count == 1);
+    assert(events.count == 2 && events.items[1].type == COFFEE_SHOT_EVENT_THERMAL);
+    const auto &sample = events.items[1].thermal;
+    assert(sample.phase == COFFEE_SHOT_THERMAL_EXTRACTION &&
+           sample.sensor_temperature_valid && sample.sensor_temperature_milli_c == 101122 &&
+           sample.display_offset_valid && sample.display_offset_milli_c == 10000);
     accept(&state, false, 4000000);
     accept(&state, false, 5000000);
-    assert(events.count == 1 && state.shot_recorder.active());
+    assert(events.count == 2 && state.shot_recorder.active());
     accept(&state, false, 6000000);
-    assert(events.count == 2 && events.items[1].type == COFFEE_SHOT_EVENT_SAMPLE);
-    assert(events.items[1].cycle_count == 5);
+    assert(events.count == 3 && events.items[2].type == COFFEE_SHOT_EVENT_SAMPLE);
+    assert(events.items[2].cycle_count == 5);
     accept(&state, false, 7000000);
     assert(state.shot_recorder.active());
     accept_patched(&state, false, true, 8000000);
@@ -484,15 +472,15 @@ int main() {
     assert(state.brew_input.brew_rise_rx_us == 2000000);
     assert(state.cycle->shot_started_us == 0);
     assert(!state.shot_recorder.active());
-    assert(events.count == 4);
-    assert(events.items[2].type == COFFEE_SHOT_EVENT_SAMPLE);
-    assert(events.items[2].cycle_count == 2);
-    assert(events.items[3].type == COFFEE_SHOT_EVENT_TERMINAL);
-    assert(events.items[3].terminal_status == COFFEE_SHOT_COMPLETE);
+    assert(events.count == 5);
+    assert(events.items[3].type == COFFEE_SHOT_EVENT_SAMPLE);
+    assert(events.items[3].cycle_count == 2);
+    assert(events.items[4].type == COFFEE_SHOT_EVENT_TERMINAL);
+    assert(events.items[4].terminal_status == COFFEE_SHOT_COMPLETE);
     assert(state.cycle->last_shot_ms == 6000);
     accept(&state, false, 9000000);
     accept(&state, true, 10000000);
-    assert(events.count == 5 && events.items[4].type == COFFEE_SHOT_EVENT_START);
+    assert(events.count == 6 && events.items[5].type == COFFEE_SHOT_EVENT_START);
     assert(state.brew_input.brew_button == 1);
     assert(state.brew_input.brew_rise_rx_us == 10000000);
     accept(&state, false, 11000000);
@@ -502,9 +490,9 @@ int main() {
     accept(&state, false, 15000000);
     accept(&state, true, 16000000);
     assert(!state.shot_recorder.active());
-    assert(events.count == 8 && events.items[7].type == COFFEE_SHOT_EVENT_TERMINAL);
-    assert(events.items[7].terminal_status == COFFEE_SHOT_COMPLETE);
-    assert(strcmp(events.items[0].start.id, events.items[4].start.id) != 0);
+    assert(events.count == 9 && events.items[8].type == COFFEE_SHOT_EVENT_TERMINAL);
+    assert(events.items[8].terminal_status == COFFEE_SHOT_COMPLETE);
+    assert(strcmp(events.items[0].start.id, events.items[5].start.id) != 0);
     uint8_t complete_terminals = 0;
     for (uint8_t i = 0; i < events.count; ++i)
         if (events.items[i].type == COFFEE_SHOT_EVENT_TERMINAL &&
@@ -541,7 +529,7 @@ int main() {
     const auto cancels_before_steam = prime_cancels;
     accept_steam_button(&thermal_modes, false, 9300000ULL);
     accept_steam_button(&thermal_modes, true, 9500000ULL);
-    publish_telemetry(&thermal_modes, 9500100ULL);
+    coffee_test_publish(&thermal_modes, 9500100ULL);
     uint8_t target = 0;
     bool shot_active = false;
     char shot_id[COFFEE_SHOT_ID_BYTES] = {};
@@ -563,14 +551,14 @@ int main() {
             COFFEE_SHOT_THERMAL_CLOSE_STEAM);
     const uint8_t after_steam_close = thermal_mode_events.count;
     accept_steam_button(&thermal_modes, false, 9600000ULL);
-    publish_telemetry(&thermal_modes, 9600100ULL);
+    coffee_test_publish(&thermal_modes, 9600100ULL);
     assert(thermal_mode_events.count == after_steam_close);
     coffee_shot_thermal_observation_t after_steam_sample = {};
     after_steam_sample.at_us = 9700000ULL;
     thermal_modes.shot_recorder.thermal_observation(after_steam_sample);
     assert(thermal_mode_events.count == after_steam_close);
     accept_steam_button(&thermal_modes, true, 9800000ULL);
-    publish_telemetry(&thermal_modes, 9800100ULL);
+    coffee_test_publish(&thermal_modes, 9800100ULL);
     assert(!s_snapshot.steam_mode && pump_wakes == wakes_before_steam + 1 &&
         s_pump.state.desired_percent == 100);
     assert(!coffee_pump_strength_override(&s_pump.state, 45, nullptr,
@@ -649,7 +637,7 @@ int main() {
            strcmp(cleaning_events.items[1].start.id, "gicar-shot-1") == 0);
     cleaning.cycle.seed().cleaning.flushes_completed = 2;
     cleaning.cycle.seed().cleaning.flush_count_uncertain = 1;
-    publish_telemetry(&cleaning, 2900200);
+    coffee_test_publish(&cleaning, 2900200);
     assert(s_snapshot.timer_state == COFFEE_MACHINE_TIMER_CLEANING &&
            cleaning.brew_input.timer_state == COFFEE_MACHINE_TIMER_CLEANING);
     assert(s_snapshot.cleaning_flush_count == 2 &&
@@ -659,7 +647,7 @@ int main() {
     cleaning.cycle.seed().cleaning.previous_pump_on = 1;
     cleaning.cycle.seed().cleaning.last_original_lcc_rx_us = 2900000;
     cleaning.cycle.seed().last_frame_us = 3400201;
-    publish_telemetry(&cleaning, 3400201);
+    coffee_test_publish(&cleaning, 3400201);
     assert(cleaning.cycle->cleaning.active &&
            cleaning.cycle->cleaning.flushes_completed == 2 &&
            !cleaning.cycle->cleaning.pump_level_known &&
@@ -907,7 +895,7 @@ int main() {
     pressure_loss.count = 2;
     stale.shot_recorder.pressure_event(pressure_loss);
     assert(stale.shot_recorder.backlog().pressure_depth == 1);
-    publish_telemetry(&stale, 1007000001);
+    coffee_test_publish(&stale, 1007000001);
     assert(!stale.shot_recorder.active() && stale.cycle->stale_gap_active);
     assert(stale.shot_recorder.backlog().pressure_depth == 0);
     assert(stale_events.count == 4);
@@ -942,7 +930,7 @@ int main() {
             built = subprocess.run([
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(NATIVE), "-I", str(ROOT / "tools/native_transport"), str(source_file),
-                str(NATIVE / "shot_recorder.cpp"), *rust_link_args(feature="machine-events-host", discard_unused=True), "-o", str(executable),
+                str(NATIVE / "shot_recorder.cpp"), *rust_link_args(feature="machine-events-host,pump-host", discard_unused=True), "-o", str(executable),
             ], cwd=ROOT, text=True, capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             result = subprocess.run([str(executable)], cwd=ROOT, text=True,

@@ -89,3 +89,18 @@ extern "C" fn coffee_test_reset_transport(state: &mut State, at: u64) {
 extern "C" fn coffee_test_live(state: &mut State, now: Clock) {
     state.publish_live(|| now());
 }
+
+#[cfg(all(
+    feature = "machine-events-host",
+    feature = "pump-host",
+    not(feature = "pump-api-host")
+))]
+unsafe extern "C" {
+    pub(super) safe fn coffee_uart_startup_prime_cancel();
+}
+
+#[cfg(all(feature = "machine-events-host", feature = "pump-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_publish(state: &mut State, at: u64) {
+    state.publish(at)
+}

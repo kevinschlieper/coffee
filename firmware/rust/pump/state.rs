@@ -16,6 +16,13 @@ use core::mem::MaybeUninit;
 mod access;
 #[cfg(any(target_arch = "xtensa", feature = "pump-host", feature = "record-host"))]
 pub(crate) use access::Access;
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
+pub(crate) fn notify_worker() {
+    access::coffee_data_plane_pump_strength_startup_notify()
+}
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
 pub(crate) mod capture;
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]

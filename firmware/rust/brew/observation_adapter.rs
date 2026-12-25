@@ -149,6 +149,14 @@ unsafe extern "C" fn coffee_commit_live_locked(
     }
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
+impl Observations {
+    // SAFETY: callers hold the machine lock for the entire commit.
+    pub(crate) unsafe fn publish_cursor(&mut self) {
+        unsafe { crate::transport::capture::events_adapter::counters_locked(&mut self.input) }
+    }
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_commit_snapshot_locked(
     snapshot: &mut MachineSnapshot,
@@ -159,7 +167,7 @@ unsafe extern "C" fn coffee_commit_snapshot_locked(
         locked(|m| {
             let reset = m.commit_machine(snapshot, input, powered);
             #[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
-            crate::transport::capture::events_adapter::counters_locked(&mut m.readings.input);
+            m.readings.publish_cursor();
             reset
         })
     }

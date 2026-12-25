@@ -197,3 +197,39 @@ mod publication {
         }
     }
 }
+
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
+mod telemetry {
+    use super::Access;
+    use crate::snapshots::{Inlet, MachineSnapshot, Signals, ThermalReading};
+
+    impl Access {
+        pub(crate) fn targets(&self) -> (f32, f32) {
+            // SAFETY: target changes use the same critical section.
+            let (brew, steam, _) = unsafe { crate::job_adapter::targets_locked() };
+            (brew, steam)
+        }
+
+        pub(crate) fn thermal(&self, flow: &mut Inlet, input: &mut ThermalReading) {
+            let machine = unsafe { self.0.as_ref() };
+            *flow = super::super::projection::inlet_view(&machine.pump.drive);
+            machine.thermal(input);
+        }
+
+        pub(crate) fn publish_snapshot(
+            &mut self,
+            snapshot: &mut MachineSnapshot,
+            input: &Signals,
+            powered: u64,
+        ) -> bool {
+            let machine = unsafe { self.0.as_mut() };
+            let reset = machine.commit_machine(snapshot, input, powered);
+            // SAFETY: publish the event cursor before releasing the same lock.
+            unsafe { machine.readings.publish_cursor() };
+            reset
+        }
+    }
+}

@@ -14,6 +14,8 @@ mod io;
 mod lifecycle;
 pub(crate) mod mail;
 mod mail_adapter;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use mail_adapter::copy_status;
 mod preheat;
 mod steam;
 mod thermal;

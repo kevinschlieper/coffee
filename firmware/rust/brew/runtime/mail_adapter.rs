@@ -127,6 +127,14 @@ pub(super) fn receipt(id: u32) -> i32 {
     locked(|state| state.receipt(id))
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) fn copy_status(out: &mut Status) {
+    locked(|state| {
+        *out = state.status;
+        out.management_busy = busy() as u8;
+    });
+}
+
 #[unsafe(no_mangle)]
 pub(super) extern "C" fn coffee_brew_runtime_status(out: Option<&mut MaybeUninit<Status>>) {
     if let Some(out) = out {
