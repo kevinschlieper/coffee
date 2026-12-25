@@ -3,8 +3,11 @@
  * completed shots in the one-minute extraction history. */
 #include <assert.h>
 #include <stdio.h>
+#include "data_plane.h"
+#define coffee_display_field original_display_field
 #define coffee_display_shot_observation original_observation
 #include "original_model.h"
+#undef coffee_display_field
 #undef coffee_display_shot_observation
 
 extern bool coffee_display_shot_observation(coffee_display_observation_t *,
@@ -37,6 +40,11 @@ static void compare(const coffee_display_model_t *a, const coffee_display_model_
 }
 
 int main(void) {
+    // Check the public field IDs independently of the generated Rust
+    // table. The reference takes C strings, the VM passes exact lengths.
+#define CHECK_FIELD(name) assert(coffee_display_field(#name, sizeof(#name) - 1) == original_display_field(#name));
+    COFFEE_DISPLAY_FIELDS(CHECK_FIELD)
+#undef CHECK_FIELD
     coffee_display_model_t before, after;
     coffee_display_model_init(&before);
     coffee_display_model_init(&after);
