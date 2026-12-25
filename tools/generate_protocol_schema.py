@@ -163,7 +163,9 @@ def _render_native(frames, signals):
         "#ifndef COFFEE_BUILTIN_PROTOCOL_H",
         "#define COFFEE_BUILTIN_PROTOCOL_H",
         "",
-        '#include "protocol_frame.h"',
+        "#include <stdbool.h>",
+        "#include <stddef.h>",
+        "#include <stdint.h>",
         "#include <string.h>",
         "",
         "#define COFFEE_BUILTIN_MAX_FRAME_BYTES %dU" % max_length,
@@ -195,6 +197,27 @@ def _render_native(frames, signals):
     for key, enum in ENCODINGS.items():
         out.append("    %s = %d," % (enum, list(ENCODINGS).index(key)))
     out.append("} coffee_builtin_encoding_t;")
+    # Firmware only maps VM names to IDs and sizes and boxes decoded values.
+    # Only host fixtures need byte positions to construct independent traffic.
+    out.extend(("", "#if defined(ESP_PLATFORM) || defined(COFFEE_VM_BINDINGS)",
+                "typedef struct {",
+                "    const char *name;",
+                "    uint8_t length;",
+                "} coffee_builtin_frame_descriptor_t;",
+                "typedef struct {",
+                "    const char *name;",
+                "    coffee_builtin_encoding_t encoding;",
+                "} coffee_builtin_signal_descriptor_t;",
+                "",
+                "static const coffee_builtin_frame_descriptor_t "
+                "coffee_builtin_frames[COFFEE_BUILTIN_FRAME_COUNT] = {"))
+    for row in frames:
+        out.append('    { "%s", %dU },' % (row[0], row[2]))
+    out.extend(("};", "", "static const coffee_builtin_signal_descriptor_t "
+                "coffee_builtin_signals[COFFEE_BUILTIN_SIGNAL_COUNT] = {"))
+    for row in signals:
+        out.append('    { "%s", %s },' % (row[0], ENCODINGS[row[6]]))
+    out.extend(("};", "", "#else", '#include "protocol_frame.h"'))
     out.extend(("",
                 "typedef struct {",
                 "    const char *name;",
@@ -250,11 +273,7 @@ def _render_native(frames, signals):
                    (row[0], frame_ids[row[1]], DIRECTIONS[row[2]], row[3],
                     row[4], row[5], ENCODINGS[row[6]],
                     minimum, maximum))
-    out.extend(("};", "", "static const coffee_builtin_signal_id_t "
-                "coffee_builtin_signal_order[COFFEE_BUILTIN_SIGNAL_COUNT] = {"))
-    for row in sorted(signals, key=lambda item: item[0]):
-        out.append("    COFFEE_BUILTIN_SIGNAL_%s," % _enum_name(row[0]))
-    out.extend(("};", "",
+    out.extend(("};", "#endif", "",
                 "static inline const coffee_builtin_frame_descriptor_t *",
                 "coffee_builtin_frame_descriptor(coffee_builtin_frame_id_t id) {",
                 "    if ((unsigned)id >= COFFEE_BUILTIN_FRAME_COUNT) return NULL;",
@@ -311,7 +330,7 @@ def _render_native(frames, signals):
                 "}",
                 "#endif",
                 "",
-                "#ifndef ESP_PLATFORM",
+                "#if !defined(ESP_PLATFORM) && !defined(COFFEE_VM_BINDINGS)",
                 "/* Caller validates the corresponding frame before extraction. */",
                 "static inline uint8_t coffee_builtin_signal_extract(",
                 "    coffee_builtin_signal_id_t id, const uint8_t *frame) {",

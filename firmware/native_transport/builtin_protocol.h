@@ -2,7 +2,9 @@
 #ifndef COFFEE_BUILTIN_PROTOCOL_H
 #define COFFEE_BUILTIN_PROTOCOL_H
 
-#include "protocol_frame.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 #define COFFEE_BUILTIN_MAX_FRAME_BYTES 18U
@@ -44,6 +46,38 @@ typedef enum {
     COFFEE_BUILTIN_ENCODING_UNSIGNED = 1,
     COFFEE_BUILTIN_ENCODING_SIGNED = 2,
 } coffee_builtin_encoding_t;
+
+#if defined(ESP_PLATFORM) || defined(COFFEE_VM_BINDINGS)
+typedef struct {
+    const char *name;
+    uint8_t length;
+} coffee_builtin_frame_descriptor_t;
+typedef struct {
+    const char *name;
+    coffee_builtin_encoding_t encoding;
+} coffee_builtin_signal_descriptor_t;
+
+static const coffee_builtin_frame_descriptor_t coffee_builtin_frames[COFFEE_BUILTIN_FRAME_COUNT] = {
+    { "lcc_command", 5U },
+    { "gicar_reply", 18U },
+};
+
+static const coffee_builtin_signal_descriptor_t coffee_builtin_signals[COFFEE_BUILTIN_SIGNAL_COUNT] = {
+    { "manometer_light", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+    { "top_brew_led", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+    { "bottom_hot_water_led", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+    { "middle_steam_led", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+    { "light_group", COFFEE_BUILTIN_ENCODING_UNSIGNED },
+    { "heater_request", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+    { "brew_path_pump", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+    { "brew_path_valve", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+    { "brew_button", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+    { "steam_button", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+    { "hot_water_button", COFFEE_BUILTIN_ENCODING_BOOLEAN },
+};
+
+#else
+#include "protocol_frame.h"
 
 typedef struct {
     const char *name;
@@ -99,20 +133,7 @@ static const coffee_builtin_signal_descriptor_t coffee_builtin_signals[COFFEE_BU
     { "steam_button", COFFEE_BUILTIN_FRAME_GICAR_REPLY, COFFEE_PROTOCOL_DIRECTION_GICAR_TO_LCC, 1U, 0x10U, 4U, COFFEE_BUILTIN_ENCODING_BOOLEAN, 0, 1 },
     { "hot_water_button", COFFEE_BUILTIN_FRAME_GICAR_REPLY, COFFEE_PROTOCOL_DIRECTION_GICAR_TO_LCC, 1U, 0x20U, 5U, COFFEE_BUILTIN_ENCODING_BOOLEAN, 0, 1 },
 };
-
-static const coffee_builtin_signal_id_t coffee_builtin_signal_order[COFFEE_BUILTIN_SIGNAL_COUNT] = {
-    COFFEE_BUILTIN_SIGNAL_BOTTOM_HOT_WATER_LED,
-    COFFEE_BUILTIN_SIGNAL_BREW_BUTTON,
-    COFFEE_BUILTIN_SIGNAL_BREW_PATH_PUMP,
-    COFFEE_BUILTIN_SIGNAL_BREW_PATH_VALVE,
-    COFFEE_BUILTIN_SIGNAL_HEATER_REQUEST,
-    COFFEE_BUILTIN_SIGNAL_HOT_WATER_BUTTON,
-    COFFEE_BUILTIN_SIGNAL_LIGHT_GROUP,
-    COFFEE_BUILTIN_SIGNAL_MANOMETER_LIGHT,
-    COFFEE_BUILTIN_SIGNAL_MIDDLE_STEAM_LED,
-    COFFEE_BUILTIN_SIGNAL_STEAM_BUTTON,
-    COFFEE_BUILTIN_SIGNAL_TOP_BREW_LED,
-};
+#endif
 
 static inline const coffee_builtin_frame_descriptor_t *
 coffee_builtin_frame_descriptor(coffee_builtin_frame_id_t id) {
@@ -170,7 +191,7 @@ bool coffee_builtin_signal_encode(coffee_builtin_signal_id_t id,
 }
 #endif
 
-#ifndef ESP_PLATFORM
+#if !defined(ESP_PLATFORM) && !defined(COFFEE_VM_BINDINGS)
 /* Caller validates the corresponding frame before extraction. */
 static inline uint8_t coffee_builtin_signal_extract(
     coffee_builtin_signal_id_t id, const uint8_t *frame) {

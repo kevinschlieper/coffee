@@ -1,5 +1,6 @@
 // Unix MicroPython fixture. Import the same functions as coffee_uart
 // and replace only the clock, locks, wake signal and radio event queue.
+#define COFFEE_VM_BINDINGS 1
 #include "py/runtime.h"
 #include "py/objint.h"
 #include "py/objlist.h"
