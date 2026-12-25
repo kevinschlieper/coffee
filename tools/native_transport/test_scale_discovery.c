@@ -46,7 +46,11 @@ bool coffee_scale_packet_copy(void *packet, uint8_t *out, size_t count) {
     return copy_ok;
 }
 uint64_t coffee_scale_received_us(void) { assert(!held); return 400 + copies; }
-void coffee_scale_signal_manager(void) { assert(!held); ++signals; }
+void *coffee_scale_current_manager(void) { return &signals; }
+void coffee_scale_signal_manager(void *task) {
+    assert(task == &signals && !held);
+    ++signals;
+}
 
 static bool accept_callback;
 static uint64_t callback_time;
@@ -478,6 +482,7 @@ static void recovery(void) {
 }
 
 int main(int argc, char **argv) {
+    coffee_test_scale_enter();
     if (argc == 2) {
         if (!strcmp(argv[1], "probe")) probe();
         else if (!strcmp(argv[1], "mtu")) mtu();

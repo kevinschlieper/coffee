@@ -221,7 +221,9 @@ void coffee_scale_task(void *argument);
 enum { TARE_REFUSED, TARE_FULL, TARE_ACCEPTED, TARE_OFFLINE, TARE_PROBING,
        TARE_PENDING, TARE_NO_PRIOR };
 bool coffee_scale_send_request_locked(const coffee_radio_request_t *item);
-bool coffee_scale_manager_ready(void);
+#ifndef __XTENSA__
+void coffee_test_scale_enter(void);
+#endif
 uint8_t coffee_scale_tare(uint32_t acknowledged, uint32_t *ticket);
 uint8_t coffee_scale_probe(uint8_t kind, uint32_t *ticket);
 #ifndef __XTENSA__

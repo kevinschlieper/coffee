@@ -1058,7 +1058,7 @@ def verify(rust):
     if missing := required - {graph[pc]["name"] for pc in launch}:
         raise ValueError(f"missing radio launch paths to {sorted(missing)}")
     manager = reachable([roots["coffee_scale_task"]["address"]])
-    required = {"coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_send_request_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
+    required = {"coffee_scale_current_manager", "coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_send_request_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
                 "ble_gattc_write_flat", "ble_hs_hci_cmd_tx", "npl_freertos_sem_pend",
                 "xQueueReceive", "coffee::inbox::submit::scale_from"}
     if missing := required - {graph[pc]["name"] for pc in manager}:

@@ -111,7 +111,6 @@ QueueHandle_t s_ota_queue = nullptr;
 // No flash, NVS, or formatting runs on the telemetry task's stack.
 StaticSemaphore_t s_telemetry_startup_storage = {};
 SemaphoreHandle_t s_telemetry_startup = nullptr;
-TaskHandle_t s_display_task = nullptr;
 SemaphoreHandle_t s_display_capture_mutex = nullptr;
 SemaphoreHandle_t s_display_ui_mutex = nullptr;
 StaticSemaphore_t s_control_owner_wakeup_storage = {};
@@ -260,7 +259,7 @@ extern "C" void *coffee_start_touch() {
 extern "C" bool coffee_start_display() {
     return xTaskCreate(coffee_display_timing::coffee_display_task, "coffee_display", 4096,
                        nullptr,
-                       tskIDLE_PRIORITY + 2, &s_display_task) == pdPASS;
+                       tskIDLE_PRIORITY + 2, nullptr) == pdPASS;
 }
 
 extern "C" void *coffee_start_pump() {

@@ -202,7 +202,7 @@ static void nimble_host_task(void *argument) {
 static int start_nimble_host_task(void) {
     BaseType_t result = xTaskCreatePinnedToCoreWithCaps(
         nimble_host_task, "nimble_host", NIMBLE_HS_STACK_SIZE, NULL,
-        COFFEE_BLE_HOST_PRIORITY, &host_task_handle, NIMBLE_CORE,
+        COFFEE_BLE_HOST_PRIORITY, NULL, NIMBLE_CORE,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     return result == pdPASS ? 0 : ESP_ERR_NO_MEM;
 }

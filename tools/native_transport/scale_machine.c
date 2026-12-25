@@ -24,8 +24,11 @@ int32_t coffee_scale_tare_enter(void) { coffee_scale_lifecycle_enter(); return 1
 void coffee_scale_pipeline_enter(void) { assert(!held && !pipeline); pipeline = true; }
 void coffee_scale_pipeline_leave(void) { assert(pipeline); pipeline = false; }
 uint64_t coffee_scale_received_us(void) { assert(!held && !pipeline); return esp_timer_get_time(); }
-bool coffee_scale_manager_ready(void) { assert(held); return launched; }
-void coffee_scale_signal_manager(void) { assert(!held && !pipeline); ++signals; }
+void *coffee_scale_current_manager(void) { return &manager; }
+void coffee_scale_signal_manager(void *task) {
+    assert(task == &manager && !held && !pipeline);
+    ++signals;
+}
 void coffee_scale_heap(uint8_t kind, coffee_radio_heap_t *out) {
     assert(!held && kind <= 2);
     *out = (coffee_radio_heap_t){ 65536, 32768 };
@@ -91,10 +94,10 @@ int32_t coffee_scale_timer_arm(void *timer, uint64_t us) {
     return 0;
 }
 void coffee_scale_timer_stop(void *timer) { assert(timer == &armed); armed = false; }
-bool coffee_scale_launch_manager(void) {
+void *coffee_scale_launch_manager(void) {
     assert(!held && armed && !launched && callback_queue && request_queue);
     launched = true;
-    return true;
+    return &manager;
 }
 
 static void reply(coffee_radio_link_t event) {

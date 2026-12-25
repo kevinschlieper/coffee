@@ -98,6 +98,7 @@ pub extern "C" fn coffee_scale_task(
     if ACTIVE.swap(true, Ordering::Acquire) {
         return;
     }
+    super::start_adapter::enter();
     // SAFETY: this task exclusively acquired the slot above.
     let Buffers {
         turn,

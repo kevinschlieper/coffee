@@ -17,9 +17,6 @@ int coffee_scale_startup(uint8_t command, coffee_radio_turn_t *turn) {
             .write_flag = BLE_GATT_CHR_F_WRITE,
         };
         turn->now_us = (uint64_t)esp_timer_get_time();
-        portENTER_CRITICAL(&owner_mux);
-        manager_task_handle = xTaskGetCurrentTaskHandle();
-        portEXIT_CRITICAL(&owner_mux);
         break;
     }
     case COFFEE_RADIO_INIT: return start_nimble();

@@ -228,7 +228,7 @@ DIRECT_IMPORTS = {
     "coffee_scale_tare_enter", "coffee_scale_leave",
     "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave",
     "coffee_scale_lifecycle_enter", "coffee_scale_send_request_locked",
-    "coffee_scale_request_queue_ready", "coffee_scale_manager_ready",
+    "coffee_scale_request_queue_ready", "coffee_scale_current_manager",
     "coffee_trace_allocate", "coffee_trace_release", "coffee_trace_terminate",
     "coffee_scale_actual",
     "coffee_scale_heap", "coffee_scale_buffer", "coffee_scale_free_buffer",

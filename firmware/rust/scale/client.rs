@@ -8,7 +8,7 @@ use super::{
         discovery::{Candidate, Peer},
     },
     lifecycle_adapter::manager,
-    start_adapter::{now, signal},
+    start_adapter::{manager_ready, now, signal},
     tare::Admission,
     timer,
 };
@@ -163,7 +163,7 @@ pub(super) fn timer_event(event: &timer::Event, timeout: u64, invalid: i32) -> b
     let at = now();
     let accepted = port::timer(|lifecycle, timer, events| {
         let online =
-            lifecycle.view.status.state != FAILED && port::queue_ready() && port::manager_ready();
+            lifecycle.view.status.state != FAILED && port::queue_ready() && manager_ready();
         timer::admit(timer, events, event, online, at, timeout, invalid)
     });
     if accepted {

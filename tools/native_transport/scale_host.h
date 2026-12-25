@@ -4,7 +4,9 @@
 static int owner_mux, pipeline_mux;
 #include "scale_session.h"
 static unsigned manager_signals;
-void coffee_scale_signal_manager(void) {
+void *coffee_scale_current_manager(void) { return &manager_signals; }
+void coffee_scale_signal_manager(void *task) {
+    assert(task == &manager_signals);
     assert(!owner_mux && !pipeline_mux);
     ++manager_signals;
 }

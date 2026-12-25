@@ -44,7 +44,6 @@ static void dial(void) {
 }
 
 bool coffee_scale_request_queue_ready(void) { assert(owner_mux); return true; }
-bool coffee_scale_manager_ready(void) { assert(owner_mux); return true; }
 uint64_t coffee_scale_received_us(void) { assert(!owner_mux); return 11000; }
 static void start_writes(void) {
     portENTER_CRITICAL(&owner_mux);

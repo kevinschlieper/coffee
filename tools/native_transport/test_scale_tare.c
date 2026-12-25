@@ -29,7 +29,11 @@ bool coffee_scale_send_request_locked(const owner_request_t *item) {
     return true;
 }
 static unsigned signals;
-void coffee_scale_signal_manager(void) { assert(!locked); ++signals; }
+void *coffee_scale_current_manager(void) { return &signals; }
+void coffee_scale_signal_manager(void *task) {
+    assert(task == &signals && !locked);
+    ++signals;
+}
 static uint64_t clock_us = 1000;
 uint64_t coffee_scale_received_us(void) { assert(!locked); return clock_us; }
 void coffee_scale_heap(uint8_t kind, coffee_radio_heap_t *out) {
@@ -132,6 +136,7 @@ static void deliver(uint64_t received, int result) {
 }
 
 int main(void) {
+    coffee_test_scale_enter();
     assert(admit(0, false) == TARE_OFFLINE);
     assert(coffee_scale_configure_locked(&connected_device));
     scale_connect_as(7, 3);

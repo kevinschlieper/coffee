@@ -10,7 +10,7 @@ use core::{
     cell::UnsafeCell,
     ffi::c_void,
     ptr::NonNull,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicPtr, AtomicU32, Ordering},
 };
 
 type Handle = NonNull<c_void>;
@@ -24,9 +24,9 @@ unsafe extern "C" {
     fn coffee_scale_timer_create(out: &mut Option<Handle>) -> i32;
     fn coffee_scale_timer_arm(timer: Handle, us: u64) -> i32;
     fn coffee_scale_timer_stop(timer: Handle);
-    safe fn coffee_scale_launch_manager() -> bool;
-    #[link_name = "coffee_scale_signal_manager"]
-    pub(super) safe fn signal();
+    safe fn coffee_scale_launch_manager() -> Option<Handle>;
+    safe fn coffee_scale_current_manager() -> Handle;
+    fn coffee_scale_signal_manager(task: Handle);
     #[link_name = "coffee_scale_received_us"]
     pub(super) safe fn now() -> u64;
     fn coffee_scale_heap(kind: u8, out: &mut Heap);
@@ -51,8 +51,35 @@ extern "C" fn coffee_scale_timeout(error: i32) {
     start::timeout(error);
 }
 
+// FreeRTOS can enter the new task before creation returns. Both paths
+// publish the same permanent handle, and callbacks may run in between.
+// Manager startup failure parks that task, so the handle never dangles.
+static MANAGER: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+
+#[cfg_attr(
+    not(target_arch = "xtensa"),
+    unsafe(export_name = "coffee_test_scale_enter")
+)]
+pub(super) extern "C" fn enter() {
+    MANAGER.store(coffee_scale_current_manager().as_ptr(), Ordering::Release);
+}
+
 pub(super) fn launch_manager(no_memory: i32) -> Result<(), i32> {
-    coffee_scale_launch_manager().then_some(()).ok_or(no_memory)
+    let task = coffee_scale_launch_manager().ok_or(no_memory)?;
+    MANAGER.store(task.as_ptr(), Ordering::Release);
+    Ok(())
+}
+
+pub(super) fn manager_ready() -> bool {
+    !MANAGER.load(Ordering::Acquire).is_null()
+}
+
+pub(super) fn signal() {
+    if let Some(task) = Handle::new(MANAGER.load(Ordering::Acquire)) {
+        // SAFETY: the manager is never deleted on the board. No handle
+        // is installed on a failed launch, even when a deadline fires.
+        unsafe { coffee_scale_signal_manager(task) };
+    }
 }
 
 fn heap(kind: u8) -> Heap {

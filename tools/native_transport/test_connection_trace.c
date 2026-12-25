@@ -49,7 +49,11 @@ static unsigned entries;
 void coffee_scale_lifecycle_enter(void) { portENTER_CRITICAL(&owner_mux); ++entries; }
 void coffee_scale_leave(void) { portEXIT_CRITICAL(&owner_mux); }
 static unsigned signals, allocations;
-void coffee_scale_signal_manager(void) { assert(!owner_mux); ++signals; }
+void *coffee_scale_current_manager(void) { return &signals; }
+void coffee_scale_signal_manager(void *task) {
+    assert(task == &signals && !owner_mux);
+    ++signals;
+}
 void *coffee_trace_allocate(size_t count, size_t size) {
     assert(!owner_mux && count == COFFEE_SCALE_ATT_TRACE_CAPACITY && size == sizeof(records[0]));
     return ++allocations == 1 ? NULL : records;
@@ -88,6 +92,7 @@ static void connected(struct ble_gap_event *event, uint32_t generation) {
 }
 
 int main(void) {
+    coffee_test_scale_enter();
     scale_connect();
     assert(coffee_scale_lifecycle_transition_locked(COFFEE_SCALE_CONNECTING,
         COFFEE_SCALE_STAGE_CONNECT, 11));

@@ -59,10 +59,10 @@ bool coffee_scale_host_wait(void) {
     return true;
 }
 
-static void wake_manager(void) {
-    TaskHandle_t task;
-    portENTER_CRITICAL(&owner_mux);
-    task = manager_task_handle;
-    portEXIT_CRITICAL(&owner_mux);
-    if (task != NULL) xTaskNotifyGive(task);
+void *coffee_scale_current_manager(void) {
+    return xTaskGetCurrentTaskHandle();
+}
+
+void coffee_scale_signal_manager(void *task) {
+    xTaskNotifyGive((TaskHandle_t)task);
 }

@@ -123,7 +123,6 @@ pub(super) mod ingress {
     unsafe extern "C" {
         fn coffee_scale_packet_copy(packet: *mut c_void, out: *mut u8, count: usize) -> bool;
         safe fn coffee_scale_received_us() -> u64;
-        safe fn coffee_scale_signal_manager();
         fn coffee_scale_pipeline_enter();
         fn coffee_scale_pipeline_leave();
     }
@@ -169,7 +168,7 @@ pub(super) mod ingress {
         if !coffee_scale_send_callback(event) {
             crate::scale::manager::missed(event);
         }
-        coffee_scale_signal_manager();
+        crate::scale::start_adapter::signal();
     }
 
     // The GAP callback keeps the mbuf alive only until this function returns.
@@ -216,7 +215,7 @@ pub(super) mod ingress {
             ok
         };
         if pushed {
-            coffee_scale_signal_manager();
+            crate::scale::start_adapter::signal();
         } else {
             manager(|owner| owner.notifications.failed(true));
         }

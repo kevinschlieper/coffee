@@ -36,7 +36,10 @@ void coffee_scale_heap(uint8_t kind, coffee_radio_heap_t *out) {
     *out = (coffee_radio_heap_t){ 50000 + kind, 20000 + kind };
 }
 uint64_t coffee_scale_received_us(void) { assert(!owned); return now; }
-void coffee_scale_signal_manager(void) { assert(!owned); ++signals; }
+void coffee_scale_signal_manager(void *task) {
+    assert(task == &signals && !owned);
+    ++signals;
+}
 static void *heap_caps_aligned_alloc(size_t alignment, size_t bytes, int caps) {
     assert(!owned && alignment == portBYTE_ALIGNMENT && caps == 3);
     assert(!callback_queue && !request_queue);
@@ -105,15 +108,17 @@ void coffee_scale_timer_stop(void *handle) {
     ++stops;
     armed = false;
 }
-bool coffee_scale_launch_manager(void) {
+void *coffee_scale_launch_manager(void) {
     assert(!owned && armed && callback_queue->live && request_queue->live);
     ++launches;
     if (fault == LAUNCH_TIMEOUT) {
         now = requested + coffee_scale_startup_timeout_us();
         coffee_scale_timeout(TIMEOUT);
-        assert(signals == 1);
+        // The deadline fired inside creation, before there was any
+        // task to notify. No callback may borrow a failed handle.
+        assert(!signals);
     }
-    return fault == SUCCESS;
+    return fault == SUCCESS ? &signals : NULL;
 }
 static coffee_scale_lifecycle_t status(void) {
     coffee_scale_lifecycle_snapshot_t view;
@@ -154,11 +159,11 @@ int main(void) {
     assert(allocations == before && launches == 3);
     now = requested + coffee_scale_startup_timeout_us() - 1;
     coffee_scale_timeout(TIMEOUT);
-    assert(signals == 1 && status().state == COFFEE_SCALE_QUEUED);
+    assert(!signals && status().state == COFFEE_SCALE_QUEUED);
     ++now;
     coffee_scale_timeout(TIMEOUT);
     coffee_scale_timeout(TIMEOUT);
-    assert(signals == 2 && status().state == COFFEE_SCALE_FAILED);
+    assert(signals == 1 && status().state == COFFEE_SCALE_FAILED);
     coffee_scale_report_t report = {0};
     assert(coffee_scale_report(TIMEOUT, &report) == coffee_scale_startup_timeout_us() / 1000);
     assert(report.lifecycle.status.state == COFFEE_SCALE_FAILED && report.lifecycle.status.error_code == TIMEOUT);

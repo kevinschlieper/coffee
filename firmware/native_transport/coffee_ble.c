@@ -131,8 +131,6 @@ static StaticQueue_t callback_queue_control;
 static StaticQueue_t request_queue_control;
 static QueueHandle_t callback_queue;
 static QueueHandle_t request_queue;
-static TaskHandle_t manager_task_handle;
-static TaskHandle_t host_task_handle;
 static int gap_event(struct ble_gap_event *event, void *argument);
 static void startup_deadline_callback(void *argument);
 #include "coffee_ble_event_setup.inc.h"

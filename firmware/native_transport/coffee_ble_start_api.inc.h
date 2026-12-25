@@ -30,18 +30,13 @@ void coffee_scale_timer_stop(void *timer) {
     (void)esp_timer_stop(timer);
 }
 
-bool coffee_scale_launch_manager(void) {
+void *coffee_scale_launch_manager(void) {
     TaskHandle_t task = NULL;
     BaseType_t result = xTaskCreateWithCaps(coffee_scale_task,
         COFFEE_BLE_MANAGER_TASK_NAME, COFFEE_BLE_MANAGER_STACK_BYTES,
         NULL, COFFEE_BLE_MANAGER_PRIORITY, &task,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (result == pdPASS) {
-        portENTER_CRITICAL(&owner_mux);
-        manager_task_handle = task;
-        portEXIT_CRITICAL(&owner_mux);
-    }
-    return result == pdPASS;
+    return result == pdPASS ? task : NULL;
 }
 
 static mp_obj_t coffee_ble_start(void) {

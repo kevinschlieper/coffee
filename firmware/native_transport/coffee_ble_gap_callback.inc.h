@@ -6,10 +6,6 @@ uint64_t coffee_scale_received_us(void) {
     return (uint64_t)esp_timer_get_time();
 }
 
-void coffee_scale_signal_manager(void) {
-    wake_manager();
-}
-
 static int gap_event(struct ble_gap_event *event, void *argument) {
     if (event == NULL) return 0;
     callback_event_t copy = { 0 };
