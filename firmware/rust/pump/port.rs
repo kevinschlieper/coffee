@@ -251,6 +251,20 @@ unsafe impl Sync for Slot {}
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static SLOT: Slot = Slot(UnsafeCell::new(MaybeUninit::uninit()));
 
+// Temporary aggregate initialization must finish before the long-lived
+// task frame enters the verification and calibration paths.
+#[inline(never)]
+fn initialize(slot: &mut MaybeUninit<Buffers>) -> &mut Buffers {
+    slot.write(Buffers {
+        link: Link::EMPTY,
+        turn: PumpTurn::EMPTY,
+        last_shot: [0; PumpTurn::EMPTY.shot_id.len()],
+        pressure: Acquisition::new(),
+        status: MaybeUninit::uninit(),
+        event: MaybeUninit::uninit(),
+    })
+}
+
 // Only the firmware and the worker replay link the task entry. Unit
 // libraries for storage and codec tests have no sensor queue or task lock.
 #[cfg_attr(
@@ -275,14 +289,7 @@ pub extern "C" fn coffee_pump_task(driver: &Driver) {
     }
     // SAFETY: the single owner has exclusive use of this storage.
     let slot = unsafe { &mut *SLOT.0.get() };
-    let io = slot.write(Buffers {
-        link: Link::EMPTY,
-        turn: PumpTurn::EMPTY,
-        last_shot: [0; PumpTurn::EMPTY.shot_id.len()],
-        pressure: Acquisition::new(),
-        status: MaybeUninit::uninit(),
-        event: MaybeUninit::uninit(),
-    });
+    let io = initialize(slot);
     let mut pump = Pump {
         driver,
         io,
