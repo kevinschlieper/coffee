@@ -296,7 +296,7 @@ The log writer takes a separate copy before encoding each record.
 | [Brew](../firmware/rust/brew/runtime.rs) | Command order, cycle, thermal prediction, recipes, [heater and valve ownership](../firmware/rust/control/brew.rs), duty, stop and [pump decisions](../firmware/rust/pump/state/decision.rs) | Lock and clock operations, shared observations, queue delivery and wakeups |
 | [Pump](../firmware/rust/pump/port.rs) | Bus and device lifetime, startup, interface choice, calibration, retries, pressure, dimmer transfers and [flow capture](../firmware/rust/pump/state/capture.rs) | [IDF operations](../firmware/native_transport/pump_port_idf.hpp), UART handoff, PSRAM allocation and NVS reads and writes |
 | [Scale](../firmware/rust/scale/manager.rs) | [Startup and reconnects](../firmware/rust/scale/lifecycle.rs), [device selection](../firmware/rust/scale/lifecycle/discovery.rs), notification ring, loss accounting, request and callback batches, [GATT](../firmware/rust/scale/gatt.rs), sampling, timer, tare, deadlines and [live publication](../firmware/rust/scale/publication.rs) | NimBLE host and callbacks, diagnostic probes and event delivery |
-| [Telemetry](../firmware/rust/workers.rs) | [Frame assembly](../firmware/rust/ingress.rs), [cleaning](../firmware/rust/recorder/cleaning.rs), [shot timer](../firmware/rust/recorder/cycle.rs), [sensor handoffs](../firmware/rust/recorder/handoff.rs), [snapshot generation](../firmware/rust/recorder/projection.rs), [heater history](../firmware/rust/meter.rs), [queue admission and loss tracking](../firmware/rust/recorder/queue.rs), [shot records](../firmware/rust/recorder.rs) and summaries | Queue operations, clock reads and snapshot publication |
+| [Telemetry](../firmware/rust/recorder/worker.rs) | [Frame assembly](../firmware/rust/ingress.rs), [cleaning](../firmware/rust/recorder/cleaning.rs), [shot timer](../firmware/rust/recorder/cycle.rs), [sensor handoffs](../firmware/rust/recorder/handoff.rs), [snapshot generation](../firmware/rust/recorder/projection.rs), [heater history](../firmware/rust/meter.rs), [queue admission and loss tracking](../firmware/rust/recorder/queue.rs), [shot records](../firmware/rust/recorder.rs) and summaries | Queue operations, lock acquisition, clock reads and startup diagnostics |
 | [Storage](../firmware/rust/storage/task.rs) | [SD card lifetime](../firmware/rust/storage/media.rs), [health](../firmware/rust/storage/health.rs), [capture logs](../firmware/rust/storage/logs.rs), [resource history](../firmware/rust/storage/resources.rs), database scheduling, [SQLite lifetime and transactions](../firmware/rust/storage/database.rs), [schema upgrades](../firmware/rust/storage/schema.rs), bounded batches, [delivery and recovery](../firmware/rust/storage/delivery.rs), [event admission](../firmware/rust/storage/admission.rs), [staged writes and finalization](../firmware/rust/storage/admission/execution.rs), [workspace queries](../firmware/rust/storage/query.rs), [job receipts](../firmware/rust/jobs.rs), retries and deferred flush | SQLite and VFS calls, file I/O, network upload and OTA operations |
 | [Upload receiver](../firmware/rust/ota/stream.rs) | Queue and buffer lifetime, receiver start and join, block leases, prefix, byte count, deadline, cancellation and terminal receipt | Socket I/O, PSRAM, task and queue operations |
 | [Boot watchdog](../firmware/rust/ota/watch.rs) | Trial latch, candidate state checks, elapsed time and timeout action | Partition state, clock, panic record and restart |
@@ -840,9 +840,21 @@ records a failure.
 
 ## Remaining native boundaries
 
-The telemetry worker still sequences the individual publication calls
-in C++. The VM audit and the move to a combined replay with only platform
-substitutions are in progress.
+The [telemetry worker](../firmware/rust/recorder/worker.rs) owns its
+PSRAM workspace, waits for one message, checks authority, processes
+the message and settles deferred stops and loss reports. [Publication](../firmware/rust/recorder/telemetry.rs)
+uses the run admission time and the most recent loss cutoff. Using the
+worker's wake time instead discarded the first valid queued reading.
+
+The [stop reader](../firmware/rust/brew/stop.rs) revokes a detached
+client's readings and rejects stale publications. A replacement client
+on the same UART run must acquire fresh inputs. A passive machine shot
+keeps its clock, recorded ID and recipe through that change. A transport
+stop or an owner-managed shot follows the teardown path.
+
+C++ still assembles the client and display snapshots. The VM audit and
+the move to a combined replay with only platform substitutions are in
+progress.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan
@@ -928,15 +940,18 @@ It also covers generation wrap and reattachment on the same run. The [latency te
 exercise the production histogram at its bucket and saturation limits.
 
 The [combined replay](../tools/test_shot_storage_pipeline.py) links
-the production Rust startup, brew, signal, pump, scale status, timer,
-recorder and storage code with C/C++ application code and SQLite,
-without MicroPython. The [radio harness](../tools/native_transport/scale_machine.c)
+the production Rust startup, UART, telemetry, brew, signal, pump, scale
+status, timer, recorder and storage owners with the native adapters and
+SQLite. It does not link MicroPython. Two schedules allow the telemetry
+worker to observe detachment separately or after reattachment. The [radio harness](../tools/native_transport/scale_machine.c)
 supplies the clock and locks. Rust admits the brew timer request and
-the replay checks the command in the real timer queue. The production
-ring returns the six accepted frames, then resumes at sequence seven
-after the client change. The replay checks bytes, timing and cursor
-continuity across the handoff. It
-fails storage creation twice and checks cleanup with a partial and a
+the replay checks the command in the real timer queue. The [UART replay](../tools/native_transport/uart_replay.h)
+uses both worker directions. The event cursor resumes at sequence seven
+after six Gicar frames. The seventh event is an unchanged LCC frame
+split across the handoff. Five more Gicar frames restore fresh stop
+input before a final physical button edge ends the original shot.
+
+The replay fails storage creation twice and checks cleanup with a partial and a
 complete history pool. The third attempt succeeds. The replay
 uses the [client harness](../tools/native_transport/test_machine_session.c)
 to attach a workspace before the shot and replace it between bytes two
@@ -949,9 +964,11 @@ A fault while publishing stop input withdraws that run. The next retry
 restores command admission. A later fault closes the active session and
 reports the worker code to brew before waking the supervisor.
 The stored shot retains the first runtime, profile and firmware IDs.
-An edit changes the selection from 75% to 65%. The shot keeps revision 1
-at 75%. A 43% acknowledgement updates the observed value while the 56%
-command keeps its generation. The original frame finishes unchanged.
+The storage worker selects a recipe at 75% and applies an edit to 65%
+during the shot. The shot keeps revision 1 at 75%. The [dimmer driver](../tools/native_transport/pump_replay.hpp)
+delays the 75% acknowledgement by 40 ms and submits a 56% override.
+The worker records the 75% receipt and sends 56% with the new generation.
+The completed shot has a single start and stop spanning the client change.
 A subsequent revision fails at VFS sync. On reopening, revision 2 is
 still selected and the recorded shot still references revision 1.
 The replay also checks the learning state after a reset succeeds and

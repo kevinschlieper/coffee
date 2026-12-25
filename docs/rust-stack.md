@@ -18,11 +18,11 @@ is the same formatter. There are 11 distinct library entries left to bound.
 
 | Fully traced entry | Allocation | Available | Standard peak | Diagnostic peak | Margin |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| UART worker, each direction | 5,120 | 4,560 | 2,064 | 2,064 | 2,496 |
+| UART worker, each direction | 5,120 | 4,560 | 2,080 | 2,080 | 2,480 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
-| Brew | 4,096 | 3,536 | 1,776 | 1,776 | 1,760 |
+| Brew | 4,096 | 3,536 | 1,824 | 1,824 | 1,712 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
-| Telemetry | 4,096 | 3,536 | 2,240 | 2,240 | 1,296 |
+| Telemetry | 4,096 | 3,536 | 1,648 | 1,648 | 1,888 |
 | Scale manager | 4,096 | 3,536 | 2,752 | 2,768 | 768 |
 | Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
 | Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 262 | 1,071 | 113 | 149 | 3,489 | 168 |
-| Bluetooth diagnostics | 283 | 1,101 | 124 | 159 | 3,518 | 178 |
+| Standard | 217 | 1,042 | 88 | 129 | 3,483 | 168 |
+| Bluetooth diagnostics | 238 | 1,072 | 99 | 139 | 3,512 | 178 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -780,14 +780,14 @@ means the operation is available only in the diagnostic image.
 
 | Operation | Standard Rust | Standard combined | Diagnostic Rust | Diagnostic combined |
 | --- | ---: | ---: | ---: | ---: |
-| Start | 368 | 1,232 | 368 | 1,232 |
+| Start | 688 | 1,232 | 688 | 1,232 |
 | Startup timeout | 240 | 304 | 240 | 304 |
 | Notification | 224 | 336 | 224 | 336 |
 | Queue callback | 80 | 608 | 96 | 608 |
-| Configure | 208 | 1,072 | 208 | 1,072 |
-| Scan | 320 | 1,184 | 320 | 1,184 |
-| Select | 320 | 1,184 | 320 | 1,184 |
-| Tare | 256 | 1,120 | 256 | 1,120 |
+| Configure | 528 | 1,072 | 528 | 1,072 |
+| Scan | 640 | 1,184 | 640 | 1,184 |
+| Select | 640 | 1,184 | 640 | 1,184 |
+| Tare | 576 | 1,120 | 576 | 1,120 |
 | Brew timer | 288 | 416 | 288 | 416 |
 | Status | 304 | 416 | 304 | 416 |
 | Stop sample | 64 | 176 | 64 | 176 |
@@ -911,13 +911,13 @@ bind the client. The recorder takes a detached copy under the data-plane lock.
 The [sleep and sound setters](../firmware/rust/display/settings.rs) each use
 32 bytes. These figures exclude the calling workspace and its VM stack.
 
-The [sensor queue](../firmware/rust/inbox.rs) uses 112 bytes in Rust
-for scale and 48 for pressure. With platform calls they
-reach 976 and 944 bytes respectively. The checker follows both
+The [sensor queue](../firmware/rust/inbox.rs) uses 432 bytes in Rust
+for scale and 384 for pressure. With platform calls they
+reach 976 and 912 bytes respectively. The checker follows both
 tasks to the queue and verifies the wake call on the scale path.
 [Scale quality events](../firmware/rust/scale/quality.rs) use the same
-classification in the recorder and the Bluetooth callbacks. The callback
-submission path uses 224 bytes in Rust and 1,088 including the queue and wake.
+classification in the recorder and the Bluetooth callbacks. The [submission path](../firmware/rust/inbox.rs)
+reaches 400 bytes in Rust and 944 bytes including the queue and wake.
 [Live publication](../firmware/rust/scale/publication.rs) reaches 752 bytes
 including the second wake after a changed snapshot.
 The manager path includes [brew timer writes](../firmware/rust/scale/timer.rs),
@@ -940,7 +940,7 @@ The check reads the task creation arguments from the linked
 A parked worker reuses its original stack on every grant.
 
 Each [UART worker](../firmware/rust/transport/worker.rs) uses
-816 bytes in Rust and 2,064 bytes including the linked driver calls.
+816 bytes in Rust and 2,080 bytes including the linked driver calls.
 The check requires paths through command execution, route publication,
 input processing, service, completion and the platform locks. The worker and client paths share the same route commit under the UART
 state lock.
@@ -975,14 +975,14 @@ entry bounds. Worker paths include the FIFO and latency updates.
 The snapshot bound excludes the binding and interpreter stack.
 
 [Committing the run](../firmware/rust/client/workspace.rs) uses
-64 bytes in Rust. The supervisor walk follows the stop-input
+144 bytes in Rust. The supervisor walk follows the stop-input
 publication and invalidation on a cancelled start. Worker shutdown
 uses 688 bytes in Rust and 1,088 including platform calls.
 The check requires control revocation and wakeup. That path is
 also charged within each worker and the supervisor. The workspace
 table above includes the binding frame for both submission and stop.
 
-The stop-input read uses 48 Rust bytes and reaches 192 with the state lock
+The stop-input read uses 96 Rust bytes and reaches 192 with the state lock
 and data-plane copy. The verifier checks the native entry against 880 bytes
 and the entire handoff, including the caller's result buffer, against 3,072.
 
@@ -999,10 +999,10 @@ traces both record types through the capture lock and the queue send.
 
 | Capture operation | Rust peak | Peak including platform calls |
 | --- | ---: | ---: |
-| Raw UART record | 448 | 1,312 |
-| Control record | 464 | 1,328 |
+| Raw UART record | 800 | 1,328 |
+| Control record | 816 | 1,344 |
 
-The shared telemetry handoff contributes up to 912 bytes within those
+The shared telemetry handoff contributes up to 928 bytes within those
 paths. Reading the activity time uses 32 bytes under the data-plane
 lock. The storage worker drains the diagnostic ring on its own stack.
 The dequeue operation reaches 160 bytes including the capture lock.
@@ -1054,16 +1054,21 @@ bytes. Its only platform operation beyond memory copies is the
 data-plane lock.
 These bounds start at the native entries and exclude the VM.
 
-The [recording consumer](../firmware/rust/recorder/cycle/events.rs) keeps
-the deferred stop and recovered request in 168 bytes of task-owned PSRAM.
-The following peaks include the entry itself. The right column also
-includes the synchronous clock, queue and lock operations.
+The [telemetry worker](../firmware/rust/recorder/worker.rs) retains the
+decoder, recording state and incoming message in its PSRAM workspace.
+Each wake handles one message or timeout. The linked walk follows
+[publication](../firmware/rust/recorder/telemetry.rs), deferred stops,
+loss reporting and the thermal sample path from the same task.
 
-| Recording operation | Rust peak | Peak including platform calls |
+| Telemetry operation | Rust peak | Peak including platform calls |
 | --- | ---: | ---: |
-| Process a queued event | 736 | 1,216 |
-| Drain a deferred stop | 720 | 1,200 |
-| Recover a request | 752 | 1,232 |
+| Complete telemetry task | 1,168 | 1,648 |
+| Process a message or timeout | 1,136 | 1,616 |
+| Publish machine state | 848 | 1,328 |
+| Publish live shot and stop input | 672 | 960 |
+| Settle deferred work and losses | 832 | 1,312 |
+| Drain a deferred stop | 688 | 1,168 |
+| Record a thermal sample | 608 | 1,088 |
 
 The [queue producer](../firmware/rust/recorder/queue.rs) captures pump
 state and loss information before releasing the data-plane lock. The
@@ -1091,7 +1096,7 @@ readback through the scanner and hash, and checks that confirmation
 reaches journal persistence and boot marking independently of image copying.
 The complete brew task has a separate
 1,952-byte limit checked both internally and after the platform join.
-Its peak is 1,776 bytes. The standalone cycle frame has its own 1,024-byte
+Its peak is 1,824 bytes. The standalone cycle frame has its own 1,024-byte
 ceiling.
 
 [Flow debug settings](../firmware/rust/pump/state/capture.rs) have
@@ -1190,22 +1195,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225132513` was built from `66e4c8dc5be05ec1f28495c904a5b496da66be05`.
+Firmware `20261225142349` was built from `a7f53350670570381c0cb6e748fb727d52592514`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `c5493c52905079f77dbe0c44b547cd3b892507b2172d41a78cf353f18c213b98` |
-| `stack-checks/result.json` | `483363046686f723660ff2329b4ffd1121e1c940015cb93ca552f336ca323039` |
-| `recovery.elf` | `57842044566089c4395920f09e1583404b8f8ed96b18514702b46004e69b3f34` |
-| `stack-checks/recovery/result.json` | `8f27b39a2f4f718a985077e418bcafa675f3b0afda0030fe5170812e3401b0bf` |
+| `micropython.elf` | `67550498d48c3a7fd2042386357cbc80a71c8cad0f46c24cb2165bab224b2dba` |
+| `stack-checks/result.json` | `5e59ccc55fe75482bfe2f25c819ee2fe70937db5a4a2e8d48ec4f24fde8cf948` |
+| `recovery.elf` | `3de15c61c14024bb77224d8f56dc82af420d99cafacc5c092af6bf16eca3d868` |
+| `stack-checks/recovery/result.json` | `d0fc5bb88801b825050ad76a0726a2d1086685d481c766265b832f326363c236` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225132501` was built from `27f30d57a2f86e2c0577b5dd7b096a28928815bd`.
+Firmware `20261225142327` was built from `b7a5a69c96ba68d43eed72d77d2c516d100506c1`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `a5097ddd21d32c9986e68f04fd52861b939c5152e059c860a8a68192e47523af` |
-| `stack-checks/result.json` | `939bb0c1ab23c3d0dce1a48172b5c6d1fc37c7da6099967fde11af9fc3f55d37` |
-| `recovery.elf` | `f9287a56eec854bb2feba1d865902a439973e59b73f92e719d73f9d2836ba4eb` |
-| `stack-checks/recovery/result.json` | `8c9ad92bbe95693bb462813ca46e0eb8890cd54882ab0762125f4c80391fbd59` |
+| `micropython.elf` | `1a937e1c48dce5eea9f675fd773765507c70d313a05918a16faaa33bc371005a` |
+| `stack-checks/result.json` | `01de99228f61a0732141d6a7ad2ae48ef3593f072f660dbb2de93338bda8183f` |
+| `recovery.elf` | `89226a799023b77345c7b260d511aa7e9b3ee52216a6ff9bf984d770f10b8ec6` |
+| `stack-checks/recovery/result.json` | `43d28940f6dc66ce4c72eb27a76dffdeef4f279b118e904da9ff333af72b0de0` |
