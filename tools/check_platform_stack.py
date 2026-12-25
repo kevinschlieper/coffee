@@ -106,9 +106,9 @@ PUMP_CLIENTS = {
     "coffee_data_plane_pump_interface_select": _PUMP_WAKE,
     "coffee_data_plane_pump_strength_override": _PUMP_MANUAL,
     "coffee_data_plane_pump_strength_reset": _PUMP_MANUAL,
-    "coffee_data_plane_pump_flow_configure_state": _PUMP_WAKE,
+    "coffee_pump_flow_configure": _PUMP_WAKE,
     "coffee_data_plane_pump_flow_shot_fit": _PUMP_LOCK,
-    "coffee_data_plane_pump_flow_learning_commit": _PUMP_LOCK,
+    "coffee_pump_flow_commit": _PUMP_LOCK,
     "coffee_data_plane_selected_recipe": _PUMP_LOCK,
     "coffee_data_plane_live_recipe": _PUMP_LOCK,
 }

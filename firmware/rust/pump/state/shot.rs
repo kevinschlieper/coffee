@@ -1,4 +1,7 @@
+#![forbid(unsafe_code)]
 use super::*;
+
+const MAX_REVISION: u32 = 0x7fff_fffe;
 
 impl State {
     fn restore_calibration(&mut self) {
@@ -154,9 +157,14 @@ impl State {
     }
 
     pub(super) fn configure(&mut self, v: &Settings, expected: u32) -> bool {
-        if !v.valid() || self.flow_revision != expected || expected >= 0x7fff_fffe {
+        if !v.valid() || self.flow_revision != expected || expected >= MAX_REVISION {
             return false;
         }
+        self.install(v);
+        true
+    }
+
+    fn install(&mut self, v: &Settings) {
         self.flow_settings = *v;
         self.flow_enabled = v.enabled;
         self.flow_delay_ms = v.delay;
@@ -179,12 +187,21 @@ impl State {
         } else if self.flow.enabled == 0 {
             self.flow.status(flow::NEXT_SHOT);
         }
-        true
     }
 
     pub(super) fn promote(&mut self, id: &Id, expected: u32, shot: u32, v: &Learning) -> bool {
+        Evidence::new(v).is_some_and(|learning| self.promote_checked(id, expected, shot, learning))
+    }
+
+    pub(super) fn promote_checked(
+        &mut self,
+        id: &Id,
+        expected: u32,
+        shot: u32,
+        learning: Evidence<'_>,
+    ) -> bool {
+        let v = learning.0;
         if !valid(id)
-            || !v.valid()
             || self.flow_revision != expected
             || self.flow_shot_revision != shot
             || (self.shot_active != 0 && self.shot_id == *id)
@@ -199,62 +216,109 @@ impl State {
     }
 }
 
-// Check the ten calibration points and the learning evidence before the
-// publisher takes the lock. A disabled model may have either curve missing.
-#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
-pub(super) fn calibration_valid(
-    settings: Option<&Settings>,
-    model: Option<&crate::pump::Model>,
-    learning: Option<&Learning>,
-) -> bool {
-    let Some(s) = settings else {
-        return false;
-    };
-    if let Some(prior) = learning {
-        if !prior.valid()
-            || (prior.exponent - s.exponent).abs() > 0.0001
-            || (prior.coefficient - s.coefficient).abs() > 0.0001
-            || prior.delay != s.delay
-        {
-            return false;
-        }
+// These immutable inputs belong to the caller until publication ends.
+// Checking the covariance and delay evidence does not require the lock.
+#[derive(Clone, Copy)]
+pub(super) struct Evidence<'a>(&'a Learning);
+
+impl<'a> Evidence<'a> {
+    pub(super) fn new(input: &'a Learning) -> Option<Self> {
+        input.valid().then_some(Self(input))
     }
-    model.is_none_or(|m| {
-        m.flow_valid <= 1
-            && m.pressure_valid <= 1
-            && m.flow.iter().all(|v| *v <= 2000)
-            && m.pressure.iter().all(|v| *v <= 12000)
-    })
+
+    #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+    pub(super) fn prior(self) -> &'a Learning {
+        self.0
+    }
 }
 
-// The immutable inputs are borrowed by the caller through validation and
-// publication. Recheck the live revision and publish all changes together.
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(super) struct Calibration<'a> {
+    settings: &'a Settings,
+    model: Option<&'a crate::pump::Model>,
+    learning: Option<Evidence<'a>>,
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+impl<'a> Calibration<'a> {
+    // Invalid settings and learning records are argument errors. A
+    // mismatched prior or curve is a rejected update. The caller still
+    // checks the live revision before returning that outcome.
+    pub(super) fn prepare(
+        settings: &'a Settings,
+        model: Option<&'a crate::pump::Model>,
+        learning: Option<&'a Learning>,
+    ) -> Result<Option<Self>, commands::FlowWrite> {
+        let learning = match learning {
+            Some(input) => Some(Evidence::new(input).ok_or(commands::FlowWrite::InvalidLearning)?),
+            None => None,
+        };
+        if !settings.valid() {
+            return Err(commands::FlowWrite::InvalidSettings);
+        }
+        if let Some(Evidence(prior)) = learning {
+            if (prior.exponent - settings.exponent).abs() > 0.0001
+                || (prior.coefficient - settings.coefficient).abs() > 0.0001
+                || prior.delay != settings.delay
+            {
+                return Ok(None);
+            }
+        }
+        if let Some(m) = model {
+            if m.flow_valid > 1
+                || m.pressure_valid > 1
+                || m.flow.iter().any(|v| *v > 2000)
+                || m.pressure.iter().any(|v| *v > 12000)
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(Self {
+            settings,
+            model,
+            learning,
+        }))
+    }
+
+    // Only the owner calls this after accepting the live revision.
+    // Return whether the worker needs a new drive target.
+    fn publish(self, owner: &mut Owner) -> bool {
+        let state = &mut owner.drive;
+        let old = state.flow_settings;
+        let generation = state.desired_generation;
+        state.install(self.settings);
+        if let Some(model) = self.model {
+            owner.model = *model;
+        }
+        if let Some(learning) = self.learning {
+            owner.prior = *learning.prior();
+        } else {
+            owner.prior.revise(&old, self.settings);
+        }
+        owner.model_revision = state.flow_revision;
+        generation != state.desired_generation
+    }
+}
+
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 pub(super) fn configure(
-    state: &mut State,
-    calibration: &mut crate::pump::Model,
-    prior: &mut Learning,
-    revision: &mut u32,
+    owner: &mut Owner,
     expected: u32,
-    settings: &Settings,
-    model: Option<&crate::pump::Model>,
-    learning: Option<&Learning>,
-    notify: &mut bool,
-) -> bool {
-    let old = state.flow_settings;
-    let generation = state.desired_generation;
-    if !state.configure(settings, expected) {
-        return false;
+    calibration: Option<shot::Calibration<'_>>,
+) -> Result<bool, commands::FlowWrite> {
+    // Return the reason from the same observation that decides the
+    // write. A subsequent status query could see a different revision.
+    use commands::FlowWrite;
+    if owner.drive.flow_revision != expected {
+        return Err(FlowWrite::Stale);
     }
-    if let Some(m) = model {
-        *calibration = *m;
+    if expected >= MAX_REVISION {
+        return Err(FlowWrite::Exhausted);
     }
-    if let Some(l) = learning {
-        *prior = *l;
-    } else {
-        prior.revise(&old, settings);
+    if owner.stop.pending != 0 {
+        return Err(FlowWrite::Rejected);
     }
-    *revision = state.flow_revision;
-    *notify = generation != state.desired_generation;
-    true
+    let wake = calibration.ok_or(FlowWrite::Rejected)?.publish(owner);
+    next(&mut owner.generation);
+    Ok(wake)
 }

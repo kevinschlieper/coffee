@@ -70,7 +70,7 @@ impl Access {
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
     pub(super) fn pump_status(&self, out: &mut MaybeUninit<crate::snapshots::PumpStatus>) {
-        unsafe { owner::status_locked(&self.0.as_ref().pump, out) };
+        unsafe { super::owner_adapter::status_locked(&self.0.as_ref().pump, out) };
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]

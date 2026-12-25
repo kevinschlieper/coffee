@@ -136,10 +136,7 @@ impl Learning {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_settings_valid(s: Option<&Settings>) -> bool {
-    s.is_some_and(Settings::valid)
-}
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_pump_flow_learning_state_valid(s: Option<&Learning>) -> bool {
     s.is_some_and(Learning::valid)

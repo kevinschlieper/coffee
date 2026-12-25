@@ -1,5 +1,5 @@
 //! Copy optional C strings before locking. No client buffer survives a call.
-use super::{Access, Id, Learning, Settings, commands};
+use super::{Access, Id, Learning, Settings, commands, commands::FlowWrite};
 use crate::{
     id_adapter::shot_id,
     pump::{Model, learn::Fit},
@@ -89,13 +89,15 @@ unsafe extern "C" fn coffee_data_plane_pump_strength_reset(id: *const u8, genera
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_data_plane_pump_flow_configure_state(
+extern "C" fn coffee_pump_flow_configure(
     settings: Option<&Settings>,
     model: Option<&Model>,
     learning: Option<&Learning>,
     expected: u32,
-) -> bool {
-    settings.is_some_and(|s| commands::configure(s, model, learning, expected))
+) -> FlowWrite {
+    settings.map_or(FlowWrite::InvalidSettings, |s| {
+        commands::configure(s, model, learning, expected)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -111,13 +113,16 @@ unsafe extern "C" fn coffee_data_plane_pump_flow_shot_fit(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_data_plane_pump_flow_learning_commit(
+unsafe extern "C" fn coffee_pump_flow_commit(
     id: *const u8,
     revision: u32,
     learning: Option<&Learning>,
-) -> bool {
-    let (Some(shot), Some(learning)) = (unsafe { shot_id(id) }, learning) else {
-        return false;
+) -> FlowWrite {
+    let Some(learning) = learning else {
+        return FlowWrite::InvalidLearning;
+    };
+    let Some(shot) = (unsafe { shot_id(id) }) else {
+        return FlowWrite::Rejected;
     };
     commands::learn(&shot, revision, learning)
 }

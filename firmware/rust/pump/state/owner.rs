@@ -1,5 +1,6 @@
 //! The live pump, calibration, delayed fit and command generation are
 //! one publication. Only the Rust machine owner supplies storage.
+#![forbid(unsafe_code)]
 use super::*;
 #[cfg(any(
     target_arch = "xtensa",
@@ -9,11 +10,8 @@ use super::*;
 use crate::snapshots::DriveEffects;
 use crate::{
     pump::{Model, learn::Fit},
-    snapshots::{DriveStop, PumpStatus},
+    snapshots::DriveStop,
 };
-
-#[cfg(not(target_arch = "xtensa"))]
-use crate::snapshots::Signals;
 
 #[repr(C)]
 pub(crate) struct Owner {
@@ -32,44 +30,6 @@ pub(crate) struct Owner {
 }
 
 const _: () = assert!(size_of::<Owner>() == 1288 && align_of::<Owner>() <= 8);
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_drive_start_locked() {
-    // SAFETY: initialization runs under the publication lock.
-    unsafe {
-        crate::machine_adapter::locked(|state| {
-            port::readings::with_link(|link| state.pump.initialize(link))
-        })
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_init(owner: &mut Owner, link: &mut crate::snapshots::Link) {
-    owner.initialize(link);
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_drive_ready_locked(created: bool) -> bool {
-    unsafe { crate::machine_adapter::locked(|state| state.pump.worker_created(created)) }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_worker_created(owner: &mut Owner, created: bool) -> bool {
-    owner.worker_created(created)
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_observe_idle(
-    owner: &mut Owner,
-    input: &Signals,
-    phase: u8,
-    now: u64,
-) -> bool {
-    owner.observe_idle(input, phase, now)
-}
 
 impl Owner {
     #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
@@ -103,28 +63,6 @@ impl Owner {
         next(&mut self.generation);
         generation != drive.desired_generation
     }
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
-pub(super) unsafe fn status_locked(owner: &Owner, out: &mut MaybeUninit<PumpStatus>) {
-    coffee_drive_status(owner, out);
-    // SAFETY: projection has fully initialized the output. The same
-    // lock covers the drive and the last published hardware reading.
-    unsafe {
-        port::readings::with_link(|link| out.assume_init_mut().link = *link);
-    }
-}
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-extern "C" fn coffee_drive_status(owner: &Owner, dest: &mut MaybeUninit<PumpStatus>) {
-    projection::coffee_pump_status(&owner.drive, dest);
-    // The full output has just been initialized by the common projection.
-    let out = unsafe { dest.assume_init_mut() };
-    out.flow_model_flow_valid = owner.model.flow_valid;
-    out.flow_model_pressure_valid = owner.model.pressure_valid;
-    out.flow_model_revision = owner.model_revision;
-    out.flow_learning_state = owner.prior;
-    out.flow_learning_completed_shot_id = owner.completed;
-    out.flow_learning_completed_revision = owner.revision;
 }
 
 #[cfg(any(
@@ -163,36 +101,6 @@ pub(super) fn command(
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
-pub(super) fn configure(
-    owner: &mut Owner,
-    expected: u32,
-    settings: &Settings,
-    model: Option<&Model>,
-    learning: Option<&Learning>,
-    notify: &mut bool,
-) -> bool {
-    if owner.stop.pending != 0 {
-        *notify = false;
-        return false;
-    }
-    let accepted = shot::configure(
-        &mut owner.drive,
-        &mut owner.model,
-        &mut owner.prior,
-        &mut owner.model_revision,
-        expected,
-        settings,
-        model,
-        learning,
-        notify,
-    );
-    if accepted {
-        next(&mut owner.generation);
-    }
-    accepted
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 pub(super) fn fit(owner: &Owner, id: &Id, revision: u32, out: &mut MaybeUninit<Fit>) -> bool {
     if revision != owner.revision || !decision::same(&owner.completed, id) {
         return false;
@@ -202,15 +110,22 @@ pub(super) fn fit(owner: &Owner, id: &Id, revision: u32, out: &mut MaybeUninit<F
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
-pub(super) fn learn(owner: &mut Owner, id: &Id, revision: u32, learning: &Learning) -> bool {
+pub(super) fn learn(
+    owner: &mut Owner,
+    id: &Id,
+    revision: u32,
+    learning: shot::Evidence<'_>,
+) -> bool {
     if owner.drive.shot_active != 0
         || revision != owner.revision
         || !decision::same(&owner.completed, id)
-        || !owner.drive.promote(id, revision, revision, learning)
+        || !owner
+            .drive
+            .promote_checked(id, revision, revision, learning)
     {
         return false;
     }
-    owner.prior = *learning;
+    owner.prior = *learning.prior();
     next(&mut owner.generation);
     true
 }

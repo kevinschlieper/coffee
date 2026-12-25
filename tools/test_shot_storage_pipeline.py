@@ -1509,35 +1509,35 @@ int main() {
     coffee_pump_flow_settings_t settings = s_pump.state.flow_settings;
     settings.drive_exponent = 1.4f;
     settings.pressure_coefficient_per_bar = 0.4f;
-    assert(coffee_data_plane_pump_flow_configure_state(&settings, nullptr, nullptr, 0));
+    assert(coffee_pump_flow_configure(&settings, nullptr, nullptr, 0) == COFFEE_FLOW_APPLIED);
     assert(s_pump.state.flow_revision == 1);
     assert(s_pump.state.flow_settings.drive_exponent == 1.4f &&
            s_pump.state.flow_settings.pressure_coefficient_per_bar == 0.4f);
 
     coffee_pump_flow_settings_t invalid = settings;
     invalid.pressure_coefficient_per_bar = 2.1f;
-    assert(!coffee_data_plane_pump_flow_configure_state(&invalid, nullptr, nullptr, 1));
+    assert(coffee_pump_flow_configure(&invalid, nullptr, nullptr, 1) == COFFEE_FLOW_INVALID_SETTINGS);
     assert(s_pump.state.flow_revision == 1);
-    assert(!coffee_data_plane_pump_flow_configure_state(&settings, nullptr, nullptr, 0));
+    assert(coffee_pump_flow_configure(&settings, nullptr, nullptr, 0) == COFFEE_FLOW_STALE);
     assert(s_pump.state.flow_revision == 1);
 
     coffee_pump_flow_model_t model = {};
     model.flow_valid = model.pressure_valid = 1;
     model.flow_cg_s[0] = 123;
     model.pressure_mbar[0] = 456;
-    assert(coffee_data_plane_pump_flow_configure_state(&settings, &model, nullptr, 1));
+    assert(coffee_pump_flow_configure(&settings, &model, nullptr, 1) == COFFEE_FLOW_APPLIED);
     assert(s_pump.state.flow_revision == 2 &&
            s_pump.model_revision == 2 &&
            s_pump.model.flow_cg_s[0] == 123 &&
            s_pump.model.pressure_mbar[0] == 456);
     model.pressure_mbar[0] = 12001;
-    assert(!coffee_data_plane_pump_flow_configure_state(&settings, &model, nullptr, 2));
+    assert(coffee_pump_flow_configure(&settings, &model, nullptr, 2) == COFFEE_FLOW_REJECTED);
     assert(s_pump.state.flow_revision == 2 &&
            s_pump.model.pressure_mbar[0] == 456);
 
     settings.enabled = 0;
     settings.delay_ms = 1250;
-    assert(coffee_data_plane_pump_flow_configure_state(&settings, nullptr, nullptr, 2));
+    assert(coffee_pump_flow_configure(&settings, nullptr, nullptr, 2) == COFFEE_FLOW_APPLIED);
     assert(!s_pump.state.flow_enabled &&
            s_pump.state.flow_delay_ms == 1250);
     assert(s_pump.state.flow_settings.drive_exponent == 1.4f &&
@@ -1553,13 +1553,24 @@ int main() {
         fit.observations == 12);
     coffee_pump_flow_learning_state_t learned = {};
     coffee_pump_flow_learning_state_default(&s_pump.state.flow_settings, &learned);
+    learned.delay_log_evidence[20] = 2.0f;
+    assert(coffee_pump_flow_commit("completed", 3, &learned) == COFFEE_FLOW_INVALID_LEARNING);
+    assert(coffee_pump_flow_configure(&settings, nullptr, &learned, 3) == COFFEE_FLOW_INVALID_LEARNING);
+    learned.delay_log_evidence[20] = 0.0f;
     learned.mean_drive_exponent = 2.0f;
     s_pump.state.shot_active = 1;
-    assert(!coffee_data_plane_pump_flow_learning_commit("completed", 3, &learned));
+    assert(coffee_pump_flow_commit("completed", 3, &learned) == COFFEE_FLOW_REJECTED);
     s_pump.state.shot_active = 0;
-    assert(!coffee_data_plane_pump_flow_learning_commit("completed", 2, &learned));
-    assert(!coffee_data_plane_pump_flow_learning_commit("wrong", 3, &learned));
-    assert(coffee_data_plane_pump_flow_learning_commit("completed", 3, &learned));
+    assert(coffee_pump_flow_commit("completed", 2, &learned) == COFFEE_FLOW_REJECTED);
+    assert(coffee_pump_flow_commit("wrong", 3, &learned) == COFFEE_FLOW_REJECTED);
+    assert(coffee_pump_flow_commit("completed", 3, &learned) == COFFEE_FLOW_APPLIED);
+    s_pump.stop.pending = 1;
+    assert(coffee_pump_flow_configure(&settings, nullptr, nullptr, 3) == COFFEE_FLOW_REJECTED);
+    assert(coffee_pump_flow_configure(&settings, nullptr, nullptr, 2) == COFFEE_FLOW_STALE);
+    s_pump.stop.pending = 0;
+    s_pump.state.flow_revision = 0x7ffffffe;
+    assert(coffee_pump_flow_configure(&settings, nullptr, nullptr, 3) == COFFEE_FLOW_STALE);
+    assert(coffee_pump_flow_configure(&settings, nullptr, nullptr, 0x7ffffffe) == COFFEE_FLOW_EXHAUSTED);
     assert(s_pump.state.flow_settings.drive_exponent == 2.0f);
     return 0;
 }
@@ -1748,7 +1759,7 @@ static bool configure_flow(bool enabled, uint16_t delay_ms, uint32_t expected) {
     auto settings = s_pump.state.flow_settings;
     settings.enabled = enabled;
     settings.delay_ms = delay_ms;
-    return coffee_data_plane_pump_flow_configure_state(&settings, nullptr, nullptr, expected);
+    return coffee_pump_flow_configure(&settings, nullptr, nullptr, expected) == COFFEE_FLOW_APPLIED;
 }
 static uint32_t s_test_critical_exits = 0U;
 static uint32_t s_test_stale_measurement_exit = 0U;

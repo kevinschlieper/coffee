@@ -143,16 +143,16 @@ typedef struct {
     float delay_log_evidence[COFFEE_PUMP_FLOW_DELAY_CANDIDATES];
 } coffee_pump_flow_learning_state_t;
 
-/* Shared by the C MicroPython admission boundary and the C++ pump owner. */
+#ifndef ESP_PLATFORM
+// Host validation and parity probes.
 #ifdef __cplusplus
 extern "C" {
 #endif
-bool coffee_pump_flow_settings_valid(
-    const coffee_pump_flow_settings_t *settings);
 bool coffee_pump_flow_learning_state_valid(
     const coffee_pump_flow_learning_state_t *learning);
 #ifdef __cplusplus
 }
+#endif
 #endif
 
 typedef struct {

@@ -111,36 +111,51 @@ pub(super) fn manual(shot_id: Id, revision: u32, percent: Option<u32>) -> bool {
     accepted
 }
 
+#[repr(u32)]
+pub(super) enum FlowWrite {
+    Applied = 0,
+    InvalidSettings,
+    InvalidLearning,
+    Stale,
+    Exhausted,
+    Rejected,
+}
+
 pub(super) fn configure(
     settings: &Settings,
     model: Option<&Model>,
     learning: Option<&Learning>,
     expected: u32,
-) -> bool {
-    if !shot::calibration_valid(Some(settings), model, learning) {
-        return false;
+) -> FlowWrite {
+    let candidate = match shot::Calibration::prepare(settings, model, learning) {
+        Ok(candidate) => candidate,
+        Err(reason) => return reason,
+    };
+    let result = shot::configure(Access::enter().parts().0, expected, candidate);
+    match result {
+        Err(reason) => reason,
+        Ok(wake) => {
+            if wake {
+                notify();
+            }
+            FlowWrite::Applied
+        }
     }
-    let mut wake = false;
-    let accepted = owner::configure(
-        Access::enter().parts().0,
-        expected,
-        settings,
-        model,
-        learning,
-        &mut wake,
-    );
-    if wake {
-        notify();
-    }
-    accepted
 }
 
 pub(super) fn fit(id: &Id, revision: u32, out: &mut MaybeUninit<Fit>) -> bool {
     owner::fit(Access::enter().parts().0, id, revision, out)
 }
 
-pub(super) fn learn(id: &Id, revision: u32, value: &Learning) -> bool {
-    owner::learn(Access::enter().parts().0, id, revision, value)
+pub(super) fn learn(id: &Id, revision: u32, value: &Learning) -> FlowWrite {
+    let Some(learning) = shot::Evidence::new(value) else {
+        return FlowWrite::InvalidLearning;
+    };
+    if owner::learn(Access::enter().parts().0, id, revision, learning) {
+        FlowWrite::Applied
+    } else {
+        FlowWrite::Rejected
+    }
 }
 
 pub(super) fn steam_ready() -> bool {

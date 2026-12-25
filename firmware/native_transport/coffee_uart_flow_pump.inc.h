@@ -596,10 +596,14 @@ static bool coffee_uart_flow_learning_parse(
     mp_obj_t value, coffee_pump_flow_learning_state_t *learning) {
     if (value == mp_const_none) return false;
     size_t length = 0;
-    mp_obj_t *items = NULL;
-    mp_obj_get_array(value, &length, &items);
-    if (length != 31U)
+    mp_obj_t *source = NULL;
+    mp_obj_t items[10 + COFFEE_PUMP_FLOW_DELAY_CANDIDATES];
+    mp_obj_get_array(value, &length, &source);
+    if (length != MP_ARRAY_SIZE(items))
         mp_raise_ValueError(MP_ERROR_TEXT("invalid_target_flow_learning_state"));
+    // __int__ and __float__ can resize the input list. Keep the bounded
+    // object handles on this VM stack before converting any member.
+    memcpy(items, source, sizeof(items));
     memset(learning, 0, sizeof(*learning));
     learning->valid = (uint8_t)shot_uint32(items[0], 0U, 1U);
     learning->independent_observations =
@@ -615,8 +619,6 @@ static bool coffee_uart_flow_learning_parse(
     for (uint8_t index = 0; index < COFFEE_PUMP_FLOW_DELAY_CANDIDATES;
          ++index)
         learning->delay_log_evidence[index] = shot_real(items[10U + index]);
-    if (!coffee_pump_flow_learning_state_valid(learning))
-        mp_raise_ValueError(MP_ERROR_TEXT("invalid_target_flow_learning_state"));
     return true;
 }
 
@@ -640,12 +642,18 @@ static mp_obj_t coffee_uart_pump_flow_learning_commit(mp_obj_t id,
     coffee_pump_flow_learning_state_t learning = {};
     if (!coffee_uart_flow_learning_parse(state, &learning))
         mp_raise_ValueError(MP_ERROR_TEXT("missing flow learning state"));
-    return mp_obj_new_bool(coffee_data_plane_pump_flow_learning_commit(shot_id,
-        shot_uint32(revision, 0, 0x7ffffffeU), &learning));
+    const uint32_t result = coffee_pump_flow_commit(shot_id,
+        shot_uint32(revision, 0, 0x7ffffffeU), &learning);
+    if (result == COFFEE_FLOW_INVALID_LEARNING)
+        mp_raise_ValueError(MP_ERROR_TEXT("invalid_target_flow_learning_state"));
+    return mp_obj_new_bool(result == COFFEE_FLOW_APPLIED);
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(coffee_uart_pump_flow_learning_commit_obj,
     coffee_uart_pump_flow_learning_commit);
 
+#ifdef ESP_PLATFORM
+__attribute__((optimize("no-jump-tables")))
+#endif
 static mp_obj_t coffee_uart_pump_flow_configure(size_t n_args,
                                                 const mp_obj_t *args) {
     if (n_args != 13) {
@@ -676,18 +684,19 @@ static mp_obj_t coffee_uart_pump_flow_configure(size_t n_args,
     coffee_pump_flow_learning_state_t learning = {};
     const bool learning_present = coffee_uart_flow_learning_parse(args[12],
         &learning);
-    if (!coffee_pump_flow_settings_valid(&settings))
-        mp_raise_ValueError(MP_ERROR_TEXT("invalid_target_flow_settings"));
-    if (!coffee_data_plane_pump_flow_configure_state(
-            &settings, &model, learning_present ? &learning : NULL,
-            expected_revision)) {
-        coffee_pump_strength_status_t current = {};
-        (void)coffee_data_plane_pump_strength_status(&current);
-        if (current.flow_revision != expected_revision)
+    switch (coffee_pump_flow_configure(&settings, &model,
+            learning_present ? &learning : NULL, expected_revision)) {
+        case COFFEE_FLOW_APPLIED: break;
+        case COFFEE_FLOW_INVALID_SETTINGS:
+            mp_raise_ValueError(MP_ERROR_TEXT("invalid_target_flow_settings"));
+        case COFFEE_FLOW_INVALID_LEARNING:
+            mp_raise_ValueError(MP_ERROR_TEXT("invalid_target_flow_learning_state"));
+        case COFFEE_FLOW_STALE:
             mp_raise_ValueError(MP_ERROR_TEXT("stale_revision"));
-        if (current.flow_revision >= 0x7ffffffeU)
+        case COFFEE_FLOW_EXHAUSTED:
             mp_raise_ValueError(MP_ERROR_TEXT("flow_revision_exhausted"));
-        mp_raise_ValueError(MP_ERROR_TEXT("pump flow settings rejected"));
+        default:
+            mp_raise_ValueError(MP_ERROR_TEXT("pump flow settings rejected"));
     }
     return mp_const_true;
 }

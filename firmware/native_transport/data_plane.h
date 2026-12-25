@@ -1024,15 +1024,19 @@ bool coffee_data_plane_pump_strength_auto_stop_admit(
 bool coffee_data_plane_pump_strength_reset(
     const char *expected_shot_id, uint32_t expected_idle_generation);
 bool coffee_data_plane_steam_water_ready(void);
-/* Temporarily set the existing pump-strength owner to 100% for ready flush. */
-bool coffee_data_plane_pump_flow_configure_state(
+// Both writes report the outcome of the original admission decision.
+enum {
+    COFFEE_FLOW_APPLIED, COFFEE_FLOW_INVALID_SETTINGS, COFFEE_FLOW_INVALID_LEARNING,
+    COFFEE_FLOW_STALE, COFFEE_FLOW_EXHAUSTED, COFFEE_FLOW_REJECTED,
+};
+uint32_t coffee_pump_flow_configure(
     const coffee_pump_flow_settings_t *settings,
     const coffee_pump_flow_model_t *model,
     const coffee_pump_flow_learning_state_t *learning_state,
     uint32_t expected_revision);
 bool coffee_data_plane_pump_flow_shot_fit(const char *shot_id,
     uint32_t expected_revision, coffee_pump_flow_shot_fit_t *fit);
-bool coffee_data_plane_pump_flow_learning_commit(const char *shot_id,
+uint32_t coffee_pump_flow_commit(const char *shot_id,
     uint32_t expected_revision,
     const coffee_pump_flow_learning_state_t *learning);
 #ifndef ESP_PLATFORM

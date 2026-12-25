@@ -34,6 +34,7 @@ pub(crate) mod commands;
 mod commands_adapter;
 pub(crate) mod decision;
 mod owner;
+mod owner_adapter;
 pub(crate) use owner::Owner;
 mod projection;
 mod receipts;

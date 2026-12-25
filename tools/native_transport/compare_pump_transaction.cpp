@@ -71,9 +71,15 @@ static void configure(unsigned trial, const coffee_pump_strength_state_t &pump,
     if (trial & 16) replacement.mean_drive_exponent = next.drive_exponent;
     if (trial % 11 == 3) model.pressure_mbar[7] = 12001;
     if (trial % 13 == 4) model.flow_cg_s[8] = 2001;
-    const bool accepted = coffee_data_plane_pump_flow_configure_state(
-        &next, (trial & 32) ? nullptr : &model, (trial & 64) ? &replacement : nullptr,
-        pump.flow_revision + (trial % 17 == 5));
+    const auto *curve = (trial & 32) ? nullptr : &model;
+    const auto *learning = (trial & 64) ? &replacement : nullptr;
+    const auto expected = pump.flow_revision + (trial % 17 == 5);
+#ifdef REFERENCE
+    const bool accepted = coffee_data_plane_pump_flow_configure_state(&next, curve, learning, expected);
+#else
+    const bool accepted = coffee_pump_flow_configure(&next, curve, learning, expected)
+        == COFFEE_FLOW_APPLIED;
+#endif
     trace(accepted, woken, s_brew_pump_command_generation, s_pump_flow_model_revision,
           s_pump_strength.desired_percent, s_pump_flow_model.flow_cg_s[8], prior.valid,
           prior.mean_drive_exponent, prior.covariance_nn, prior.delay_ms,
