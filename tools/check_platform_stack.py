@@ -678,7 +678,7 @@ def verify(rust):
         raise ValueError("unverified workspace shot submission depth")
     for name in (SHOT_SUBMIT, PROFILE_SUBMIT):
         submit = reachable([roots[name]["address"]])
-        required = {"coffee_query_available", "coffee_query_send", "xQueueGenericSend",
+        required = {"coffee_query_send", "xQueueGenericSend",
                     "coffee_slot_lock", "coffee_slot_clock", "coffee_slot_free"}
         effects = {graph[pc]["name"] for pc in submit}
         if name == PROFILE_SUBMIT:

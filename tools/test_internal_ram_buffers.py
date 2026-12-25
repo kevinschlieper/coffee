@@ -411,16 +411,16 @@ extern "C" uint32_t coffee_event_space(QueueHandle_t queue) {
     assert(!locked && queue && queue->items);
     return queue->length;
 }
-extern "C" void coffee_start_bind(void *jobs, void *logs, void *ota) {
+extern "C" void coffee_start_bind(void *logs, void *ota) {
     assert(!bound && have_target && ready_queues);
     queues[1] = static_cast<QueueHandle_t>(coffee_test_bound_events());
-    queues[2] = static_cast<QueueHandle_t>(jobs);
+    queues[2] = static_cast<QueueHandle_t>(coffee_test_bound_jobs());
     queues[3] = static_cast<QueueHandle_t>(logs);
     queues[4] = static_cast<QueueHandle_t>(ota);
     bound = true;
 }
 extern "C" void coffee_start_unbind() {
-    assert(bound && !storage_count && live_queues == 5 && !rows && !coffee_test_bound_events());
+    assert(bound && !storage_count && live_queues == 5 && !rows && !coffee_test_bound_events() && !coffee_test_bound_jobs());
     bound = false;
 }
 extern "C" bool coffee_start_storage() {

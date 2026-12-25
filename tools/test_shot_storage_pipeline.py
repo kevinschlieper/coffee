@@ -1689,7 +1689,6 @@ int main() {
             extract(source, "constexpr size_t kShotJobJsonBytes =", "\n"),
             '#include "coffee_text.h"',
             extract_function(source, 'extern "C" void *coffee_query_allocate('),
-            extract_function(source, 'extern "C" bool coffee_query_available('),
             extract_function(source, 'extern "C" bool coffee_query_send('),
             '#include "data_plane_record_queue.inc.hpp"',
             '#include "data_plane_shot_store_events.inc.hpp"',
@@ -1939,7 +1938,8 @@ static replay_task_t sd_task;
 static coffee_shot_request_t sd_requests[8];
 static size_t sd_pending;
 enum { SD_TURN = 1 };
-static coffee_shot_request_t *s_shot_job_queue = nullptr;
+#include "boot_resources.h"
+using ShotRequestQueue = coffee_shot_request_t *;
 static bool reject_request = false;
 static bool consume_immediately = false;
 
@@ -1963,7 +1963,7 @@ static int xQueueReceive(coffee_shot_request_t *queue, coffee_shot_request_t *it
     }
     if (!queue) return 0;
     memcpy(item, queue, sizeof(*item));
-    s_shot_job_queue = nullptr;
+    coffee_test_install_jobs(nullptr);
     return pdTRUE;
 }
 static unsigned flushes;
@@ -2090,7 +2090,7 @@ extern "C" bool coffee_storage_test_finished() {
         assert(journal_opens == 2 && storage.db.ready);
         return true;
     }
-    if (++storage_turns < 12) assert(s_shot_job_queue);
+    if (++storage_turns < 12) assert(coffee_test_bound_jobs());
     resource_test::turn(snapshot, storage_turns);
     update_test::turn(storage_turns);
     switch (storage_turns) {
@@ -2205,7 +2205,7 @@ extern "C" bool coffee_storage_test_finished() {
         assert(storage.db.ready && !storage.retry_at_us);
         break;
     case 12:
-        assert(!s_shot_job_queue && idle_waits == 9);
+        assert(!coffee_test_bound_jobs() && idle_waits == 9);
         assert(stack_samples>4 && stack_warnings==1 && snapshot.storage_stack_min_free_bytes==0);
         return true;
     default: abort();
@@ -2235,18 +2235,18 @@ static bool read_thermal(coffee_temperature_learning_runtime_status_t *out) {
 static void learning_receipt_case() {
     coffee_shot_request_t first = {}, second = {}, reset = {};
     reset.kind = COFFEE_SHOT_REQUEST_STOP_LEARNING_RESET;
-    s_shot_job_queue = &first;
+    coffee_test_install_jobs(&first);
     const auto one = coffee_data_plane_shot_submit(&reset);
-    s_shot_job_queue = &second;
+    coffee_test_install_jobs(&second);
     const auto two = coffee_data_plane_shot_submit(&reset);
     assert(one && two && one != two);
     assert(first.submitted_at_us == now_us() && first.job_id == one);
     coffee_stop_learning_runtime_status_t stop = {};
     assert(coffee_data_plane_stop_learning_status(&stop) && stop.pending);
-    s_shot_job_queue = &first;
+    coffee_test_install_jobs(&first);
     assert(coffee_storage_test_query(&storage) && job_status(one).state == 2);
     assert(coffee_data_plane_stop_learning_status(&stop) && stop.pending);
-    s_shot_job_queue = &second;
+    coffee_test_install_jobs(&second);
     assert(coffee_storage_test_query(&storage) && job_status(two).state == 2);
     assert(coffee_data_plane_stop_learning_status(&stop) && !stop.pending);
 
@@ -2255,7 +2255,7 @@ static void learning_receipt_case() {
     stats.payload.statistics_page.from_utc_us = 100;
     stats.payload.statistics_page.to_utc_us = 200;
     stats.limit = 2;
-    s_shot_job_queue = &first;
+    coffee_test_install_jobs(&first);
     const auto page = coffee_data_plane_shot_submit(&stats);
     assert(page && job_status(page).kind == 6 && first.limit == 2);
     assert(first.payload.statistics_page.from_utc_us == 100 &&
@@ -2265,7 +2265,7 @@ static void learning_receipt_case() {
     assert(coffee_storage_test_query(&storage) && job_status(page).state == 2);
 
     reject_request = true;
-    s_shot_job_queue = &first;
+    coffee_test_install_jobs(&first);
     const auto failed = coffee_data_plane_shot_submit(&reset);
     assert(failed && job_status(failed).state == 3);
     assert(coffee_data_plane_stop_learning_status(&stop) && !stop.pending);
@@ -2294,7 +2294,7 @@ static void learning_receipt_case() {
     assert(read_thermal(&model) &&
            !model.pending && model.reset_pending && model.loaded &&
            !strcmp(model.error,"shot storage job queue is full"));
-    s_shot_job_queue = &first;
+    coffee_test_install_jobs(&first);
     const auto retry = coffee_data_plane_shot_submit(&temperature);
     assert(retry && coffee_storage_test_query(&storage) && job_status(retry).state == 2);
     assert(read_thermal(&model) &&
@@ -2304,7 +2304,7 @@ static void learning_receipt_case() {
     assert(read_thermal(&model) &&
            !strcmp(model.error, "temperature learning reset unavailable"));
 
-    s_shot_job_queue = &first;
+    coffee_test_install_jobs(&first);
     const auto recovered = coffee_data_plane_shot_submit(&temperature);
     assert(recovered && coffee_storage_test_query(&storage) && job_status(recovered).state == 2);
     assert(read_thermal(&model) && !model.reset_pending && !model.error[0]);
@@ -2319,10 +2319,10 @@ static void learning_receipt_case() {
         return coffee_recipe_profile_submit(&edit, COFFEE_RECIPE_DRAFT,
             nullptr, 0, "{}", 2, &profile_id);
     };
-    s_shot_job_queue = nullptr;
+    coffee_test_install_jobs(nullptr);
     assert(save() == COFFEE_PROFILE_UNAVAILABLE && !profile_id && !profile_block);
     assert(profile_attempts == 1);
-    s_shot_job_queue = &first;
+    coffee_test_install_jobs(&first);
     fail_profile = 2;
     assert(save() == COFFEE_PROFILE_MEMORY && !profile_id && !profile_block);
     assert(profile_attempts == 2);
@@ -2339,7 +2339,7 @@ static void learning_receipt_case() {
     for (int refuse = 0; refuse <= 1; ++refuse) {
         reject_request = refuse;
         consume_immediately = true;
-        s_shot_job_queue = &first;
+        coffee_test_install_jobs(&first);
         fail_profile = refuse;
         assert(save() == COFFEE_PROFILE_QUEUED);
         assert(profile_attempts == 1 + fail_profile && !profile_block);
@@ -2347,7 +2347,7 @@ static void learning_receipt_case() {
     }
     watch_profile = false;
     reject_request = consume_immediately = false;
-    s_shot_job_queue = nullptr;
+    coffee_test_install_jobs(nullptr);
 }
 
 static int reject_reset(void *context) {
@@ -2430,7 +2430,7 @@ static bool shot_query_owner_notification_case() {
     coffee_shot_request_t pending = {}, mount_request = {};
     pending.kind = COFFEE_SHOT_REQUEST_RECIPE_PAGE;
     pending.limit = 8;
-    s_shot_job_queue = &mount_request;
+    coffee_test_install_jobs(&mount_request);
     const auto pending_job = coffee_data_plane_shot_submit(&pending);
     assert(pending_job && job_status(pending_job).state == 1);
     stage_count = 0;
@@ -2449,7 +2449,7 @@ static bool shot_query_owner_notification_case() {
     assert(coffee_data_plane_status(&snapshot) && snapshot.active_path[0]);
     assert(!unlink((resource_test::root+"/"+snapshot.active_path).c_str()));
     assert(!coffee_test_storage_pending() && mount_attempts == 3 && storage_turns == 12 &&
-           !s_shot_job_queue && job_status(pending_job).state == 2);
+           !coffee_test_bound_jobs() && job_status(pending_job).state == 2);
     assert(stage_count == 4 && !strcmp(stages[3].name,"storage_initialization_returned") &&
            stages[3].failed && !storage.retry_at_us && storage.db.ready);
     coffee_storage_task(&layout);
@@ -2463,8 +2463,8 @@ static bool shot_query_owner_notification_case() {
     request.kind = COFFEE_SHOT_REQUEST_RECIPE_PAGE;
     request.job_id = s_query_ui_observed_job_id;
     request.limit = 8;
-    s_shot_job_queue = &request;
-    assert(!drain_shots(storage, false) && s_shot_job_queue);
+    coffee_test_install_jobs(&request);
+    assert(!drain_shots(storage, false) && coffee_test_bound_jobs());
     // A reset cancels any in-flight calibration without returning an
     // old model. A pending query must survive until the next turn.
     coffee_shot_event_t close = {};
@@ -2506,7 +2506,7 @@ static bool shot_query_owner_notification_case() {
            !strcmp(live.error, "shot storage job queue is full"));
     assert(coffee_shot_store_temperature_learning_load(&storage.db, &after) == SQLITE_OK);
     assert(after.revision == previous && !after.thermal_fit_shot_id[0]);
-    assert(!coffee_db_fit_pending(&storage.db) && s_shot_job_queue && !s_query_ui_wake_calls);
+    assert(!coffee_db_fit_pending(&storage.db) && coffee_test_bound_jobs() && !s_query_ui_wake_calls);
     // A read used to start after four writes even with a backlog.
     // Complete start metadata makes these real SQLite purges. Rejected
     // records would cause a health wake before the query has run.
@@ -2525,12 +2525,12 @@ static bool shot_query_owner_notification_case() {
     }
     coffee_test_install_events(&incoming);
     assert(drain_shots(storage, true));
-    assert(incoming.count == 1 && s_shot_job_queue && !s_query_ui_wake_calls);
+    assert(incoming.count == 1 && coffee_test_bound_jobs() && !s_query_ui_wake_calls);
     assert(!has_loss() && !storage_status().shot_store_error[0]);
     assert(drain_shots(storage, true));
     assert(!incoming.count);
     coffee_test_install_events(nullptr);
-    assert(!s_shot_job_queue);
+    assert(!coffee_test_bound_jobs());
     if (!s_query_ui_wake_pending || s_query_ui_wake_calls != 1 ||
         s_query_ui_observed_state != 2 || s_query_ui_observed_length == 0 ||
         !s_query_ui_observed_payload || job_status(request.job_id).state != 2) {
@@ -2548,18 +2548,18 @@ static bool shot_query_owner_notification_case() {
     // error and live model intact until a reset can be retried.
     coffee_shot_request_t reset = {}, queued = {};
     reset.kind = COFFEE_SHOT_REQUEST_TEMPERATURE_LEARNING_RESET;
-    s_shot_job_queue = &queued;
+    coffee_test_install_jobs(&queued);
     const auto restored = coffee_data_plane_shot_submit(&reset);
     assert(restored && coffee_storage_test_query(&storage) && job_status(restored).state == 2);
     assert(read_thermal(&live) && !live.reset_pending && !live.error[0]);
     const auto restored_revision = live.revision;
     rejected = 0;
-    s_shot_job_queue = &queued;
+    coffee_test_install_jobs(&queued);
     assert(coffee_db_fit_begin(&storage.db, &storage.query, sizeof(storage.query), &close));
     sqlite3_commit_hook(connection, reject_reset, &rejected);
     assert(drain_shots(storage, true));
     sqlite3_commit_hook(connection, nullptr, nullptr);
-    s_shot_job_queue = nullptr;
+    coffee_test_install_jobs(nullptr);
     assert(rejected && job_status(rejected).state == 3 && !coffee_db_fit_pending(&storage.db));
     assert(read_thermal(&live) && live.reset_pending && !live.pending &&
            live.revision == restored_revision && !live.thermal_fit_shot_id[0] &&

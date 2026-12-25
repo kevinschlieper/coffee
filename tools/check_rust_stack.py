@@ -213,7 +213,7 @@ DIRECT_IMPORTS = {
     "coffee_storage_receive",
     "coffee_storage_stack_free", "coffee_storage_warning", "coffee_storage_wait",
     "coffee_storage_directory",
-    "coffee_query_available", "coffee_query_send", "coffee_query_allocate", "coffee_storage_detail",
+    "coffee_query_send", "coffee_query_allocate", "coffee_storage_detail",
     "coffee_status_shots",
     "coffee_history_lock", "coffee_history_allocate", "coffee_history_free",
     "coffee_capture_read_pref", "coffee_capture_write_pref",

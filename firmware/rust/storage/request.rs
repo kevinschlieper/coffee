@@ -139,12 +139,12 @@ impl Pending {
         let Some(kind) = self.request().admission() else {
             return 0;
         };
-        if !self.ready() {
+        let Some(queue) = super::ports_adapter::Jobs::get() else {
             if kind == Temperature {
                 learning::unavailable();
             }
             return 0;
-        }
+        };
         let id = jobs::begin(if kind == Recipe { 5 } else { 6 });
         let time = jobs::now();
         if matches!(kind, Stop | Temperature) {
@@ -154,7 +154,7 @@ impl Pending {
                 return id;
             }
         }
-        if let Err(rejected) = self.send(id, time) {
+        if let Err(rejected) = self.send(queue, id, time) {
             let error = c"shot storage job queue is full";
             drop(rejected);
             jobs::error(id, error.to_bytes());

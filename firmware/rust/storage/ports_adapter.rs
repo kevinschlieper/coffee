@@ -12,13 +12,18 @@ static ONLINE: AtomicBool = AtomicBool::new(false);
 static EVENTS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(crate) unsafe fn bind(events: Handle) {
+static JOBS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) unsafe fn bind(events: Handle, jobs: Handle) {
+    JOBS.store(jobs.as_ptr(), Ordering::Release);
     EVENTS.store(events.as_ptr(), Ordering::Release);
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) unsafe fn withdraw() {
     // No task was created. ONLINE is still false and no reader can hold a queue.
+    JOBS.store(null_mut(), Ordering::Release);
     EVENTS.store(null_mut(), Ordering::Release);
 }
 
@@ -32,6 +37,42 @@ fn endpoint(slot: &AtomicPtr<c_void>) -> Option<Handle> {
         return None;
     }
     Handle::new(slot.load(Ordering::Acquire))
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) struct Jobs(Handle);
+
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+impl Jobs {
+    pub(super) fn get() -> Option<Self> {
+        endpoint(&JOBS).map(Self)
+    }
+
+    // On success the worker can retire the backing allocation before
+    // this call returns. No reference into that allocation may survive.
+    pub(super) unsafe fn send(&self, request: *const super::request_adapter::Request) -> bool {
+        unsafe extern "C" {
+            fn coffee_query_send(
+                queue: Handle,
+                request: *const super::request_adapter::Request,
+            ) -> bool;
+        }
+        unsafe { coffee_query_send(self.0, request) }
+    }
+
+    // Only the storage worker may receive into its exclusive scratch slot.
+    pub(super) unsafe fn receive(
+        &self,
+        slot: &mut core::mem::MaybeUninit<super::request_adapter::Request>,
+    ) -> bool {
+        unsafe extern "C" {
+            fn coffee_storage_receive(
+                queue: Handle,
+                slot: &mut core::mem::MaybeUninit<super::request_adapter::Request>,
+            ) -> bool;
+        }
+        unsafe { coffee_storage_receive(self.0, slot) }
+    }
 }
 
 pub(crate) struct Events(Handle);
@@ -107,4 +148,17 @@ unsafe extern "C" fn coffee_test_install_events(queue: *mut c_void) {
 #[unsafe(no_mangle)]
 extern "C" fn coffee_test_bound_events() -> *mut c_void {
     EVENTS.load(Ordering::Acquire)
+}
+
+#[cfg(all(not(target_arch = "xtensa"), feature = "machine-host"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_test_install_jobs(queue: *mut c_void) {
+    JOBS.store(queue, Ordering::Release);
+    ONLINE.store(true, Ordering::Release);
+}
+
+#[cfg(all(not(target_arch = "xtensa"), feature = "machine-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_bound_jobs() -> *mut c_void {
+    JOBS.load(Ordering::Acquire)
 }

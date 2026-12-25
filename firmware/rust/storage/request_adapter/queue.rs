@@ -21,8 +21,6 @@ struct Write {
 }
 
 unsafe extern "C" {
-    safe fn coffee_query_available() -> bool;
-    fn coffee_query_send(request: *const Request) -> bool;
     fn coffee_query_allocate(size: usize, external: bool) -> Option<NonNull<Write>>;
     fn coffee_slot_free(block: NonNull<u8>);
 }
@@ -65,17 +63,18 @@ impl Pending {
         unsafe { self.0.as_ref() }
     }
 
-    pub(in crate::storage) fn ready(&self) -> bool {
-        coffee_query_available()
-    }
-
-    pub(in crate::storage) fn send(mut self, id: u32, time: u64) -> Result<(), Self> {
+    pub(in crate::storage) fn send(
+        mut self,
+        queue: crate::storage::ports_adapter::Jobs,
+        id: u32,
+        time: u64,
+    ) -> Result<(), Self> {
         let request = unsafe { self.0.as_mut() };
         request.job_id = id;
         request.submitted_at_us = time;
         // SAFETY: FreeRTOS consumes the complete descriptor by value.
         // On refusal the worker never received any pointer.
-        if unsafe { coffee_query_send(self.0.as_ptr()) } {
+        if unsafe { queue.send(self.0.as_ptr()) } {
             // The worker may already have freed the allocation.
             core::mem::forget(self);
             Ok(())

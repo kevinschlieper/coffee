@@ -20,8 +20,8 @@ extern "C" bool coffee_queue_take(OtaCommand *command) {
     return s_ota_queue && xQueueReceive(s_ota_queue, command, 0) == pdTRUE;
 }
 
-extern "C" bool coffee_storage_receive(coffee_shot_request_t *request) {
-    return s_shot_job_queue && xQueueReceive(s_shot_job_queue, request, 0) == pdTRUE;
+extern "C" bool coffee_storage_receive(ShotRequestQueue queue, coffee_shot_request_t *request) {
+    return xQueueReceive(queue, request, 0) == pdTRUE;
 }
 
 extern "C" uint32_t coffee_storage_stack_free() {

@@ -21,7 +21,6 @@ unsafe extern "C" {
         writer: &mut Context,
         update: &mut Context,
     );
-    fn coffee_storage_receive(request: &mut MaybeUninit<super::request_adapter::Request>) -> bool;
     #[cfg(not(target_arch = "xtensa"))]
     fn coffee_sd_test_database() -> *const core::ffi::c_char;
     #[link_name = "coffee_storage_wait"]
@@ -196,7 +195,9 @@ impl Workspace {
             let slot = &mut *self
                 .buffer
                 .cast::<MaybeUninit<super::request_adapter::Request>>();
-            coffee_storage_receive(slot).then_some(Job(self))
+            super::ports_adapter::Jobs::get()?
+                .receive(slot)
+                .then_some(Job(self))
         }
     }
 }

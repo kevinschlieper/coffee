@@ -174,7 +174,7 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *owner) {
         startup_events.capacity = 16;
         return &startup_events;
     }
-    if (kind == COFFEE_BOOT_JOBS && machine_storage) return sd_requests;
+    if (kind == COFFEE_BOOT_JOBS) return sd_requests;
     if (kind == COFFEE_BOOT_CAPTURES) return &inputs;
     if (kind == COFFEE_BOOT_TELEMETRY) return calloc(1, coffee_telemetry_bytes());
     if (kind == COFFEE_BOOT_SHOTS) return &storage;
@@ -187,11 +187,8 @@ extern "C" void coffee_start_release(uint8_t kind, void *handle) {
     if (kind == COFFEE_BOOT_SHOTS) storage.json = nullptr;
     reserved[kind] = false;
 }
-extern "C" void coffee_start_bind(void *jobs, void *, void *) {
-    if (machine_storage) {
-        assert(jobs == sd_requests && !s_shot_job_queue && !sd_pending);
-        s_shot_job_queue = sd_requests;
-    }
+extern "C" void coffee_start_bind(void *, void *) {
+    assert(coffee_test_bound_jobs() == sd_requests && !sd_pending);
     assert(coffee_test_bound_events() == &startup_events && !pool_blocks);
     check_pool = true;
 }
@@ -199,7 +196,7 @@ extern "C" void coffee_start_unbind() {
     assert(!pool_blocks && check_pool && !coffee_test_storage_pending());
     check_pool = false;
     assert(!coffee_test_bound_events());
-    s_shot_job_queue = nullptr;
+    assert(!coffee_test_bound_jobs());
 }
 extern "C" bool coffee_start_storage() {
     assert(coffee_test_storage_pending() == &storage && check_pool && !coffee_test_telemetry_queue());
