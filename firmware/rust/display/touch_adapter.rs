@@ -1,5 +1,5 @@
 //! Synchronous RTOS and M5 operations for the single input task.
-use crate::snapshots::TouchEvent;
+use crate::snapshots::TouchSample;
 use core::ffi::CStr;
 
 unsafe extern "C" {
@@ -10,7 +10,7 @@ unsafe extern "C" {
     #[link_name = "coffee_touch_pause"]
     pub(super) safe fn pause(timeout_ms: u32);
     #[link_name = "coffee_touch_sample"]
-    pub(super) safe fn sample(event: &mut TouchEvent);
+    pub(super) safe fn sample(out: &mut TouchSample);
 }
 
 pub(super) fn milestone(stage: &'static CStr, status: &'static CStr) {

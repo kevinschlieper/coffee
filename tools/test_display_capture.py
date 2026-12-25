@@ -984,7 +984,7 @@ int main() {
         assert(ui_lock == 1 && M5.Display.rotation == 1 && !touch_notifications);
         ui_lock = 0;
         coffee_touch_event_t contact = {};
-        contact.x = 333;
+        contact.sample.x = 333;
         assert(coffee_touch_store_locked(&contact));
         coffee_touch_event_batch_t batch = {};
         const unsigned wakes_before_rotation = ui_notifications;
@@ -1007,7 +1007,7 @@ int main() {
         assert(coffee_touch_read_locked(true, 0, 16, &batch));
         assert(batch.count == 1 && batch.newest_sequence == 2 && batch.lost == 1);
         assert(batch.events[0].display_geometry_generation == 2 &&
-               batch.events[0].display_rotation == 2 && batch.events[0].x == 333);
+               batch.events[0].display_rotation == 2 && batch.events[0].sample.x == 333);
         coffee_test_panel_status(&s_status);
         coffee_rotation_machine_locked(&s_snapshot);
         assert(s_snapshot.display_width == 240 && s_snapshot.display_height == 320 &&

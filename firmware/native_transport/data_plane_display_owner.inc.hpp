@@ -31,22 +31,22 @@ extern "C" void coffee_touch_pause(uint32_t timeout_ms) {
     (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(timeout_ms));
 }
 
-extern "C" void coffee_touch_sample(coffee_touch_event_t *event) {
+extern "C" void coffee_touch_sample(coffee_touch_sample_t *sample) {
     M5.update();
-    event->center_button = M5.BtnB.wasPressed();
-    event->touch_count = M5.Touch.getCount();
-    if (!event->touch_count) return;
+    sample->center_button = M5.BtnB.wasPressed();
+    sample->touch_count = M5.Touch.getCount();
+    if (!sample->touch_count) return;
     // M5GFX already rotates these coordinates, including points off
     // the LCD. BtnB on CoreS3 is synthesized from the same touch.
     const auto detail = M5.Touch.getDetail(0);
-    event->x = detail.x;
-    event->y = detail.y;
-    event->distance_x = detail.distanceX();
-    event->distance_y = detail.distanceY();
-    event->pressed = detail.isPressed();
-    event->was_pressed = detail.wasPressed();
-    event->was_released = detail.wasReleased();
-    event->was_clicked = detail.wasClicked();
+    sample->x = detail.x;
+    sample->y = detail.y;
+    sample->distance_x = detail.distanceX();
+    sample->distance_y = detail.distanceY();
+    sample->pressed = detail.isPressed();
+    sample->was_pressed = detail.wasPressed();
+    sample->was_released = detail.wasReleased();
+    sample->was_clicked = detail.wasClicked();
 }
 
 #include "display_render.hpp"

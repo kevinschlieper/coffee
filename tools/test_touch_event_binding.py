@@ -131,9 +131,9 @@ static bool coffee_data_plane_touch_events(
         batch->count = 1;
         batch->newest_sequence = 8;
         batch->events[0].sequence = 8;
-        batch->events[0].x = -17;
-        batch->events[0].y = 146;
-        batch->events[0].center_button = true;
+        batch->events[0].sample.x = -17;
+        batch->events[0].sample.y = 146;
+        batch->events[0].sample.center_button = true;
     }
     return true;
 }

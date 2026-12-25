@@ -8,9 +8,8 @@
 #define COFFEE_TOUCH_EVENT_CAPACITY 32
 #define COFFEE_TOUCH_EVENT_BATCH_MAX 16
 
+// The board supplies only one sample. The Rust task stamps and publishes it.
 typedef struct {
-    uint32_t sequence;
-    uint64_t at_us;
     int16_t x;
     int16_t y;
     int16_t distance_x;
@@ -21,6 +20,12 @@ typedef struct {
     uint8_t was_released;
     uint8_t was_clicked;
     uint8_t center_button;
+} coffee_touch_sample_t;
+
+typedef struct {
+    uint32_t sequence;
+    uint64_t at_us;
+    coffee_touch_sample_t sample;
     uint8_t display_rotation;
     uint32_t display_geometry_generation;
 } coffee_touch_event_t;

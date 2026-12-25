@@ -75,6 +75,7 @@ const RECORDS: &[(&str, &str)] = &[
     ("radio_config", "RadioConfig"),
     ("radio_link", "RadioLink"),
     ("radio_handles", "RadioHandles"),
+    ("touch_sample", "TouchSample"),
     ("touch_event", "TouchEvent"),
     ("touch_event_batch", "TouchBatch"),
     ("radio_request", "RadioRequest"),

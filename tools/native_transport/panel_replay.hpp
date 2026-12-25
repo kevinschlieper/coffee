@@ -13,7 +13,7 @@ using coffee_display_timing::Exchange;
 static replay_task_t panel, touch;
 enum { DELAY = 1, PAUSE };
 static unsigned signals, frames, blanks, fills, samples;
-static coffee_touch_event_t input;
+static coffee_touch_sample_t input;
 static constexpr char capture_id[] = "0123456789abcdef0123456789abcdef";
 static void *storage;
 static uint8_t wifi;
@@ -32,7 +32,7 @@ extern "C" void coffee_touch_signal(void *task) {
     assert(task == &touch_started);
     ++signals;
 }
-extern "C" void coffee_touch_sample(coffee_touch_event_t *event) { ++samples; *event = input; }
+extern "C" void coffee_touch_sample(coffee_touch_sample_t *sample) { ++samples; *sample = input; }
 extern "C" int64_t coffee_display_wall() { return 1735689600; }
 extern "C" bool coffee_display_wifi(void *network) {
     assert(network == &wifi);
@@ -137,7 +137,7 @@ static void rotate_during_shot(const char *id) {
     input.was_pressed = input.pressed = input.touch_count = 1;
     replay_step(&touch, DELAY);
     auto pressed = read(0);
-    assert(samples == 1 && pressed.count == 1 && pressed.events[0].x == 57 &&
+    assert(samples == 1 && pressed.count == 1 && pressed.events[0].sample.x == 57 &&
            pressed.events[0].at_us == now_us() && pressed.events[0].display_rotation == 1);
     assert(coffee_data_plane_display_rotation_request(0));
     // The panel has no pause acknowledgement yet.
@@ -187,7 +187,7 @@ static void after_attach() {
     replay_step(&touch, DELAY);
     const auto batch = read(1);
     assert(batch.count == 1 && batch.newest_sequence == 2 && batch.events[0].sequence == 2 &&
-           !batch.events[0].display_rotation && batch.events[0].y == 266 &&
+           !batch.events[0].display_rotation && batch.events[0].sample.y == 266 &&
            batch.events[0].display_geometry_generation == batch.display_geometry_generation);
 }
 static void finish() {
@@ -200,7 +200,7 @@ static void finish() {
         replay_step(&touch, DELAY);
     }
     const auto history = read(1);
-    assert(history.lost == 3 && history.count == 4 && history.events[0].x == 75 &&
+    assert(history.lost == 3 && history.count == 4 && history.events[0].sample.x == 75 &&
            history.events[0].sequence == 5 && history.newest_sequence == COFFEE_TOUCH_EVENT_CAPACITY + 4);
     assert(storage_status().touch_events_overwritten == history.lost);
     replay_stop(&touch);

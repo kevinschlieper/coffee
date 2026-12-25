@@ -862,16 +862,17 @@ static mp_obj_t coffee_uart_touch_events(size_t n_args,
         dict_store(item, MP_QSTR_display_geometry_generation,
             mp_obj_new_int_from_uint(event->display_geometry_generation));
         dict_store(item, MP_QSTR_at_us, mp_obj_new_int_from_ull(event->at_us));
-        dict_store(item, MP_QSTR_x, mp_obj_new_int(event->x));
-        dict_store(item, MP_QSTR_y, mp_obj_new_int(event->y));
-        dict_store(item, MP_QSTR_distance_x, mp_obj_new_int(event->distance_x));
-        dict_store(item, MP_QSTR_distance_y, mp_obj_new_int(event->distance_y));
-        dict_store(item, MP_QSTR_touch_count, mp_obj_new_int(event->touch_count));
-        dict_store(item, MP_QSTR_pressed, mp_obj_new_bool(event->pressed));
-        dict_store(item, MP_QSTR_was_pressed, mp_obj_new_bool(event->was_pressed));
-        dict_store(item, MP_QSTR_was_released, mp_obj_new_bool(event->was_released));
-        dict_store(item, MP_QSTR_was_clicked, mp_obj_new_bool(event->was_clicked));
-        dict_store(item, MP_QSTR_center_button, mp_obj_new_bool(event->center_button));
+        const coffee_touch_sample_t *sample = &event->sample;
+        dict_store(item, MP_QSTR_x, mp_obj_new_int(sample->x));
+        dict_store(item, MP_QSTR_y, mp_obj_new_int(sample->y));
+        dict_store(item, MP_QSTR_distance_x, mp_obj_new_int(sample->distance_x));
+        dict_store(item, MP_QSTR_distance_y, mp_obj_new_int(sample->distance_y));
+        dict_store(item, MP_QSTR_touch_count, mp_obj_new_int(sample->touch_count));
+        dict_store(item, MP_QSTR_pressed, mp_obj_new_bool(sample->pressed));
+        dict_store(item, MP_QSTR_was_pressed, mp_obj_new_bool(sample->was_pressed));
+        dict_store(item, MP_QSTR_was_released, mp_obj_new_bool(sample->was_released));
+        dict_store(item, MP_QSTR_was_clicked, mp_obj_new_bool(sample->was_clicked));
+        dict_store(item, MP_QSTR_center_button, mp_obj_new_bool(sample->center_button));
         mp_obj_list_append(records, item);
     }
     dict_store(result, MP_QSTR_records, records);

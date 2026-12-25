@@ -57,10 +57,10 @@ void coffee_touch_pause(uint32_t timeout_ms) {
     if (++pauses == 2) assert(coffee_rotation_request_locked(1, true));
 }
 
-void coffee_touch_sample(coffee_touch_event_t *event) {
+void coffee_touch_sample(coffee_touch_sample_t *sample) {
     assert(!locked && tick >= 2 && tick != 8);
     coffee_panel_power(tick > 2);
-    *event = (coffee_touch_event_t){
+    *sample = (coffee_touch_sample_t){
         .touch_count = tick == 5 || tick == 10 ? 0 : (tick == 11 ? 2 : 1),
         .pressed = tick == 2 || tick == 6,
         .was_pressed = tick == 2 || tick == 6,
@@ -77,12 +77,12 @@ int main(void) {
     for (int i = 0; i < 40; ++i) {
         coffee_touch_event_t event = {0};
         event.at_us = 1000U + (uint64_t)i * 20000U;
-        event.x = (int16_t)i;
-        event.y = 239;
-        event.distance_x = (int16_t)(i - 3);
-        event.touch_count = 1;
-        event.pressed = 1;
-        event.was_pressed = i == 0;
+        event.sample.x = (int16_t)i;
+        event.sample.y = 239;
+        event.sample.distance_x = (int16_t)(i - 3);
+        event.sample.touch_count = 1;
+        event.sample.pressed = 1;
+        event.sample.was_pressed = i == 0;
         assert(coffee_touch_store_locked(&event));
     }
 
@@ -92,7 +92,7 @@ int main(void) {
     assert(batch.lost == 10);
     assert(batch.count == 16);
     assert(batch.events[0].sequence == 11);
-    assert(batch.events[0].x == 8);
+    assert(batch.events[0].sample.x == 8);
     assert(batch.events[0].at_us == 161000U);
     assert(batch.events[15].sequence == 26);
 
@@ -101,7 +101,7 @@ int main(void) {
     assert(batch.count == 16);
     assert(batch.events[0].sequence == 27);
     assert(batch.events[15].sequence == 42);
-    assert(batch.events[15].pressed == 1);
+    assert(batch.events[15].sample.pressed == 1);
 
     assert(coffee_touch_read_locked(true, 1, 2, &batch));
     assert(batch.lost == 9);

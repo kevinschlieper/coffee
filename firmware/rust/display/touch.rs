@@ -28,25 +28,28 @@ pub(super) fn run() {
             }
             Sampling::Ready => {}
         }
-        let mut event = TouchEvent::EMPTY;
-        io::sample(&mut event);
+        let mut sample = crate::snapshots::TouchSample::EMPTY;
+        io::sample(&mut sample);
         if first {
             first = false;
             io::milestone(c"touch_first_sample_returned", c"ok");
         }
-        contact = event.touch_count != 0;
-        let wake = super::handoff::sleeping() && contact && event.was_pressed != 0;
-        if wake || event.center_button != 0 {
+        contact = sample.touch_count != 0;
+        let wake = super::handoff::sleeping() && contact && sample.was_pressed != 0;
+        if wake || sample.center_button != 0 {
             super::handoff::press();
         }
         suppress |= wake;
         if !contact {
             suppress = false;
         } else if !suppress
-            && (event.touch_count > 1 || event.pressed != 0 || event.was_released != 0)
+            && (sample.touch_count > 1 || sample.pressed != 0 || sample.was_released != 0)
         {
-            event.at_us = super::presentation_adapter::clock();
-            commit(&event);
+            commit(&TouchEvent {
+                at_us: super::presentation_adapter::clock(),
+                sample,
+                ..TouchEvent::EMPTY
+            });
         }
     }
 }
