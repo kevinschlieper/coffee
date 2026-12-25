@@ -84,7 +84,7 @@ The native status query uses 784 of its 880-byte budget.
 | Call | Available | Peak through checked frames | `vprintf` limit | Restart limit |
 | --- | ---: | ---: | ---: | ---: |
 | Start watchdog | 3,536 | 1,344 | 3,104 | 3,392 |
-| Inspect trial | 3,536 | 2,368 | 3,104 | No restart |
+| Inspect trial | 3,536 | 2,384 | 3,088 | No restart |
 
 The [watchdog](../firmware/rust/ota/watch.rs) calls distinct platform
 operations for creation, delay and deletion. On startup failure or a
@@ -93,6 +93,17 @@ The [verifier](../tools/check_storage_drivers.py) requires a restart
 edge from both owners and rejects one from trial inspection. The trial
 hold logs once and waits for the independent deadline. These checks
 exclude unrelated IDF startup and interpreter work.
+
+The [retained context](../firmware/rust/retained.rs) uses one
+256-byte caller slot. The update worker uses 752 bytes inside Rust,
+including the candidate write. Returning the context and its fallback
+by value exceeded the 880-byte entry limit. The [timeout recorder](../firmware/rust/retained/timeout.rs)
+uses one 384-byte slot to inspect the two cores' RTC records in turn.
+Recording peaks at 784 bytes inside Rust and 880
+with the RTC driver. The watchdog entry uses 832 bytes inside Rust.
+Its complete peak and the outstanding library limits are in the table
+above. Publishing a running release from the workspace uses 384 bytes
+inside Rust and 448 with the RTC driver.
 
 ## Workspace storage submission
 
@@ -629,8 +640,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 207 | 1,096 | 66 | 141 | 3,538 | 190 |
-| Bluetooth diagnostics | 227 | 1,125 | 70 | 157 | 3,573 | 206 |
+| Standard | 216 | 1,111 | 74 | 142 | 3,543 | 191 |
+| Bluetooth diagnostics | 236 | 1,140 | 78 | 158 | 3,578 | 207 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -718,8 +729,8 @@ uses 80 bytes in Rust and 624 bytes including drivers.
 | --- | ---: | ---: | ---: |
 | UI storage startup | 32 | 352 | 2,720 |
 | Record UI failure | 32 | 144 | 2,928 |
-| Validate | 256 | 320 | 2,752 |
-| Submit | 304 | 672 | 2,400 |
+| Validate | 304 | 304 | 2,768 |
+| Submit | 368 | 704 | 2,368 |
 
 The [screenshot owner](../firmware/rust/display/capture.rs) lends its
 RGB buffer to the panel only during a copy. The display task's bound
@@ -798,7 +809,7 @@ means the operation is available only in the diagnostic image.
 | Scan | 800 | 1,344 | 800 | 1,344 |
 | Select | 800 | 1,344 | 800 | 1,344 |
 | Tare | 736 | 1,280 | 736 | 1,280 |
-| Brew timer | 288 | 432 | 288 | 432 |
+| Brew timer | 272 | 416 | 272 | 416 |
 | Status | 304 | 416 | 304 | 416 |
 | Stop sample | 64 | 176 | 64 | 176 |
 | Probe | — | — | 80 | 624 |
@@ -909,7 +920,7 @@ The interpreter's live frames remain outside those figures.
 
 | Startup hook | Rust peak | Peak with drivers |
 | --- | ---: | ---: |
-| Early initialization | 416 | 2,288 |
+| Early initialization | 480 | 2,272 |
 | Compile entry | 528 | 2,400 |
 | Compile return | 528 | 2,400 |
 | Application health confirmation | 496 | 2,368 |
@@ -1120,7 +1131,7 @@ loss reporting and the thermal sample path from the same task.
 | Complete telemetry task | 1,168 | 1,648 |
 | Process a message or timeout | 1,136 | 1,616 |
 | Publish machine state | 848 | 1,328 |
-| Publish live shot and stop input | 672 | 992 |
+| Publish live shot and stop input | 656 | 992 |
 | Settle deferred work and losses | 832 | 1,312 |
 | Drain a deferred stop | 688 | 1,168 |
 | Record a thermal sample | 608 | 1,088 |
@@ -1253,22 +1264,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225224359` was built from `a7cb11897de3785f12cb4c8089e34348aba427fb`.
+Firmware `20261225232656` was built from `d1265b1cbb4f7ff61a662c0e529fc420fc797a56`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `36333516397415de8cd92d61a8c322a49f47c563d291aa19c283414748ffccc3` |
-| `stack-checks/result.json` | `025e5d6e5decf3ae391b7a5b7bf1404df9fa38c2c8e4ca2f1c3600ff14757db2` |
-| `recovery.elf` | `7d9aad1b86842fceff0d36250f3273049f30e8e97b2af6c01858f3492afb5f7c` |
-| `stack-checks/recovery/result.json` | `26087b7d3b7ed4fc58f3a14165927975631c75b9e65829ed02f688d8a191c9ae` |
+| `micropython.elf` | `06771f9f73e4729e353ea6b266f8b0cbc5453a46c9c28ad1713937dd87d6a630` |
+| `stack-checks/result.json` | `d89f930edf506c2513f4c024faf5d25353c78a4c53c23170c62936436627ffed` |
+| `recovery.elf` | `70cec0ce90484bb84af3b35f2b38fb9340f634d1f35db27874b496bf658e67b9` |
+| `stack-checks/recovery/result.json` | `b2223d80676f429e32eb7accf9242100d2845e3d843f1445a8cd07ebbc44dd3c` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225224326` was built from `a2837a8735863b9b0de59898ef136b395fe26c0d`.
+Firmware `20261225232614` was built from `81c7b7672fa7727e05ca89c29a692d99d0480da0`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `bfbcab98b38576c7ff6c65d21eb839b60fa74e9d2a433af3470bd960e91a52de` |
-| `stack-checks/result.json` | `0f09e002ce7a6ab314813ed1aaa13e6744b533edd7e61f4896c7ce656d9b1896` |
-| `recovery.elf` | `56164fb3fd6cae1fd03323daec887d326e52cfe5e5f6571327dffdbee6a033a0` |
-| `stack-checks/recovery/result.json` | `314e50ad60f24779bfffe4ee4e7a14b6dc00cc6e685cdf04799f3dcac3ccca9b` |
+| `micropython.elf` | `04f5308f352ffd7888e50d13ca145791e11631d195849a50ad85abc9de1d0bc4` |
+| `stack-checks/result.json` | `9e9ec8887435a462ba9f8b367c7b5b4654ee95238d58a5a351a1b301068e28db` |
+| `recovery.elf` | `730b7be7badb9912262af3cf9b3b71c0c9a9534c5a97f06e1d28c2ffbc5f3351` |
+| `stack-checks/recovery/result.json` | `ef3b94c737a9d7958fd807f35a8cda2c9c7e8cf1f5e88364cdbb039cab79bc49` |

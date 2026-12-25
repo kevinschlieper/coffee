@@ -159,7 +159,7 @@ when the live slot is idle and submits the machine end once. The Rust
 radio client admits these boundaries directly after telemetry releases
 the publication lock.
 
-The [timer adapter](../firmware/rust/scale/timer/adapter.rs) holds the
+The [timer adapter](../firmware/rust/scale/timer_adapter.rs) holds the
 brew timer and its eight-event queue in Rust. The manager drains events
 and prepares a write in one critical section. A queued end can cancel
 an unsent start. Manual and automatic tare commands share the same
@@ -887,6 +887,33 @@ failure paths. A late sync cannot re-enable the detached scale.
 
 ## VM handoffs
 
+The audit covered Coffee's bindings against the pinned MicroPython
+v1.27.0, including the read and write buffer slots, string and list
+access, calls that can run Python, GIL exits and teardown. No machine
+owner needs to retain an address in the Python heap. For a new binding,
+first identify the last call that can convert an object, run an event
+hook or release the GIL. Borrow a buffer after that point, or copy it
+before that call. Finish Rust borrows before constructing a result or
+raising a Python exception.
+
+| Input | Lifetime at the boundary |
+| --- | --- |
+| [Protocol](../firmware/rust/control/codec_adapter.rs) | Validation and decoding borrow the input through a single call. Repair uses a local copy. Making a frame and decoding signals finish writing native outputs before Python allocates a result. The [codec](../firmware/rust/control/codec.rs) uses the same descriptors, checksum and signal decoder as the forwarding path. |
+| [Generated UART commands](../firmware/rust/transport/submit.rs) and [control injection](../firmware/rust/control/request_adapter.rs) | The producer copies bytes into a fixed transfer before queue admission. Injection copies the frame into the control owner's request. Neither completion uses the caller's payload. |
+| [Brew](../firmware/native_transport/coffee_uart_brew_api.inc.h) and [machine event filters](../firmware/native_transport/coffee_uart_data_api.inc.h) | The binding copies the fixed-size configuration or baseline before issuing a request. Each event read uses its own batch. The caller receives a new baseline. |
+| [Display](../firmware/native_transport/coffee_uart_layout.inc.h) | Stage and graph data go into bounded native fields. Chart previews read exact lists or tuples of built-in numbers and box copied batches only after painting returns. |
+| [Update streams](../firmware/rust/ota/stream_adapter.rs) | The normal and restore paths convert numeric arguments before acquiring the prefix. Rust copies up to 512 bytes into owned storage. Only the socket descriptor and native data survive admission. |
+| [Recipe program](../firmware/native_transport/coffee_uart_recipe_api.inc.h) | Obtain the buffer before borrowing the immutable document string. Rust copies both during the call. |
+| [Text fields](../firmware/rust/client.rs) | C checks VM types. Rust validates and copies identities, capture IDs, shot labels and notes. Statistics timestamps are converted to signed 64-bit values with range and digit errors reported separately. |
+| [BLE selection](../firmware/native_transport/coffee_ble_configure.inc.h) | The address type conversion can invoke Python. It finishes before the binding borrows the address text. The manager gets a decoded address. |
+
+The [pinned Unix VM test](../tools/test_embedded_release.py) runs the
+firmware bindings with garbage collection during BLE argument conversion,
+sliced buffers, invalid text, repeated UI publication and rejection.
+The [host fixture](../tools/native_transport/embedded_bindings.c) checks
+the native call counter at the display mutex. The Unix VM cannot exercise
+CoreS3 restart scheduling or establish device timing and memory margins.
+
 The [control binding](../firmware/native_transport/coffee_uart_control_binding.inc.h)
 decodes plans and service requests into native scratch space and hashes
 the input bytes while holding the GIL. It releases that scratch before
@@ -907,11 +934,15 @@ keeps its own VM allocation under the GIL so a reentrant read during
 boxing cannot change the outer result. The display and telemetry task
 read status directly into their own slots.
 
-Brew revocation carries no VM buffer. Layout publication keeps an
-exclusive native parser reservation until submission finishes. The
-binding copies exact byte strings directly into the reserved graph. A
-short final trace rejects the frame and the next valid parse can reuse
-the slot.
+Brew revocation carries no VM buffer. Layout submission passes only the
+command count, graph flag and geometry generation across the GIL exit.
+The [Rust parser guard](../firmware/rust/display/mailbox_adapter.rs)
+consumes the reservation on validation or submission and releases it
+on every return. The binding returns an incomplete parse directly.
+Admission runs before waiting for the UI mutex. Publication checks the
+geometry again under the mutex, so rotation during the wait cannot
+install an obsolete frame. A short final trace rejects the frame and
+the next valid parse can reuse the slot.
 
 [USB input](../firmware/native_transport/coffee_usb.c) borrows a writable
 VM buffer for one drain. Polling and event handling can run Python.
@@ -1015,7 +1046,15 @@ to three, including early exits. The [worker slots](../firmware/rust/startup_ada
 hold only a stack sample and static strings. Each slot is claimed once
 and published with release ordering. Flushing stops at the first
 unpublished slot. Workers never wait for the journal or write flash.
-The status of the remaining VM transfers is under review.
+
+The [retained record owner](../firmware/rust/retained.rs) associates a
+trial with the matching release and transaction, preserves it when that
+release starts, and clears it on a different release. The [watchdog](../firmware/rust/retained/timeout.rs)
+prefers a free slot, protects a genuine panic for the same candidate
+and treats a matching timeout as already recorded. The [RTC adapter](../firmware/native_transport/coffee_panic_record.c)
+copies volatile bytes and checks generation, commit and checksum again
+before writing. Cache-disabled fault capture and RTC commit ordering
+stay in the IRAM driver.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan
