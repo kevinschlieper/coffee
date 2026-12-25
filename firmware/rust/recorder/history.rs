@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use super::*;
 
 impl RecentSpan {
@@ -245,8 +246,7 @@ impl Recorder {
         {
             return;
         }
-        let event = self.writer.clear();
-        event.kind = EVENT_SCALE_UPDATE;
+        let event = self.writer.begin(ShotPayload::ScaleUpdate);
         event.event_at_us = at_us;
         event.start = self.cup.current_start;
         event.terminal_status = self.current_terminal_status;

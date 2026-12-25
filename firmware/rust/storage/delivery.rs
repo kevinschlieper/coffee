@@ -23,7 +23,7 @@ enum Route {
 fn route(event: &ShotEvent, loss: Option<&ShotLoss>) -> Route {
     let tail = &event.scale_metrics;
     let open = tail.scale_tail_reason == SCALE_TAIL_OPEN;
-    let closing = match event.kind {
+    let closing = match event.kind() {
         EVENT_DISCARD => true,
         EVENT_TERMINAL => tail.has_scale_tail_reason == 0 || !open,
         EVENT_SCALE_UPDATE => {
@@ -51,7 +51,7 @@ fn route(event: &ShotEvent, loss: Option<&ShotLoss>) -> Route {
     }) {
         return Route::Recover;
     }
-    if event.kind != EVENT_DISCARD && matches!(event.terminal_status, COMPLETE | INCOMPLETE) {
+    if event.kind() != EVENT_DISCARD && matches!(event.terminal_status, COMPLETE | INCOMPLETE) {
         Route::Publish
     } else {
         Route::Record

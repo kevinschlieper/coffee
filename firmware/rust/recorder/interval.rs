@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use super::*;
 
 use crate::math::llround as rounded;
@@ -85,8 +86,7 @@ impl Recorder {
         if self.temperature_observations == 0 {
             sample_quality |= QUALITY_TEMPERATURE_MISSING;
         }
-        let event = self.writer.clear();
-        event.kind = EVENT_SAMPLE;
+        let event = self.writer.begin(ShotPayload::Sample);
         event.event_at_us = at_us;
         event.start = self.cup.current_start;
         event.sample_index = self.sample_index;
@@ -164,8 +164,7 @@ impl Recorder {
             return false;
         }
         self.current_quality_flags |= quality_flags;
-        let event = self.writer.clear();
-        event.kind = EVENT_QUALITY;
+        let event = self.writer.begin(ShotPayload::Quality);
         event.event_at_us = at_us;
         event.start = self.cup.current_start;
         event.quality_flags = quality_flags;

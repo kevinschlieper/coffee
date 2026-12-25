@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use super::*;
 
 impl Recorder {
@@ -126,8 +127,7 @@ impl Recorder {
             && self.thermal_start.id[0] != 0
             && at_us >= self.native_request_us
         {
-            let discard = self.writer.clear();
-            discard.kind = EVENT_DISCARD;
+            let discard = self.writer.begin(ShotPayload::Discard);
             discard.event_at_us = at_us;
             discard.start = self.thermal_start;
             discard.start.start_monotonic_us = at_us;
@@ -195,8 +195,7 @@ impl Recorder {
         self.current_persistence_frozen = 0;
         self.current_terminal_status = ACTIVE;
         self.native_request_pending = 0;
-        let event = self.writer.clear();
-        event.kind = EVENT_START;
+        let event = self.writer.begin(ShotPayload::Start);
         event.event_at_us = at_us;
         event.start = self.cup.current_start;
         self.writer.deliver(&self.cup.current_start, None);
@@ -245,20 +244,18 @@ impl Recorder {
             status = INCOMPLETE;
         }
         self.current_terminal_status = status;
-        let event = self.writer.clear();
-        event.kind = EVENT_TERMINAL;
+        self.cup.end(at_us, status);
+        let event = self.writer.begin(ShotPayload::Terminal(
+            stop_reason,
+            &self.cup.current_preinfusion,
+        ));
         event.expected_sequence = 1;
         event.event_at_us = at_us;
         event.start = self.cup.current_start;
         event.terminal_status = status;
         event.thermal_close_reason = thermal_close_reason;
-        let mut reason = [0u8; 64];
-        copy_text(&mut reason, stop_reason);
-        event.payload.stop_reason = reason;
         event.quality_flags = self.current_quality_flags;
         event.scale_quality_flags = self.cup.scale_quality_flags;
-        self.cup.end(at_us, status);
-        event.detail.preinfusion = self.cup.current_preinfusion;
         event.scale_metrics = self.cup.scale_metrics_snapshot(self.cup.tail_reason, true);
         self.writer.deliver(&self.cup.current_start, None);
         self.current_persistence_frozen = if self.cup.tail_active != 0 { 0 } else { 1 };
@@ -350,14 +347,12 @@ impl Recorder {
         {
             return;
         }
-        let event = self.writer.clear();
-        event.kind = EVENT_PROFILE;
-        event.start = self.cup.current_start;
-        event.event_at_us = at_us;
-        event.detail.profile = TraceEntry {
+        let event = self.writer.begin(ShotPayload::Profile(&TraceEntry {
             elapsed_ms: ((at_us - self.cup.current_start.start_monotonic_us) / 1000) as u32,
             ..*entry
-        };
+        }));
+        event.start = self.cup.current_start;
+        event.event_at_us = at_us;
         if !self.writer.publish() {
             self.current_quality_flags |= QUALITY_STORAGE_LOSS;
         }
@@ -385,8 +380,7 @@ impl Recorder {
         }
         copy_text(discarded_shot_id, &self.cup.current_start.id);
         let seq = self.writer.sequence.wrapping_add(1);
-        let discard = self.writer.clear();
-        discard.kind = EVENT_DISCARD;
+        let discard = self.writer.begin(ShotPayload::Discard);
         discard.sequence = seq;
         discard.event_at_us = if at_us < self.cup.current_start.start_monotonic_us {
             self.cup.current_start.start_monotonic_us

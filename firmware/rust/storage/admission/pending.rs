@@ -13,7 +13,7 @@ enum Reading<'a> {
 
 impl<'a> Reading<'a> {
     fn decode(e: &'a ShotEvent) -> Result<Self, Failure> {
-        match e.kind {
+        match e.kind() {
             EVENT_SAMPLE if validation::sample(e) => Ok(Self::Sample),
             EVENT_QUALITY => Ok(Self::Quality),
             EVENT_TERMINAL => {

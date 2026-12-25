@@ -1,5 +1,6 @@
 //! Attribute late observations to the latest matching start. During the
 //! drip tail a recent span can refer to the current (already stopped) cup.
+#![forbid(unsafe_code)]
 use super::*;
 
 pub(super) fn recent(spans: &mut [RecentSpan], at_us: u64) -> Option<&mut RecentSpan> {
@@ -258,8 +259,7 @@ impl Writer {
         if span.persistence_frozen != 0 || at_us == 0 {
             return;
         }
-        let event = self.clear();
-        event.kind = EVENT_SCALE_UPDATE;
+        let event = self.begin(ShotPayload::ScaleUpdate);
         event.event_at_us = at_us;
         event.start = span.start;
         event.scale_quality_flags = span.scale_quality_flags;

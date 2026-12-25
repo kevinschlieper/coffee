@@ -87,7 +87,7 @@ impl Ledger {
             access
                 .recipes()
                 .stopped(event.start.start_monotonic_us, reason);
-        } else if event.kind == EVENT_SAMPLE {
+        } else if event.kind() == EVENT_SAMPLE {
             let percent = access.drive().sample(&event.start.id);
             event.pump_strength_percent_valid = percent.is_some().into();
             event.pump_strength_percent = percent.unwrap_or_default();
@@ -114,12 +114,12 @@ impl Ledger {
 }
 
 fn optional(event: &ShotEvent) -> bool {
-    matches!(event.kind, EVENT_PROFILE | EVENT_THERMAL)
+    matches!(event.kind(), EVENT_PROFILE | EVENT_THERMAL)
 }
 
 fn boundary(event: &ShotEvent) -> bool {
-    matches!(event.kind, EVENT_START | EVENT_TERMINAL | EVENT_DISCARD)
-        || (event.kind == EVENT_SCALE_UPDATE && event.scale_metrics.has_scale_tail_end != 0)
+    matches!(event.kind(), EVENT_START | EVENT_TERMINAL | EVENT_DISCARD)
+        || (event.kind() == EVENT_SCALE_UPDATE && event.scale_metrics.has_scale_tail_end != 0)
 }
 
 // Keep three places for the start, terminal and final scale update.

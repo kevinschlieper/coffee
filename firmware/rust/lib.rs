@@ -13,6 +13,8 @@
 #[allow(dead_code)]
 mod snapshots {
     include!(concat!(env!("OUT_DIR"), "/snapshots.rs"));
+    mod event_adapter;
+    pub(crate) use event_adapter::ShotPayload;
 
     // Keep a trailing NUL even when an input exceeds its field width.
     pub(crate) fn copy_text<const N: usize>(out: &mut [u8; N], value: &[u8]) {

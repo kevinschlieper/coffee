@@ -781,24 +781,26 @@ fn main() {
         let mut count = 0;
         while let Some((before, union)) = rest.split_once("union {") {
             let (members, after) = union.split_once("};").unwrap();
-            write_fields(&mut out, before, &sizes);
+            write_fields(&mut out, before, &sizes, name);
             let field = match *name {
                 "shot_event" => ["payload", "detail"][count],
                 "display_frame" if count == 0 => "page",
                 _ => panic!("unexpected wire union in {name}"),
             };
-            writeln!(out, "pub {field}: {rust}Data{count},").unwrap();
+            // The shot queue adapter is the sole writer of the payload/tag pair.
+            let visibility = if *name == "shot_event" { "" } else { "pub " };
+            writeln!(out, "{visibility}{field}: {rust}Data{count},").unwrap();
             writeln!(
                 unions,
                 "#[derive(Clone, Copy)] #[repr(C)] pub union {rust}Data{count} {{"
             )
             .unwrap();
-            write_fields(&mut unions, members, &sizes);
+            write_fields(&mut unions, members, &sizes, name);
             writeln!(unions, "}}").unwrap();
             rest = after;
             count += 1;
         }
-        write_fields(&mut out, rest, &sizes);
+        write_fields(&mut out, rest, &sizes, name);
         writeln!(out, "}}").unwrap();
         out.push_str(&unions);
         // All generated members are numbers or arrays of the same. In
@@ -818,7 +820,7 @@ fn main() {
     fs::write(output.join("snapshots.rs"), out).unwrap();
 }
 
-fn write_fields(out: &mut String, fields: &str, sizes: &BTreeMap<&str, usize>) {
+fn write_fields(out: &mut String, fields: &str, sizes: &BTreeMap<&str, usize>, owner: &str) {
     if fields.trim().is_empty() {
         return;
     }
@@ -845,7 +847,12 @@ fn write_fields(out: &mut String, fields: &str, sizes: &BTreeMap<&str, usize>) {
             }
             assert!(name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
             let name = if name == "type" { "kind" } else { name };
-            writeln!(out, "pub {name}: {ty},").unwrap();
+            let visibility = if owner == "shot_event" && name == "kind" {
+                ""
+            } else {
+                "pub "
+            };
+            writeln!(out, "{visibility}{name}: {ty},").unwrap();
         }
     }
 }

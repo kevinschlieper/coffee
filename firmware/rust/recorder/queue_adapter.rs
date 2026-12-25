@@ -34,7 +34,7 @@ pub(super) fn receipt(event: &ShotEvent, depth: Option<u32>) {
     locked(|q, access| {
         q.receipt(event, depth);
         if depth.is_none() {
-            access.lost(event.kind, event.event_at_us);
+            access.lost(event.kind(), event.event_at_us);
         }
         publish(q, access);
     });

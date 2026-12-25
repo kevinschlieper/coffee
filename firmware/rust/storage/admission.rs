@@ -252,7 +252,7 @@ impl Turn<'_> {
         let idle = a.phase == Phase::Idle;
         let same = !idle && matches_start(&row.start, start);
         let pending = a.phase == Phase::Pending && same;
-        match e.kind {
+        match e.kind() {
             EVENT_START => {
                 self.report(c"");
                 if e.sequence != 1
@@ -326,7 +326,7 @@ impl Turn<'_> {
         if !validation::start(start) {
             return self.finish(MISUSE);
         }
-        if e.kind == EVENT_PRESSURE && !pending {
+        if e.kind() == EVENT_PRESSURE && !pending {
             if !validation::pressure(e) {
                 return self.finish(MISUSE);
             }
@@ -349,7 +349,7 @@ impl Turn<'_> {
             return self.finish(MISUSE);
         }
         a.observed |= e.observed_duration();
-        if e.kind == EVENT_TERMINAL && !a.observed {
+        if e.kind() == EVENT_TERMINAL && !a.observed {
             return a.clear(row, Step::Clear);
         }
         if !(1..=MAX_TIME).contains(&e.sequence) {
@@ -404,8 +404,8 @@ impl Turn<'_> {
         let m = &e.scale_metrics;
         let open = m.has_scale_tail_reason != 0 && m.scale_tail_reason == SCALE_TAIL_OPEN;
         let finish = !open
-            && (e.kind == EVENT_TERMINAL
-                || e.kind == EVENT_SCALE_UPDATE
+            && (e.kind() == EVENT_TERMINAL
+                || e.kind() == EVENT_SCALE_UPDATE
                     && m.has_scale_tail_reason != 0
                     && m.has_scale_tail_end != 0);
         if !finish {

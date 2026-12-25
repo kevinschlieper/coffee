@@ -1,6 +1,7 @@
 //! The queue borrows one reusable event until it has copied it. Never
-//! allocate a complete event on the task stack. The only unions in use are
-//! the write-only payload fields of this fixed-width storage message.
+//! allocate a complete event on the task stack. Begin each message with
+//! a typed payload so the tag cannot diverge from its active member.
+#![forbid(unsafe_code)]
 use super::*;
 
 pub(super) struct Writer {
@@ -10,9 +11,9 @@ pub(super) struct Writer {
 }
 
 impl Writer {
-    #[inline(never)]
-    pub(super) fn clear(&mut self) -> &mut ShotEvent {
-        self.event = ShotEvent::EMPTY;
+    #[inline(always)]
+    pub(super) fn begin(&mut self, data: ShotPayload<'_>) -> &mut ShotEvent {
+        self.event.initialize(data);
         &mut self.event
     }
 
@@ -56,9 +57,6 @@ impl Writer {
         if sample.received_us == 0 || sample.received_us > i64::MAX as u64 {
             return false;
         }
-        let event = self.clear();
-        event.kind = EVENT_SCALE;
-        event.event_at_us = sample.received_us;
         let mut scale = *sample;
         if let Some((reason, count)) = quality {
             scale.kind = SCALE_QUALITY;
@@ -68,7 +66,8 @@ impl Writer {
         } else if scale.kind == SCALE_QUALITY && scale.quality_flags == 0 {
             scale.quality_flags = scale_quality_flags(scale.reason);
         }
-        event.payload.scale = scale;
+        let event = self.begin(ShotPayload::Scale(&scale));
+        event.event_at_us = sample.received_us;
         event.start = *span.as_ref().map_or(&cup.current_start, |s| &s.start);
         self.deliver(&cup.current_start, span.map(|s| &mut s.last_sequence));
         true
@@ -86,11 +85,9 @@ impl Writer {
         {
             return;
         }
-        let event = self.clear();
-        event.kind = EVENT_PRESSURE;
+        let event = self.begin(ShotPayload::Pressure(sample));
         event.event_at_us = sample.received_us;
         event.start = *span.as_ref().map_or(&cup.current_start, |s| &s.start);
-        event.pressure = *sample;
         self.deliver(&cup.current_start, span.map(|s| &mut s.last_sequence));
     }
 
@@ -104,8 +101,7 @@ impl Writer {
         if span.valid == 0 || span.persistence_frozen != 0 {
             return;
         }
-        let event = self.clear();
-        event.kind = EVENT_QUALITY;
+        let event = self.begin(ShotPayload::Quality);
         event.event_at_us = at_us;
         event.start = span.start;
         event.quality_flags = quality_flags;
@@ -123,12 +119,10 @@ impl Writer {
         if start.id[0] == 0 || at_us == 0 || at_us > i64::MAX as u64 {
             return false;
         }
-        let event = self.clear();
-        event.kind = EVENT_THERMAL;
+        let event = self.begin(ShotPayload::Thermal(sample));
         event.event_at_us = at_us;
         event.start = *start;
         event.sequence = index.into();
-        event.payload.thermal = *sample;
         self.publish()
     }
 }
