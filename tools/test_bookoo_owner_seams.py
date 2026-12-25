@@ -147,23 +147,6 @@ class NativeOwnerSeamTests(unittest.TestCase):
                                             discard_unused=True), "-o", exe], check=True)
             subprocess.run([exe, *args], check=True, timeout=10)
 
-    def test_brew_timer_phase_reaches_connection_bound_ble_write_owner(self):
-        publisher = function_body(DATA_PLANE,
-            "void publish_shot_live_status(")
-        phase = publisher.index("coffee_bookoo_timer_phase_observe(")
-        handoff = publisher.index("coffee_ble_brew_timer_event(&timer_event)")
-        self.assertLess(phase, handoff)
-        self.assertLess(publisher.rfind("portEXIT_CRITICAL(&s_lock)"), phase)
-        self.assertIn("shot_live.preinfusion.normal_brew_start_us", publisher)
-        self.assertIn("shot_live.machine_end_us", publisher)
-        self.assertIn("cleaning_brew_rise_us", publisher)
-        telemetry = function_body(DATA_PLANE, "void telemetry_service(")
-        self.assertIn("xQueueReceive(s_telemetry_queue, &input", telemetry)
-        self.assertIn("telemetry_cleaning_qualification_advance(&telemetry",
-                      telemetry)
-        self.assertIn("uxQueueMessagesWaiting(s_telemetry_queue) == 0",
-                      telemetry)
-
     def test_disconnect_fence_blocks_late_callbacks_on_reused_handles(self):
         self.run_scale_owner("test_scale_discovery.c", "fence")
 

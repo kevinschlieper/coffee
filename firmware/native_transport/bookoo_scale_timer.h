@@ -133,6 +133,7 @@ typedef struct {
 } coffee_bookoo_timer_owner_t;
 #endif
 
+#ifndef __XTENSA__
 /* native_start_qualified is supplied only for a committed native START after
  * cleaning admission, never for an arbitrary already-active machine shot. */
 bool coffee_bookoo_timer_phase_observe(
@@ -144,6 +145,7 @@ bool coffee_bookoo_timer_phase_observe(
     uint64_t normal_brew_start_us, bool has_machine_end,
     uint64_t machine_end_us, bool native_start_qualified,
     coffee_bookoo_timer_event_t *event);
+#endif
 
 typedef struct {
     uint64_t ready_us;
@@ -163,9 +165,7 @@ bool coffee_timer_write_pending(void);
 uint64_t coffee_timer_deadline_us(void); /* UINT64_MAX when idle */
 bool coffee_timer_admit(const coffee_bookoo_timer_event_t *, bool online, uint64_t now_us,
     uint64_t timeout_us, int32_t invalid_state);
-#endif
 bool coffee_scale_timer_event(const coffee_bookoo_timer_event_t *, uint64_t timeout_us, int32_t invalid_state);
-#ifndef __XTENSA__
 bool coffee_timer_drain(const coffee_timer_link_t *, uint64_t now_us, uint64_t timeout_us);
 uint8_t coffee_timer_prepare(const coffee_timer_link_t *,
     bool busy, uint64_t now_us, uint64_t timeout_us, int32_t invalid_state, uint8_t payload[6]);

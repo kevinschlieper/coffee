@@ -9,7 +9,7 @@ int coffee_scale_startup(uint8_t command, coffee_radio_turn_t *turn) {
     switch (command) {
     case COFFEE_RADIO_BEGIN: {
         turn->config = (coffee_radio_config_t){
-            .timeout_us = COFFEE_BLE_MTU_SETUP_TIMEOUT_US,
+            .timeout_us = COFFEE_RADIO_SETUP_TIMEOUT_US,
             .timeout = ESP_ERR_TIMEOUT, .invalid = BLE_HS_EINVAL,
             .invalid_argument = ESP_ERR_INVALID_ARG,
             .no_memory = ESP_ERR_NO_MEM, .invalid_state = ESP_ERR_INVALID_STATE,

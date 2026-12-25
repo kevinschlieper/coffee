@@ -5580,11 +5580,9 @@ void pump_strength_notify_worker() {}
 bool coffee_uart_control_auto_stop_cancel(uint32_t) { return true; }
 unsigned brew_timer_event_count = 0;
 coffee_bookoo_timer_event_t last_brew_timer_event = {};
-bool coffee_ble_brew_timer_event(const coffee_bookoo_timer_event_t *event) {
-    if (event == nullptr) return false;
+extern "C" void coffee_test_timer_submit(const coffee_bookoo_timer_event_t *event) {
     ++brew_timer_event_count;
     last_brew_timer_event = *event;
-    return true;
 }
 extern "C" bool coffee_uart_preinfusion_update(const char *, uint32_t,
         bool, bool) { return true; }
@@ -5866,7 +5864,7 @@ int main() {
                                     "-Werror", "-I", str(CORE_DIR), str(path),
                                     "-I", str(ROOT / "tools/native_transport"),
                                     str(CORE_DIR / "shot_recorder.cpp"),
-                                    *rust_link_args(feature="workspace-host", discard_unused=True),
+                                    *rust_link_args(feature="workspace-host,timer-probe-host", discard_unused=True),
                                     "-o", str(binary)], text=True,
                                    capture_output=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

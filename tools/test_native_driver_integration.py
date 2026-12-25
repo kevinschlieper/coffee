@@ -2471,9 +2471,9 @@ unsigned timer_handoff_calls = 0;
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) ((void)(lock))
 void pump_strength_notify_worker() { ++pump_notifications; }
-bool coffee_ble_brew_timer_event(const coffee_bookoo_timer_event_t *event) {
+extern "C" void coffee_test_timer_submit(const coffee_bookoo_timer_event_t *event) {
     ++timer_handoff_calls;
-    return coffee_bookoo_timer_event_queue_push(&timer_handoff, event);
+    assert(coffee_bookoo_timer_event_queue_push(&timer_handoff, event));
 }
 extern "C" bool coffee_uart_preinfusion_update(
         const char *, uint32_t, bool, bool) { return true; }
@@ -2711,7 +2711,7 @@ int main() {
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(native), str(witness_path),
                 str(native / "shot_recorder.cpp"),
-                *rust_link_args(),
+                *rust_link_args(feature="timer-probe-host", discard_unused=True),
                 "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             completed = subprocess.run([str(binary)], text=True,

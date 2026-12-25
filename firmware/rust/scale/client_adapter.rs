@@ -70,6 +70,7 @@ extern "C" fn coffee_scale_tare(ack: u32, ticket: &mut u32) -> Admission {
 extern "C" fn coffee_test_auto_tare(ack: u32, ticket: &mut u32) -> Admission {
     client::tare(ack, true, ticket)
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_scale_timer_event(
     event: Option<&timer::Event>,

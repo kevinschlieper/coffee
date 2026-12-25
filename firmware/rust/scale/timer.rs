@@ -118,6 +118,20 @@ fn name(id: &Id) -> Option<&[u8]> {
 }
 
 impl Event {
+    const EMPTY: Self = Event {
+        phase: 0,
+        flags: 0,
+        reserved: [0; 2],
+        epoch: 0,
+        shot_start: 0,
+        boundary: 0,
+        at: 0,
+        id: [0; 33],
+    };
+}
+
+mod phase;
+impl Event {
     fn valid(&self) -> bool {
         (SHOT_START..=END).contains(&self.phase)
             && (self.flags == 0 || (self.flags == START_READY && self.phase == SHOT_START))
@@ -128,8 +142,44 @@ impl Event {
     }
 }
 
-use crate::id_adapter::shot_id;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "scale-host",
+    feature = "timer-probe-host"
+))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_cycle_timer(
+    observer: &mut Observer,
+    cycle: &crate::snapshots::Cycle,
+    live: &crate::snapshots::Live,
+    drive: &crate::snapshots::DriveTelemetry,
+    at: u64,
+) {
+    if live.phase == crate::recorder::constants::LIVE_IDLE && live.completed.available == 0 {
+        return;
+    }
+    let mut event = Event::EMPTY;
+    if !phase::Phase::read(cycle, live, drive, observer, at).apply(observer, &mut event) {
+        return;
+    }
+    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+    super::client::timer_event(
+        &event,
+        super::manager::SETUP_TIMEOUT_US,
+        super::manager::INVALID_STATE,
+    );
+    #[cfg(not(any(target_arch = "xtensa", feature = "scale-host")))]
+    {
+        unsafe extern "C" {
+            safe fn coffee_test_timer_submit(event: &Event);
+        }
+        coffee_test_timer_submit(&event);
+    }
+}
 
+// Isolated phase traces use strings from the host. Telemetry supplies a
+// complete fixed-width ID and calls the same state transition directly.
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_bookoo_timer_phase_observe(
     observer: Option<&mut Observer>,
@@ -149,75 +199,27 @@ pub unsafe extern "C" fn coffee_bookoo_timer_phase_observe(
     out: Option<&mut MaybeUninit<Event>>,
 ) -> bool {
     let Some(out) = out else { return false };
-    // The C contract clears even an output with no event.
-    let event = unsafe {
-        out.as_mut_ptr().write_bytes(0, 1);
-        out.assume_init_mut()
-    };
+    let event = out.write(Event::EMPTY);
     let Some(o) = observer else { return false };
-    let Some(id) = (unsafe { shot_id(ptr) }) else {
+    let Some(id) = (unsafe { crate::id_adapter::shot_id(ptr) }) else {
         return false;
     };
-    if shot_start == 0 {
-        return false;
+    phase::Phase {
+        id: &id,
+        epoch,
+        live,
+        pending,
+        observed,
+        shot_start,
+        preinfusion,
+        failure,
+        has_normal,
+        normal,
+        has_end,
+        end,
+        qualified,
     }
-    if o.active == 0 || o.epoch != epoch || o.shot_start != shot_start || name(&o.id) != name(&id) {
-        *o = Observer {
-            epoch,
-            shot_start,
-            phase_start: 0,
-            active: 1,
-            reset_sent: 0,
-            started: 0,
-            ended: 0,
-            provisional: 0,
-            id,
-        };
-    }
-    if pending {
-        o.provisional = 1;
-    }
-    if o.ended != 0 {
-        return false;
-    }
-    let normal_ready = failure == 0 && has_normal && (shot_start..=observed).contains(&normal);
-    if has_end && end != 0 {
-        o.ended = 1;
-        if o.reset_sent == 0 || (o.started != 0 && end < o.phase_start) {
-            return false;
-        }
-        event.phase = END;
-        event.boundary = end;
-        event.at = end;
-    } else if live && o.reset_sent == 0 {
-        if pending || observed == 0 || (o.provisional == 0 && !qualified) {
-            return false;
-        }
-        o.reset_sent = 1;
-        event.phase = SHOT_START;
-        event.boundary = shot_start;
-        event.at = observed.max(shot_start);
-        if !preinfusion || normal_ready {
-            event.flags = START_READY;
-            if preinfusion {
-                event.boundary = normal;
-            }
-            o.started = 1;
-            o.phase_start = event.at;
-        }
-    } else if live && o.started == 0 && preinfusion && normal_ready {
-        o.started = 1;
-        o.phase_start = observed;
-        event.phase = NORMAL_BREW;
-        event.boundary = normal;
-        event.at = observed;
-    } else {
-        return false;
-    }
-    event.epoch = epoch;
-    event.shot_start = shot_start;
-    event.id = o.id;
-    true
+    .apply(o, event)
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -270,16 +272,7 @@ impl Queue {
         }
         let slot = self.events.get_mut(self.head as usize)?;
         let event = *slot;
-        *slot = Event {
-            phase: 0,
-            flags: 0,
-            reserved: [0; 2],
-            epoch: 0,
-            shot_start: 0,
-            boundary: 0,
-            at: 0,
-            id: [0; 33],
-        };
+        *slot = Event::EMPTY;
         self.head = (self.head + 1) % 8;
         self.count -= 1;
         Some(event)

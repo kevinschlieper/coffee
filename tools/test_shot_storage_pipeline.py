@@ -2048,9 +2048,6 @@ static uint32_t s_control_path_owner_id;
 static uint64_t s_control_now_us;
 static uint32_t s_preinfusion_stop_calls;
 void pump_strength_notify_worker() { ++s_pump_worker_wakes; }
-bool coffee_ble_brew_timer_event(const coffee_bookoo_timer_event_t *event) {
-    return coffee_scale_timer_event(event, 5000000, 0x103);
-}
 static uint32_t s_cancelled_auto_stop_owner = 0;
 extern "C" bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id) {
     s_cancelled_auto_stop_owner = owner_id;

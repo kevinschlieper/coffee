@@ -35,6 +35,8 @@ record-host = []
 dimmer-host = ["record-host"]
 # Exercise sensor admission with the native nonblocking queue adapter.
 sensor-host = []
+# Inspect the events produced by the real shot observer without a radio.
+timer-probe-host = []
 # Link the retained display frame to a host canvas and mutex.
 screen-host = ["capture-host", "status-host"]
 # Feed real UART activity to display and update workers through the queue adapter.

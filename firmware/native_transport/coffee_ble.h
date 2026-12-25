@@ -23,8 +23,6 @@ typedef struct {
     uint64_t sample_received_us;
 } coffee_ble_output_stop_snapshot_t;
 
-/* Bounded, nonblocking telemetry-to-manager handoff. */
-bool coffee_ble_brew_timer_event(const coffee_bookoo_timer_event_t *event);
 bool coffee_ble_output_stop_snapshot(
     coffee_ble_output_stop_snapshot_t *snapshot);
 

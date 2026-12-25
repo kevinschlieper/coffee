@@ -1,7 +1,3 @@
-bool coffee_ble_brew_timer_event(const coffee_bookoo_timer_event_t *event) {
-    return coffee_scale_timer_event(event, COFFEE_BLE_MTU_SETUP_TIMEOUT_US, ESP_ERR_INVALID_STATE);
-}
-
 bool coffee_scale_request_queue_ready(void) {
     return request_queue != NULL;
 }

@@ -2,7 +2,9 @@
 //! borrowed only while the caller holds the lock, until the next mutation.
 use super::recipes::Recipes;
 use crate::snapshots::RecipeEvent;
-use crate::snapshots::{RecipeSlot, RecipeStatus, Snapshot};
+#[cfg(not(target_arch = "xtensa"))]
+use crate::snapshots::RecipeSlot;
+use crate::snapshots::{RecipeStatus, Snapshot};
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]

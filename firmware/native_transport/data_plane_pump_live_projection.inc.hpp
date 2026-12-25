@@ -64,40 +64,6 @@ void publish_shot_live_status(TelemetryState *state) {
           shot_live.phase == COFFEE_SHOT_LIVE_TAIL)))
         coffee_data_plane_control_owner_wake();
 
-    const bool current_shot = shot_live.phase != COFFEE_SHOT_LIVE_IDLE;
-    const char *timer_shot_id = current_shot ? shot_live.shot_id :
-        (shot_live.completed.available ? shot_live.completed.shot_id : "");
-    const uint64_t timer_shot_start_us = current_shot ?
-        shot_live.start_monotonic_us : state->bookoo_timer_phase.shot_start_us;
-    const uint64_t timer_machine_end_us = current_shot ?
-        shot_live.machine_end_us : shot_live.completed.machine_end_us;
-    const bool timer_has_machine_end = current_shot ?
-        shot_live.has_machine_end != 0U :
-        shot_live.completed.available && timer_machine_end_us != 0U;
-    const bool matching_preinfusion = current_shot && pump.shot_active &&
-        strcmp(pump.shot_id, shot_live.shot_id) == 0 && pump.preinfusion_enabled;
-    // Native START follows cleaning qualification, so there may never be a
-    // provisional recorder shot. Wait for its pump owner before interpreting
-    // preinfusion_enabled; the initial empty owner is not a no-preinfusion recipe.
-    const bool native_start_qualified = current_shot &&
-        state->cycle->native_shot_timer_owned &&
-        state->cycle->native_shot_start_us == timer_shot_start_us;
-    const bool timer_pump_ready = !native_start_qualified ||
-        (pump.shot_active && strcmp(pump.shot_id, shot_live.shot_id) == 0);
-    const uint64_t cleaning_brew_rise_us = state->cycle->cleaning.brew_rise_us;
-    const bool cleaning_qualification_pending =
-        cleaning_brew_rise_us != 0U && !state->cycle->cleaning.active;
-    coffee_bookoo_timer_event_t timer_event = {};
-    if (coffee_bookoo_timer_phase_observe(&state->bookoo_timer_phase,
-            timer_shot_id, state->cycle->run.lifecycle_epoch,
-            current_shot && shot_live.phase == COFFEE_SHOT_LIVE_MACHINE &&
-                !state->cycle->cleaning.active && timer_pump_ready,
-            cleaning_qualification_pending, captured_us,
-            timer_shot_start_us, matching_preinfusion,
-            shot_live.preinfusion.failure_reason,
-            shot_live.preinfusion.has_normal_brew_start_us != 0U,
-            shot_live.preinfusion.normal_brew_start_us,
-            timer_has_machine_end, timer_machine_end_us,
-            native_start_qualified, &timer_event))
-        (void)coffee_ble_brew_timer_event(&timer_event);
+    coffee_cycle_timer(&state->bookoo_timer_phase, &state->cycle,
+                       &shot_live, &pump, captured_us);
 }

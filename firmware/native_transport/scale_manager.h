@@ -1,4 +1,6 @@
 #pragma once
+#define COFFEE_RADIO_SETUP_TIMEOUT_US 5000000ULL
+#define COFFEE_RADIO_INVALID_STATE 259
 #include "bookoo_scale.h"
 #include "bookoo_scale_gatt.h"
 
