@@ -125,7 +125,12 @@ FLOW = {"coffee_flow_restore", "coffee_flow_set"}
 # Generated command submission includes the state and control locks,
 # the pump wake after preemption, and the queue handoff.
 WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_stop_workers"}
-IO_CLIENTS = (xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT)
+# These callbacks run outside the manager task. Check each synchronous
+# path including queue access and notification. The caller must supply
+# the space at entry, including when that caller is the NimBLE host.
+RADIO_INGRESS = {"coffee_scale_receive", "coffee_scale_queue_callback",
+                 "coffee_scale_scan", "coffee_scale_select"}
+IO_CLIENTS = (xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
               | HISTORY | FLOW | WORKSPACE | {"coffee_command_submit",
                   "coffee_scale_admit_tare_locked", "coffee_submit_scale_quality"})
 # The two ordinary restart branches share the existing platform graph.
