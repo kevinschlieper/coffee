@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 213 | 1,039 | 77 | 136 | 3,486 | 177 |
-| Bluetooth diagnostics | 234 | 1,069 | 88 | 146 | 3,515 | 187 |
+| Standard | 221 | 1,049 | 84 | 137 | 3,493 | 179 |
+| Bluetooth diagnostics | 242 | 1,079 | 95 | 147 | 3,522 | 189 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -1023,26 +1023,33 @@ workspace must supply that space in addition to its live VM frames.
 Reading the raw history counters alone reaches 192 bytes.
 
 On cold boot the verifier checks the 16 KiB task allocation. The
-`mp_task` and `coffee_machine_boot` frames retain 80 bytes when
+`mp_task` and `coffee_machine_boot` frames retain 128 bytes when
 [UART startup](../firmware/rust/transport/lifecycle/startup.rs) takes
 the profile result. The Rust entry uses 160 bytes internally.
 The complete call from that point, including both callers, uses
-2,384 of 15,824 bytes. This includes allocation, capture
+2,432 of 15,824 bytes. This includes allocation, capture
 restore, the port reservation and supervisor creation. The new
 supervisor has its own stack. Earlier LittleFS reads and hashing
-are outside this bound. The profile decoder has a separate check.
+are outside this bound. The earlier loader check follows the compiled
+Rust edge to the decoder and counts the entire 784-byte loader peak.
 
 | Boot operation | Peak including callers |
 | --- | ---: |
-| Restore capture preference | 2,384 |
-| Claim UARTs | 272 |
-| Create supervisor | 512 |
-| Release UARTs on creation failure | 256 |
+| Check whether a profile is needed | 160 |
+| Validate and publish the hardware profile | 912 |
+| Restore capture preference | 2,432 |
+| Claim UARTs | 320 |
+| Create supervisor | 560 |
+| Release UARTs on creation failure | 304 |
 
 The verifier requires direct calls to all seven [platform operations](../firmware/native_transport/coffee_uart_boot.inc.h)
-and to the capture restore entry. Each row includes the 32-byte
+and to the capture restore entry. The last four rows include the 32-byte
 Rust boot frame. Reducing the recorded caller cost and the claim
 total together fails the check even if the longest path is unchanged.
+
+The [CPU snapshot](../firmware/rust/cpu.rs) uses 144 bytes in Rust
+and 480 including allocation and FreeRTOS collection. The VM boxes
+the detached rows after that call returns.
 
 The [combined status reader](../firmware/rust/storage/status_adapter.rs)
 uses 96 bytes internally and 192 bytes including queue and
@@ -1204,22 +1211,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225150127` was built from `502c80b152114dc88b31c61b399c27cb9168dc9e`.
+Firmware `20261225154938` was built from `7b6aa3abde9edccbfcf452c11221be788478011b`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `e0d676a6e05d866ae0629e4da954c8f8ca692ebf991c109b42d934571bd9a8d2` |
-| `stack-checks/result.json` | `7d1d978eae9566fb48658a2390de2d844e977dc353e8558933c7313e2a193fd4` |
-| `recovery.elf` | `02601b0af6c99a528e95252aaee555697b7983c67e16a239aab466128ac9d574` |
-| `stack-checks/recovery/result.json` | `0c8ff557928426694df488d0853f7a0588cf25e8c3fbf42ee8cb09d92aa2df0f` |
+| `micropython.elf` | `09b5a40a6e410c203f9e1cddf864207e429a3383f01662d9a2d94b4fae131842` |
+| `stack-checks/result.json` | `5ed9f040189470af894b81f6e7a50576b400ff23319b437b74b5520c97544d20` |
+| `recovery.elf` | `eb627a60039df0abfab7581e2bfc73aff5bbd0a294b4a9aa3a3fd46de13f87be` |
+| `stack-checks/recovery/result.json` | `a900f63e155b953b873187b7b5a2c2f645b6c2a71ee87ecef72f5f2ad2274c24` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225150103` was built from `d315ae2078a6f0a03f77a92ffb92090069018ba9`.
+Firmware `20261225154925` was built from `39e18a46b66bf73e0159191202f2f2212cfd612c`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `0ab125f3fa12c52e3a189b8214f2840ab24c342bbb25fd72f0705df56c01b5eb` |
-| `stack-checks/result.json` | `9bb98ed9b23cbb97addfc907df8cccb43cba98e468f70c64562e5d50af751d49` |
-| `recovery.elf` | `e1e170fd4b066b80f1420da3ed4a8a1fa5a7a0beed103140adebe437a2c3c8e3` |
-| `stack-checks/recovery/result.json` | `4730c68ca31c25a2e609c65b53f84e37aee542878ccfc0adde204816eb063c43` |
+| `micropython.elf` | `03462bbca60023c0a40fd7e05916b1aceec1c043eaa18a886c88ab24cbf487f6` |
+| `stack-checks/result.json` | `c10c975efe749885309d4fe9979ca35fe4f17f1b39be3941a92f8c49f71f96b8` |
+| `recovery.elf` | `7b167eec4a0fe6c9d60c50fab2701a9420b1498c5eecd0a952355e8c52cc5975` |
+| `stack-checks/recovery/result.json` | `64c7d5220585a1471a7b3e332aa91f028c8adf849ddebc3277b005f4b9cb231f` |

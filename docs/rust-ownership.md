@@ -7,8 +7,11 @@ no Rust allocator. The platform allocates queues, task stacks, PSRAM
 workspaces and driver objects on request.
 
 Before the interpreter starts, the [platform](../firmware/native_transport/coffee_uart_boot.inc.h)
-reads the hardware profile and passes its result to [Rust](../firmware/rust/transport/lifecycle/startup.rs).
-A missing or invalid profile stops UART startup. Rust requests the
+reads and hashes the hardware profile. The [Rust loader](../firmware/rust/transport/profile_adapter.rs)
+checks the bounded input and publishes both port configurations and the
+profile revision together. Failed reads leave the slot empty for retry.
+The driver releases the file buffer before [UART startup](../firmware/rust/transport/lifecycle/startup.rs).
+The published profile survives workspace replacement. Rust requests the
 control core, event group and locks, then restores capture settings.
 It reserves both ports together and makes the pair available before
 starting the supervisor. The supervisor may be running when the
@@ -183,8 +186,9 @@ The [UART supervisor](../firmware/rust/transport/lifecycle/port.rs) allocates
 the start and completion semaphores before spawning each worker. If
 creation fails, it frees the semaphores it allocated. A parked worker
 waits for its next grant across session cleanup. A timed-out join keeps the grant
-and both queues intact. Command admission reads the published worker
-mask under the same lock as the queue handles.
+and both queues intact. The [run owner](../firmware/rust/transport/run.rs)
+publishes the supervisor phase and worker mask. Command admission checks
+the phase, generation and worker lease under the queue handle lock.
 
 The [control core](../firmware/rust/control/mod.rs) derives both UART
 routes while it still holds the control lock. Rust publishes them together
@@ -867,10 +871,13 @@ The [clock owner](../firmware/rust/clock.rs) handles network changes,
 time synchronization and recovery from startup errors. The driver runs
 the selected operation on the TCP/IP thread.
 
-The UART supervisor and device diagnostics still need a native ownership
-review. The combined replay below covers the shot path. Separate host
-witnesses cover radio, touch and rendering. Board timing and physical VM
-restarts need CoreS3 validation.
+The [CPU sampler](../firmware/rust/cpu.rs) owns the role assignments and
+a single reusable collection buffer. A nested request cannot overwrite
+the rows during boxing. Release and VM teardown both end the loan.
+The [supervisor replay](../tools/native_transport/uart_scheduler.h) faults
+and restarts an actual port pair. The combined shot now includes the
+panel, touch and BLE workers. Storage scheduling in this trace, diagnostic
+state and the remaining VM transfers are under review.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan
@@ -955,13 +962,19 @@ snapshot and epoch survive both the stale handoff and its cancellation.
 It also covers generation wrap and reattachment on the same run. The [latency tests](../tools/test_runtime_profile.py)
 exercise the production histogram at its bucket and saturation limits.
 
-The [combined replay](../tools/test_shot_storage_pipeline.py) links
-the production Rust startup, UART, telemetry, brew, signal, pump, scale
-status, timer, recorder and storage owners with the native adapters and
-SQLite. It does not link MicroPython. Two schedules allow the telemetry
-worker to observe detachment separately or after reattachment. The [radio harness](../tools/native_transport/scale_machine.c)
-supplies the clock and locks. Rust admits the brew timer request and
-the replay checks the command in the real timer queue. The [UART replay](../tools/native_transport/uart_replay.h)
+The [combined replay](../tools/test_shot_storage_pipeline.py) links the
+Rust owners, native adapters and SQLite without MicroPython. Two schedules
+let telemetry observe detachment separately or after reattachment.
+The [radio harness](../tools/native_transport/scale_machine.c) substitutes
+NimBLE operations and feeds packets through the subscription. The Rust
+manager handles discovery, connection, descriptor writes, verification
+of the automatic tare and notifications at 8 Hz. A stale generation cannot
+enter the sample stream. The recorder waits for stable weight after the
+machine stops and persists 36.00 g.
+The [panel replay](../tools/native_transport/panel_replay.hpp) rotates the
+display during a press, checks the pause acknowledgement, rejects a
+stale layout and checks the touch cursor after three overwritten events.
+The [UART replay](../tools/native_transport/uart_replay.h)
 uses both worker directions. The event cursor resumes at sequence seven
 after six Gicar frames. The seventh event is an unchanged LCC frame
 split across the handoff. Five more Gicar frames restore fresh stop
