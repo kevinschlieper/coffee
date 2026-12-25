@@ -6,8 +6,20 @@ use crate::{
     retained_adapter as rtc,
     snapshots::{PANIC_CONTEXT_FLAG_CANDIDATE as CANDIDATE, PanicContext},
 };
+#[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
+pub(crate) mod timeout;
 const NONE: u8 = u8::MAX;
 const _: () = assert!(size_of::<PanicContext>() == 256);
+
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "watch-host",
+    feature = "startup-host"
+))]
+fn generation(c: &PanicContext) -> u32 {
+    let [b0, b1, b2, b3, ..] = c.reserved;
+    u32::from_le_bytes([b0, b1, b2, b3])
+}
 
 fn label(bytes: &[u8]) -> bool {
     bytes.iter().all(|&b| (b' '..=b'~').contains(&b))
@@ -34,8 +46,8 @@ pub(crate) fn candidate(expected: &Id, tx: Option<&mut Id>) -> Option<(u32, u8)>
     if let Some(out) = tx {
         *out = c.transaction_id;
     }
-    let [b0, b1, b2, b3, slot, ..] = c.reserved;
-    let trial = u32::from_le_bytes([b0, b1, b2, b3]);
+    let slot = c.reserved[4];
+    let trial = generation(&c);
     Some((trial, if trial != 0 && slot < 2 { slot } else { NONE }))
 }
 

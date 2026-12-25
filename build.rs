@@ -45,6 +45,7 @@ const HEADERS: &[&str] = &[
 ];
 
 const RECORDS: &[(&str, &str)] = &[
+    ("panic_record", "PanicRecord"),
     ("panic_context", "PanicContext"),
     ("meter_view", "MeterView"),
     ("rx_frame", "RxFrame"),
@@ -717,6 +718,8 @@ fn main() {
     )
     .unwrap();
     for key in [
+        "PANIC_FLAG_BOOT_TIMEOUT",
+        "PANIC_WRITING_MAGIC",
         "PANIC_CONTEXT_FLAG_CANDIDATE",
         "PANIC_CONTEXT_FLAG_RUNNING",
         "BREW_OWNER_ID",

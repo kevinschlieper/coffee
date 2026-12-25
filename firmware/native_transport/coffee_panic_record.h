@@ -135,8 +135,11 @@ extern volatile coffee_panic_region_t coffee_panic_region;
 
 bool coffee_rtc_context_read(coffee_panic_context_t *out);
 bool coffee_rtc_context_commit(const coffee_panic_context_t *next);
-bool coffee_panic_record_boot_timeout(uint32_t elapsed_ms,
-                                      uint32_t deadline_ms);
+uint8_t coffee_rtc_slot_read(uint32_t index, coffee_panic_record_t *out,
+                             uint32_t *trial_generation);
+bool coffee_rtc_timeout_commit(uint32_t selected, uint32_t expected_commit,
+                               uint32_t expected_checksum, uint32_t generation,
+                               uint32_t elapsed_ms, uint32_t deadline_ms);
 bool coffee_panic_record_running(const char *release, size_t release_len,
                                  const char *runtime, size_t runtime_len,
                                  const char *version, size_t version_len);

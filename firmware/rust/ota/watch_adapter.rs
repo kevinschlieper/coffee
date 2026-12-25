@@ -16,7 +16,6 @@ unsafe extern "C" {
     safe fn coffee_watch_delete();
     safe fn coffee_watch_refused();
     safe fn coffee_watch_expired();
-    safe fn coffee_panic_record_boot_timeout(elapsed: u32, limit: u32) -> bool;
     safe fn esp_restart();
 }
 
@@ -39,7 +38,7 @@ pub(super) fn expired() {
     coffee_watch_expired();
 }
 pub(super) fn record(elapsed: u32, limit: u32) {
-    coffee_panic_record_boot_timeout(elapsed, limit);
+    crate::retained::timeout::record(elapsed, limit);
 }
 #[inline(always)]
 pub(super) fn restart() {

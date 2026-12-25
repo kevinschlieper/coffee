@@ -43,9 +43,65 @@ unsafe extern "C" fn coffee_panic_record_running(
     }
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
+pub(super) fn slot(index: u32) -> (crate::snapshots::PanicRecord, bool, Option<u32>) {
+    use crate::snapshots::PanicRecord;
+    unsafe extern "C" {
+        fn coffee_rtc_slot_read(
+            index: u32,
+            record: &mut MaybeUninit<PanicRecord>,
+            trial: &mut u32,
+        ) -> u8;
+    }
+    let mut record = MaybeUninit::uninit();
+    let mut trial = 0;
+    // SAFETY: the two core slots are always copied in full, even if the
+    // checksum or commit word subsequently fails validation.
+    unsafe {
+        let status = coffee_rtc_slot_read(index, &mut record, &mut trial);
+        (
+            record.assume_init(),
+            status != 0,
+            (status == 2).then_some(trial),
+        )
+    }
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
+pub(super) fn save_timeout(
+    slot: crate::retained::timeout::Slot,
+    generation: u32,
+    elapsed: u32,
+    limit: u32,
+) -> bool {
+    unsafe extern "C" {
+        safe fn coffee_rtc_timeout_commit(
+            index: u32,
+            commit: u32,
+            checksum: u32,
+            generation: u32,
+            elapsed: u32,
+            limit: u32,
+        ) -> bool;
+    }
+    coffee_rtc_timeout_commit(
+        slot.index,
+        slot.commit,
+        slot.checksum,
+        generation,
+        elapsed,
+        limit,
+    )
+}
+
 #[cfg(all(feature = "watch-host", not(target_arch = "xtensa")))]
 mod witness {
     use crate::{client::Id, retained};
+
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_test_timeout(elapsed: u32, deadline: u32) -> bool {
+        retained::timeout::record(elapsed, deadline)
+    }
 
     #[unsafe(no_mangle)]
     extern "C" fn coffee_test_stage(tx: &Id, release: &Id, generation: u32, slot: u8) -> bool {

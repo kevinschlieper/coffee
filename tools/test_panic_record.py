@@ -40,6 +40,7 @@ _C_HARNESS = r'''
 #include <stdio.h>
 #include <string.h>
 
+bool coffee_test_timeout(uint32_t, uint32_t);
 bool coffee_test_stage(const char *, const char *, uint32_t, uint8_t);
 bool coffee_test_candidate(const char *, char *, uint32_t *, uint8_t *);
 
@@ -302,7 +303,7 @@ int main(int argc, char **argv) {
     memcpy(&current_trial_panic,
            (const void *)&coffee_panic_region.records[0],
            sizeof(current_trial_panic));
-    if (!coffee_panic_record_boot_timeout(150120U, 150000U) ||
+    if (!coffee_test_timeout(150120U, 150000U) ||
         memcmp(&current_trial_panic,
                (const void *)&coffee_panic_region.records[0],
                sizeof(current_trial_panic)) != 0 ||
@@ -311,6 +312,10 @@ int main(int argc, char **argv) {
     coffee_panic_record_t timeout_record;
     memcpy(&timeout_record, (const void *)&coffee_panic_region.records[1],
            sizeof(timeout_record));
+    // A repeat observation is idempotent and keeps the first deadline.
+    if (!coffee_test_timeout(151000, 150000) ||
+        memcmp(&timeout_record, (const void *)&coffee_panic_region.records[1],
+               sizeof(timeout_record)) != 0) return 48;
     coffee_panic_record_capture(1, 4, COFFEE_PANIC_FLAG_ABORT,
         0x40022222, 0x3fc20000, 0x40006666, 0x00060025,
         3, 0x3fcb0000, 0x40022222, 9);
@@ -344,7 +349,7 @@ int main(int argc, char **argv) {
            sizeof(old_record));
     if (!coffee_test_stage(
             candidate_transaction, candidate_release, 118U, 0U) ||
-        !coffee_panic_record_boot_timeout(150100U, 150000U) ||
+        !coffee_test_timeout(150100U, 150000U) ||
         (coffee_panic_region.records[0].flags &
          COFFEE_PANIC_FLAG_BOOT_TIMEOUT) == 0U ||
         memcmp(&old_record, (const void *)&coffee_panic_region.records[1],
@@ -363,7 +368,7 @@ int main(int argc, char **argv) {
         0x40066666, 0x3fc60000, 0x4000aaaa, 0x00060025,
         3, 0x3fcf0000, 0x40066666, 13);
     memcpy(full_region, (const void *)&coffee_panic_region, sizeof(full_region));
-    if (coffee_panic_record_boot_timeout(150000U, 150000U) ||
+    if (coffee_test_timeout(150000U, 150000U) ||
         memcmp(full_region, (const void *)&coffee_panic_region,
                sizeof(full_region)) != 0) return 43;
 
@@ -377,7 +382,7 @@ int main(int argc, char **argv) {
         3, 0x3fd00000, 0x40077777, 14);
     coffee_panic_region.records[0].commit = COFFEE_PANIC_WRITING_MAGIC;
     memcpy(full_region, (const void *)&coffee_panic_region, sizeof(full_region));
-    if (coffee_panic_record_boot_timeout(150120U, 150000U) ||
+    if (coffee_test_timeout(150120U, 150000U) ||
         memcmp(full_region, (const void *)&coffee_panic_region,
                sizeof(full_region)) != 0) return 45;
     for (size_t index = 0; index < COFFEE_PANIC_RTC_BYTES; ++index)
@@ -896,9 +901,10 @@ coffee_usb_ota_poc_lookup_t seed_slots(coffee_usb_ota_poc_record_t *record) {
     *record = boot_record;
     return COFFEE_USB_OTA_POC_LOOKUP_PRESENT;
 }
+static coffee_panic_context_t retained;
 bool coffee_rtc_context_read(coffee_panic_context_t *out) {
-    (void)out;
-    return false;
+    *out = retained;
+    return retained.generation != 0;
 }
 bool coffee_rtc_context_commit(const coffee_panic_context_t *next) {
     assert(!strcmp(next->transaction_id, other) && !strcmp(next->release_id, coffee_release_payload_id));
@@ -907,6 +913,7 @@ bool coffee_rtc_context_commit(const coffee_panic_context_t *next) {
     memcpy(&generation, next->reserved, sizeof(generation));
     assert(generation == boot_record.generation && next->reserved[4] == 1);
     ++stamped;
+    if (rtc_ok) retained = *next;
     return rtc_ok;
 }
 static void candidate(const char *identity, bool fail_boot) {
@@ -939,7 +946,15 @@ void vTaskDelay(uint32_t delay) {
     now += delay*1000;
     if (healthy) pending=false;
 }
-bool coffee_panic_record_boot_timeout(uint32_t elapsed, uint32_t timeout) {
+uint8_t coffee_rtc_slot_read(uint32_t index, coffee_panic_record_t *out, uint32_t *trial) {
+    assert(index < 2);
+    (void)trial;
+    *out = (coffee_panic_record_t){0};
+    return 0;
+}
+bool coffee_rtc_timeout_commit(uint32_t index, uint32_t commit, uint32_t checksum,
+                               uint32_t generation, uint32_t elapsed, uint32_t timeout) {
+    assert(index == 0 && !commit && !checksum && generation == retained.generation);
     assert(elapsed==150120 && timeout==150000 && !saved);
     saved=true;
     return false; // Failed RTC write must not defeat rollback.

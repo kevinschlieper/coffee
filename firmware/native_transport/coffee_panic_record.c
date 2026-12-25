@@ -363,32 +363,23 @@ static void IRAM_ATTR copy_record_identity(
     }
 }
 
-static bool IRAM_ATTR record_has_candidate_identity(
-    volatile const coffee_panic_record_t *record,
-    volatile const coffee_panic_context_t *context) {
-    for (size_t index = 0; index < sizeof(record->transaction_id); ++index) {
-        if (record->transaction_id[index] != context->transaction_id[index]) {
-            return false;
-        }
-        if (context->transaction_id[index] == '\0') break;
+// Copy before validating so that the reader never follows a live RTC
+// pointer while choosing a slot. Return the decoded extension kind.
+uint8_t coffee_rtc_slot_read(uint32_t index, coffee_panic_record_t *out,
+                             uint32_t *trial_generation) {
+    if (index >= COFFEE_PANIC_RECORD_COUNT) {
+        *out = (coffee_panic_record_t){0};
+        return 0;
     }
-    for (size_t index = 0; index < sizeof(record->release_id); ++index) {
-        if (record->release_id[index] != context->release_id[index]) return false;
-        if (context->release_id[index] == '\0') break;
-    }
-    return true;
-}
-
-static bool IRAM_ATTR timeout_extension_matches(
-    volatile const coffee_panic_record_t *record, uint32_t generation) {
-    volatile const uint8_t *extension = record->reserved;
-    return extension_header_matches(extension,
-               COFFEE_PANIC_EXTENSION_TIMEOUT_VERSION,
-               COFFEE_PANIC_EXTENSION_TIMEOUT_BYTES,
-               COFFEE_PANIC_EXTENSION_FLAG_BOOT_TIMEOUT) &&
-           extension_read_u32(
-               extension, COFFEE_PANIC_EXTENSION_TIMEOUT_GENERATION_OFFSET) ==
-               generation;
+    *out = coffee_panic_region.records[index];
+    if (!record_valid(out)) return 0;
+    if (!extension_header_matches(out->reserved,
+            COFFEE_PANIC_EXTENSION_TIMEOUT_VERSION,
+            COFFEE_PANIC_EXTENSION_TIMEOUT_BYTES,
+            COFFEE_PANIC_EXTENSION_FLAG_BOOT_TIMEOUT)) return 1;
+    *trial_generation = extension_read_u32(out->reserved,
+        COFFEE_PANIC_EXTENSION_TIMEOUT_GENERATION_OFFSET);
+    return 2;
 }
 
 static void IRAM_ATTR extension_write_boot_timeout(
@@ -410,55 +401,15 @@ static void IRAM_ATTR extension_write_boot_timeout(
     panic_memory_barrier();
 }
 
-bool coffee_panic_record_boot_timeout(uint32_t elapsed_ms,
-                                      uint32_t deadline_ms) {
+bool coffee_rtc_timeout_commit(uint32_t selected, uint32_t expected_commit,
+                               uint32_t expected_checksum, uint32_t generation,
+                               uint32_t elapsed_ms, uint32_t deadline_ms) {
     volatile const coffee_panic_context_t *context = &coffee_panic_region.context;
-    if (deadline_ms == 0U || !context_valid() ||
-        (context->flags & COFFEE_PANIC_CONTEXT_FLAG_CANDIDATE) == 0U ||
-        context->transaction_id[0] == '\0' || context->release_id[0] == '\0') {
-        return false;
-    }
-
-    int free_slot = -1;
-    int old_slot = -1;
-    uint32_t oldest_context_generation = UINT32_MAX;
-    bool matching_timeout = false;
-    for (uint32_t index = 0; index < COFFEE_PANIC_RECORD_COUNT; ++index) {
-        volatile coffee_panic_record_t *record = &coffee_panic_region.records[index];
-        if (!record_valid(record)) {
-            if (record->commit == COFFEE_PANIC_WRITING_MAGIC) continue;
-            if (free_slot < 0) free_slot = (int)index;
-            continue;
-        }
-        if (record_has_candidate_identity(record, context)) {
-            if ((record->flags & COFFEE_PANIC_FLAG_BOOT_TIMEOUT) != 0U &&
-                record->context_generation == context->generation &&
-                timeout_extension_matches(record,
-                    context_trial_poc_generation(context))) {
-                matching_timeout = true;
-            } else if ((record->flags & COFFEE_PANIC_FLAG_BOOT_TIMEOUT) != 0U &&
-                       record->context_generation != context->generation) {
-                if (old_slot < 0 ||
-                    record->context_generation < oldest_context_generation) {
-                    old_slot = (int)index;
-                    oldest_context_generation = record->context_generation;
-                }
-            }
-            // A non-timeout record with this candidate identity is a genuine
-            // panic; never replace it with a boot-timeout report.
-            continue;
-        }
-        if (old_slot < 0 || record->context_generation < oldest_context_generation) {
-            old_slot = (int)index;
-            oldest_context_generation = record->context_generation;
-        }
-    }
-    if (matching_timeout) return true;
-    const int selected = free_slot >= 0 ? free_slot : old_slot;
-    if (selected < 0) return false;
-
-    volatile coffee_panic_record_t *record =
-        &coffee_panic_region.records[(size_t)selected];
+    if (selected >= COFFEE_PANIC_RECORD_COUNT || !context_valid() ||
+        context->generation != generation) return false;
+    volatile coffee_panic_record_t *record = &coffee_panic_region.records[selected];
+    if (record->commit != expected_commit || record->checksum != expected_checksum ||
+        expected_commit == COFFEE_PANIC_WRITING_MAGIC) return false;
     record->commit = COFFEE_PANIC_WRITING_MAGIC;
     panic_memory_barrier();
     record->magic = COFFEE_PANIC_RECORD_MAGIC;
