@@ -231,8 +231,7 @@ extern "C" void coffee_start_publish(void *queue) {
 extern "C" bool coffee_start_gate() { return true; }
 extern "C" bool coffee_start_reader(void *context) { return context != nullptr; }
 extern "C" bool coffee_start_wait() { return true; }
-extern "C" bool coffee_start_touch() { return true; }
-extern "C" void coffee_start_touch_ready(bool ok) { s_status.touch_input_available = ok; }
+extern "C" void *coffee_start_touch() { static int task; return &task; }
 extern "C" bool coffee_start_display() { return true; }
 extern "C" void *coffee_start_pump() { return &s_pump; }
 extern "C" bool coffee_start_pump_ready(void *task) {

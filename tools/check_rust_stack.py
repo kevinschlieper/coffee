@@ -137,7 +137,7 @@ DISPLAY_CAPTURE = {"coffee_data_plane_display_capture_" + op for op in (
 START_IO = {"coffee_start_" + op for op in (
     "initialize", "capture_lock", "ui_lock", "ring", "target",
     "reserve", "release", "bind", "unbind", "publish", "storage", "gate",
-    "reader", "wait", "touch", "touch_ready", "display", "pump", "pump_ready",
+    "reader", "wait", "touch", "display", "pump", "pump_ready",
     "heap", "failure",
 )} | {"coffee_data_plane_control_owner_wake_init",
      "coffee_display_capture_lock", "coffee_display_capture_unlock",
@@ -146,7 +146,7 @@ START_IO = {"coffee_start_" + op for op in (
 DIRECT_IMPORTS = {
     *START_IO,
     *DISPLAY_CAPTURE_IO, *DISPLAY_LAYOUT_IO,
-    "coffee_touch_available_locked", "coffee_touch_handle_locked", "coffee_touch_signal",
+    "coffee_touch_signal",
     *UART_BOOT_IO,
     *QUEUE,
     *SLOT_DRIVERS, *NVS_READ, *NVS_WRITE, "nvs_get_u64",
@@ -341,6 +341,7 @@ ROOTS = OTA_COMMON | {
     *DISPLAY_LAYOUT, "coffee_layout_snapshot", "coffee_layout_invalidate_locked",
     "coffee_layout_parse_begin", "coffee_layout_parse_end",
     "coffee_display_link", "coffee_display_compose", "coffee_display_next", "coffee_display_paint",
+    "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
     "coffee_touch_task", "coffee_touch_store_locked", "coffee_touch_read_locked",
     "coffee_data_plane_sound_settings_set", "coffee_data_plane_display_sleep_settings_set",
     "coffee_rotation_machine_locked",

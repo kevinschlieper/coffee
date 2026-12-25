@@ -155,7 +155,6 @@ TaskHandle_t s_pump_strength_task = nullptr;
 StaticSemaphore_t s_telemetry_startup_storage = {};
 SemaphoreHandle_t s_telemetry_startup = nullptr;
 TaskHandle_t s_display_task = nullptr;
-TaskHandle_t s_touch_task = nullptr;
 SemaphoreHandle_t s_display_capture_mutex = nullptr;
 SemaphoreHandle_t s_display_ui_mutex = nullptr;
 StaticSemaphore_t s_control_owner_wakeup_storage = {};
@@ -343,16 +342,12 @@ extern "C" bool coffee_start_wait() {
     return xSemaphoreTake(s_telemetry_startup, portMAX_DELAY) == pdTRUE;
 }
 
-extern "C" bool coffee_start_touch() {
-    return xTaskCreate(coffee_touch_task, "coffee_touch", 3072,
-                       const_cast<coffee_touch_driver_t *>(&touch_driver),
-                       tskIDLE_PRIORITY + 2, &s_touch_task) == pdPASS;
-}
-
-extern "C" void coffee_start_touch_ready(bool ready) {
-    portENTER_CRITICAL(&s_lock);
-    s_status.touch_input_available = ready;
-    portEXIT_CRITICAL(&s_lock);
+extern "C" void *coffee_start_touch() {
+    TaskHandle_t task = nullptr;
+    if (xTaskCreate(coffee_touch_task, "coffee_touch", 3072,
+                    const_cast<coffee_touch_driver_t *>(&touch_driver),
+                    tskIDLE_PRIORITY + 2, &task) != pdPASS) return nullptr;
+    return task;
 }
 
 extern "C" bool coffee_start_display() {

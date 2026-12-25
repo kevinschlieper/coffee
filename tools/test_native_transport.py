@@ -1962,10 +1962,6 @@ int main() {
         event_start = data_plane.index("void machine_event_store(")
         event_end = data_plane.index("\nvoid machine_event_push_gap(", event_start)
         event_producer = data_plane[event_start:event_end]
-        touch_start = data_plane.index(
-            "void touch_event_store(const coffee_touch_event_t *event)")
-        touch_end = data_plane.index('\nextern "C" int coffee_touch_service(', touch_start)
-        touch_producer = data_plane[touch_start:touch_end]
         witness = r'''
 #include "data_plane.h"
 #include "brew_observations.hpp"
@@ -2059,7 +2055,9 @@ extern "C" bool coffee_scale_enqueue_tare_locked(uint32_t, bool) {
     return false;
 }
 extern "C" void coffee_scale_publish(const coffee_scale_snapshot_t *, coffee_scale_snapshot_t *);
-''' + owner_api + event_producer + touch_producer + r'''
+static bool touch_locked;
+extern "C" void coffee_slot_lock(bool enter) { assert(enter != touch_locked); touch_locked = enter; }
+''' + owner_api + event_producer + r'''
 struct WaitState {
     pthread_mutex_t mutex;
     pthread_cond_t changed;
@@ -2144,7 +2142,7 @@ int main() {
     coffee_touch_event_t touch = {};
     touch.at_us = 1;
     verify_touch_commit_before_signal = true;
-    touch_event_store(&touch);
+    coffee_test_touch_commit(&touch);
     verify_touch_commit_before_signal = false;
     assert(touch_sequence_seen_at_signal == 1);
     assert(pthread_join(touch_waiter, nullptr) == 0 &&
@@ -2155,7 +2153,7 @@ int main() {
     verify_touch_commit_before_signal = true;
     for (uint8_t index = 0; index < 20; ++index) {
         touch.at_us = index + 1;
-        touch_event_store(&touch);
+        coffee_test_touch_commit(&touch);
     }
     verify_touch_commit_before_signal = false;
     assert(touch_sequence_seen_at_signal == 21);
@@ -2249,7 +2247,7 @@ int main() {
                 str(path),
                 # This witness drives scale publication and the wake latch.
                 # Unrelated NimBLE callback drivers are linked by the radio replay.
-                "-x", "none", *rust_link_args(feature="scale-host", discard_unused=True),
+                "-x", "none", *rust_link_args(feature="scale-host,screen-host", discard_unused=True),
                 "-o", str(binary)],
                 text=True, capture_output=True, check=False)
             self.assertEqual(built.returncode, 0, built.stderr)
@@ -6377,7 +6375,7 @@ int main() {
             touch_source = ROOT / "tools/native_transport/test_touch_event_ring.c"
             touch_command = [compiler, "-std=c99", "-Wall", "-Wextra", "-Werror",
                              "-I", str(CORE_DIR), str(touch_source),
-                             *rust_link_args(), "-o", str(touch_binary)]
+                             *rust_link_args(feature="screen-host", discard_unused=True), "-o", str(touch_binary)]
             touch_built = subprocess.run(touch_command, text=True,
                                          capture_output=True, check=False)
             self.assertEqual(touch_built.returncode, 0, touch_built.stderr)

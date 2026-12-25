@@ -46,24 +46,3 @@ extern "C" bool coffee_data_plane_display_rotation_initialize(
     portEXIT_CRITICAL(&s_lock);
     return accepted;
 }
-
-extern "C" bool coffee_data_plane_display_rotation_request(uint8_t rotation) {
-    portENTER_CRITICAL(&s_lock);
-    const auto result = coffee_rotation_request_locked(rotation, coffee_data_plane_started());
-    TaskHandle_t touch = result == COFFEE_ROTATION_NOTIFY ? s_touch_task : nullptr;
-    portEXIT_CRITICAL(&s_lock);
-    if (touch) xTaskNotifyGive(touch);
-    return result != COFFEE_ROTATION_REJECTED;
-}
-
-extern "C" bool coffee_data_plane_touch_events(
-    uint32_t after_sequence, uint8_t limit,
-    coffee_touch_event_batch_t *batch) {
-    if (batch == nullptr || limit == 0 ||
-        limit > COFFEE_TOUCH_EVENT_BATCH_MAX) return false;
-    portENTER_CRITICAL(&s_lock);
-    const bool result = coffee_touch_read_locked(
-        s_status.touch_input_available, after_sequence, limit, batch);
-    portEXIT_CRITICAL(&s_lock);
-    return result;
-}

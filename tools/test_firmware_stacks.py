@@ -840,10 +840,10 @@ class FirmwareReceiptTests(unittest.TestCase):
                         retry = next(pc for pc, fn in functions.items() if fn["name"] == io.WORKSPACE + "mount")
                         cycle["callees"].remove(retry)
                     elif change == "touch pause":
-                        caller = next(node for node in rust["platform"]["functions"].values()
-                                      if node["name"] == "coffee_touch_service")
                         poll = next(pc for pc, fn in rust["functions"].items()
                                     if fn["name"] == "coffee_rotation_poll_locked")
+                        caller = next(node for pc, node in rust["platform"]["functions"].items()
+                                      if pc in rust["functions"] and poll in node["callees"])
                         caller["callees"].remove(poll)
                     elif change == "teardown receipt":
                         # The driver install path dominates the total. Removing

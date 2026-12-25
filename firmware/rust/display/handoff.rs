@@ -18,6 +18,7 @@ pub(super) fn awake() -> bool {
     PANEL.load(Ordering::Acquire) == AWAKE
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 pub(super) fn sleeping() -> bool {
     PANEL.load(Ordering::Acquire) == ASLEEP
 }
@@ -26,6 +27,7 @@ pub(super) fn presented(awake: bool) {
     PANEL.store(if awake { AWAKE } else { ASLEEP }, Ordering::Release);
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 pub(super) fn press() {
     BUTTON.store(1, Ordering::Release);
 }

@@ -54,6 +54,12 @@ mod signature;
 #[cfg(any(test, target_arch = "xtensa", feature = "screen-host"))]
 mod sound;
 mod text;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use rotation_adapter::install_touch;
+#[cfg_attr(
+    not(any(target_arch = "xtensa", feature = "screen-host")),
+    allow(dead_code)
+)]
 mod touch;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 mod worker;

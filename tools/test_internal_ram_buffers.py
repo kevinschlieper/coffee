@@ -304,8 +304,8 @@ static TelemetryState *reader;
 static ShotStorage *storage;
 static unsigned storage_count, published, telemetry_count, touch_count, pump_count;
 static unsigned beginnings, started, ui_attempts, layouts, ring_calls;
-static unsigned waits, flushes, wakes, touches, target_reads, announcements;
-static bool bound, locked, have_target, ready_queues, touch_ready;
+static unsigned waits, flushes, wakes, target_reads, announcements;
+static bool bound, locked, have_target, ready_queues;
 enum class Fault { None, Capture, Ring, Wake, Storage, Gate, Reader, Display };
 static Fault failure_at;
 static unsigned rows;
@@ -340,7 +340,7 @@ extern "C" void coffee_startup_diagnostics_checkpoint(
         assert(have_target && !bound);
         ready_queues = true;
     } else if (!strcmp(stage, "touch_task_create_returned")) {
-        assert(!strcmp(status, "degraded") && error && wakes == 1 && !touch_ready);
+        assert(!strcmp(status, "degraded") && error && wakes == 1 && touch_count == 1);
         ++announcements;
     } else if (!strcmp(stage, "storage_task_created")) {
         assert(published == 1);
@@ -407,10 +407,9 @@ extern "C" bool coffee_start_reader(void *context) {
     return true;
 }
 extern "C" bool coffee_start_wait() { assert(telemetry_count && ++waits <= 2); return true; }
-extern "C" bool coffee_start_touch() { assert(flushes == 2); ++touch_count; return false; }
-extern "C" void coffee_start_touch_ready(bool ok) { touch_ready = ok; ++touches; }
+extern "C" void *coffee_start_touch() { assert(flushes == 2); ++touch_count; return nullptr; }
 extern "C" bool coffee_wake_ready() { return true; }
-extern "C" void coffee_wake_give() { assert(!locked && touches); ++wakes; }
+extern "C" void coffee_wake_give() { assert(!locked && touch_count); ++wakes; }
 extern "C" bool coffee_start_display() { assert(announcements); return failure_at != Fault::Display; }
 extern "C" void *coffee_start_pump() { ++pump_count; return nullptr; }
 extern "C" bool coffee_start_pump_ready(void *task) { assert(!task); return false; }
@@ -429,7 +428,7 @@ int main() {
     assert(!start(Fault::Ring) && !strcmp(failure, "machine event PSRAM ring"));
     assert(!target_reads && !bound);
     assert(start());
-    assert(touches == 1 && touch_count == 1 && wakes == 1 && announcements == 1);
+    assert(touch_count == 1 && wakes == 1 && announcements == 1);
     assert(beginnings == 4 && started == 1 && ring_calls == 2 && target_reads == 1);
     coffee_data_plane_status_t panel = {};
     coffee_test_panel_status(&panel);

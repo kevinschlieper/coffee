@@ -55,6 +55,7 @@ unsafe extern "C" fn coffee_rotation_open_locked(rotation: u8, width: i32, heigh
     unsafe { locked(|state| state.opened(rotation, width, height)) }
 }
 #[unsafe(no_mangle)]
+#[inline(never)]
 unsafe extern "C" fn coffee_rotation_request_locked(rotation: u8, started: bool) -> Disposition {
     unsafe {
         locked(|state| {
@@ -64,6 +65,7 @@ unsafe extern "C" fn coffee_rotation_request_locked(rotation: u8, started: bool)
     }
 }
 #[unsafe(no_mangle)]
+#[inline(never)]
 unsafe extern "C" fn coffee_rotation_poll_locked() -> u8 {
     unsafe { locked(Rotation::poll) }
 }
@@ -98,52 +100,109 @@ unsafe extern "C" fn coffee_rotation_complete_locked(
 mod panel {
     use super::*;
     use crate::display::presentation_adapter::with_lock;
-    use core::ffi::c_void;
+    use core::{
+        ffi::c_void,
+        ptr,
+        sync::atomic::{AtomicPtr, Ordering},
+    };
 
-    unsafe extern "C" {
-        fn coffee_touch_available_locked() -> bool;
-        fn coffee_touch_handle_locked() -> *mut c_void;
-        fn coffee_touch_signal(handle: *mut c_void);
+    // Startup publishes only a successful creation. There is no teardown:
+    // this task survives all workspace restarts. The release/acquire pair
+    // publishes the handle before either display or client can notify it.
+    static TASK: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+
+    pub(crate) fn install_touch(task: *mut c_void) {
+        TASK.store(task, Ordering::Release);
+    }
+
+    #[cfg(not(target_arch = "xtensa"))]
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_test_install_touch(task: *mut c_void) {
+        install_touch(task);
+    }
+
+    pub(super) fn available() -> bool {
+        !TASK.load(Ordering::Acquire).is_null()
+    }
+
+    fn signal(result: Disposition) {
+        if result == Disposition::Notify {
+            let task = TASK.load(Ordering::Acquire);
+            if !task.is_null() {
+                unsafe extern "C" {
+                    fn coffee_touch_signal(handle: *mut c_void);
+                }
+                // SAFETY: the boot task remains live after unlocking.
+                unsafe { coffee_touch_signal(task) };
+            }
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_data_plane_display_rotation_request(rotation: u8) -> bool {
+        #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+        unsafe extern "C" {
+            safe fn coffee_data_plane_started() -> bool;
+        }
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        use crate::boot_adapter::coffee_data_plane_started;
+        let result = with_lock(|| unsafe {
+            coffee_rotation_request_locked(rotation, coffee_data_plane_started())
+        });
+        signal(result);
+        result != Disposition::Rejected
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn coffee_data_plane_touch_events(
+        after: u32,
+        limit: u8,
+        out: Option<&mut MaybeUninit<TouchBatch>>,
+    ) -> bool {
+        with_lock(|| unsafe { coffee_touch_read_locked(available(), after, limit, out) })
+    }
+
+    pub(in crate::display) fn poll() -> u8 {
+        with_lock(|| unsafe { coffee_rotation_poll_locked() })
+    }
+
+    pub(in crate::display) fn store(event: &TouchEvent) -> bool {
+        with_lock(|| unsafe { coffee_touch_store_locked(event) })
+    }
+
+    #[cfg(not(target_arch = "xtensa"))]
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_test_touch_commit(event: &TouchEvent) {
+        super::super::touch::commit(event)
     }
 
     pub(in crate::display) fn inspect() -> (View, bool) {
-        with_lock(|| unsafe {
-            (
-                locked(|state| state.snapshot()),
-                coffee_touch_available_locked(),
-            )
-        })
+        with_lock(|| unsafe { (locked(|state| state.snapshot()), available()) })
     }
 
     pub(in crate::display) fn begin(token: Token) -> Option<u8> {
         with_lock(|| unsafe {
-            coffee_rotation_begin_locked(&token, coffee_touch_available_locked())
+            coffee_rotation_begin_locked(&token, available())
                 .then(|| locked(|state| state.snapshot().geometry.rotation))
         })
     }
 
     pub(in crate::display) fn finish(token: Token, succeeded: bool) -> Option<u32> {
         let mut generation = MaybeUninit::uninit();
-        let (result, task) = with_lock(|| unsafe {
-            let result = coffee_rotation_complete_locked(&token, succeeded, &mut generation);
-            let task = if result == Disposition::Notify {
-                coffee_touch_handle_locked()
-            } else {
-                core::ptr::null_mut()
-            };
-            (result, task)
+        let result = with_lock(|| unsafe {
+            coffee_rotation_complete_locked(&token, succeeded, &mut generation)
         });
-        // The touch task lives until reboot. Never notify while holding the lock.
-        if !task.is_null() {
-            unsafe { coffee_touch_signal(task) };
-        }
+        signal(result);
         // Completion writes the applied generation on every path.
         (result != Disposition::Rejected).then(|| unsafe { generation.assume_init() })
     }
 }
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use panel::install_touch;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
-pub(super) use panel::{begin, finish, inspect};
+pub(super) use panel::{begin, finish, inspect, poll, store};
 
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_touch_task(driver: &super::touch::Driver) {
     super::touch::run(driver);
@@ -166,19 +225,22 @@ pub(crate) unsafe fn overwritten_locked() -> u32 {
 }
 
 #[unsafe(no_mangle)]
+#[inline(never)]
 unsafe extern "C" fn coffee_touch_store_locked(event: &TouchEvent) -> bool {
     let geometry = unsafe { locked(|state| state.snapshot().geometry) };
     unsafe { &mut *HISTORY.0.get() }.push(event, geometry)
 }
 
 #[unsafe(no_mangle)]
+#[inline(never)]
 unsafe extern "C" fn coffee_touch_read_locked(
     available: bool,
     after: u32,
     limit: u8,
     out: Option<&mut MaybeUninit<TouchBatch>>,
 ) -> bool {
-    let Some(out) = out.filter(|_| available) else {
+    let Some(out) = out.filter(|_| available && (1..=super::touch::BATCH_MAX).contains(&limit))
+    else {
         return false;
     };
     let geometry = unsafe { locked(|state| state.snapshot().geometry) };
@@ -191,6 +253,10 @@ unsafe extern "C" fn coffee_touch_read_locked(
 }
 
 pub(super) unsafe fn status_locked(out: &mut crate::snapshots::DataPlaneStatus) {
+    #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+    {
+        out.touch_input_available = panel::available().into();
+    }
     unsafe { locked(|state| state.status(out)) }
 }
 

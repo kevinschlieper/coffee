@@ -150,13 +150,11 @@ int main() {
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
         service_start = source.index('extern "C" bool coffee_display_capture_runtime(')
-        service_end = source.index("\nvoid touch_event_store(", service_start)
+        service_end = source.index('\nextern "C" int coffee_touch_service(', service_start)
         service_code = source[service_start:service_end]
         task_start = source.index('extern "C" void coffee_panel_sound_locked(')
         task_end = source.index("\n}  // namespace", task_start)
         task_code = source[task_start:task_end]
-        geometry_helper_code = extract_function(
-            source, 'extern "C" bool coffee_data_plane_display_rotation_request(')
         wake_api_start = source.index(
             'extern "C" bool coffee_data_plane_display_ui_wake(')
         wake_api_end = source.index(
@@ -750,7 +748,7 @@ static bool allow_ui_read() {
     return true;
 }
 ''' + font_code + "\n" + capture_code + r'''
-''' + geometry_helper_code + r'''
+
 ''' + apply_code + "\n" +
 service_code + "\n" + wake_api_code + r'''
 // Use the same clock inside the included renderer and the display task.
@@ -973,7 +971,7 @@ int main() {
     {
         DisplayTaskState task;
         auto &panel = task.canvas;
-        s_status.touch_input_available = true;
+        coffee_test_install_touch(s_touch_task);
         assert(coffee_data_plane_display_rotation_request(0));
         assert(!coffee_display_timing::coffee_test_rotation(&task, &panel_driver));
         assert(coffee_rotation_poll_locked() == COFFEE_TOUCH_IO_PAUSED);
@@ -1035,7 +1033,7 @@ int main() {
         assert(!s_status.display_rotation_error && !s_status.display_rotation_pending);
         assert(s_status.display_geometry_generation == generation);
         assert(coffee_layout_open());
-        s_status.touch_input_available = false;
+        coffee_test_install_touch(nullptr);
         coffee_rotation_poll_locked();
         M5.Display = FakeDisplay{};
         g_frame_markers.clear();

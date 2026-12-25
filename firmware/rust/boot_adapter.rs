@@ -31,7 +31,7 @@ pub(crate) extern "C" fn coffee_data_plane_start() -> bool {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_data_plane_started() -> bool {
+pub(crate) extern "C" fn coffee_data_plane_started() -> bool {
     STARTED.load(Ordering::Acquire) != 0
 }
 
@@ -93,16 +93,20 @@ unsafe extern "C" {
     fn coffee_start_reader(telemetry: Handle) -> bool;
     #[link_name = "coffee_start_wait"]
     pub(super) safe fn wait() -> bool;
-    #[link_name = "coffee_start_touch"]
-    pub(super) safe fn touch() -> bool;
-    #[link_name = "coffee_start_touch_ready"]
-    pub(super) safe fn publish_touch(ready: bool);
+    fn coffee_start_touch() -> *mut c_void;
     #[link_name = "coffee_start_display"]
     pub(super) safe fn display() -> bool;
     fn coffee_start_pump() -> Option<Handle>;
     fn coffee_start_pump_ready(task: Option<Handle>) -> bool;
     #[link_name = "coffee_data_plane_pump_strength_startup_notify"]
     pub(super) safe fn notify_pump();
+}
+
+pub(super) fn touch() -> bool {
+    // The RTOS owns this task until reboot. No handle is installed on failure.
+    let task = unsafe { coffee_start_touch() };
+    crate::display::install_touch(task);
+    !task.is_null()
 }
 
 pub(super) fn begin() {

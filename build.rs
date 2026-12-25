@@ -502,8 +502,8 @@ fn main() {
         if prefix == "COFFEE_TOUCH_IO_" {
             writeln!(
                 commands,
-                "const CAPACITY: usize = {};",
-                sizes["COFFEE_TOUCH_EVENT_CAPACITY"]
+                "const CAPACITY: usize = {};\npub(super) const BATCH_MAX: u8 = {};",
+                sizes["COFFEE_TOUCH_EVENT_CAPACITY"], sizes["COFFEE_TOUCH_EVENT_BATCH_MAX"]
             )
             .unwrap();
         }

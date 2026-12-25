@@ -18,6 +18,7 @@ extern "C" fn invoke(service: Service, command: u8, turn: &mut TouchTurn) -> i32
     service(command, turn)
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 pub(super) fn run(driver: &Driver) {
     let mut turn = TouchTurn::EMPTY;
     let service = driver.service;
@@ -26,12 +27,16 @@ pub(super) fn run(driver: &Driver) {
     let mut contact = false;
     let mut suppress = false;
     loop {
-        match invoke(service, WAIT, &mut turn) {
-            n if n < 0 => return,
+        if invoke(service, WAIT, &mut turn) < 0 {
+            return;
+        }
+        match super::rotation_adapter::poll() {
             0 => continue,
-            n if n == i32::from(PAUSED) => {
+            PAUSED => {
                 suppress |= contact;
-                while invoke(service, PAUSE, &mut turn) > 0 {}
+                while super::rotation_adapter::poll() == PAUSED {
+                    invoke(service, PAUSE, &mut turn);
+                }
                 continue;
             }
             _ => {}
@@ -54,8 +59,16 @@ pub(super) fn run(driver: &Driver) {
                 || turn.event.pressed != 0
                 || turn.event.was_released != 0)
         {
-            invoke(service, COMMIT, &mut turn);
+            turn.event.at_us = super::presentation_adapter::clock();
+            commit(&turn.event);
         }
+    }
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+pub(super) fn commit(event: &TouchEvent) {
+    if super::rotation_adapter::store(event) {
+        crate::wake_adapter::ui();
     }
 }
 

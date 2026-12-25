@@ -7,7 +7,23 @@ static unsigned tick, commits, first, wakes, pauses;
 extern bool coffee_test_take_button(void);
 extern void coffee_panel_power(bool awake);
 
+extern bool coffee_rotation_open_locked(uint8_t, int, int);
+extern uint8_t coffee_rotation_request_locked(uint8_t, bool);
+extern bool coffee_rotation_init_locked(uint8_t, bool);
+static bool locked;
+void coffee_slot_lock(bool enter) { assert(enter != locked); locked = enter; }
+uint64_t coffee_slot_clock(void) { assert(!locked); return tick * 20000U; }
+void coffee_data_plane_control_owner_wake_ui(void) {
+    // Neither the wake gesture nor a release across rotation may click.
+    assert(!locked && (tick == 6 || tick == 11));
+    coffee_touch_event_batch_t batch;
+    assert(coffee_touch_read_locked(true, commits, 1, &batch));
+    assert(batch.count == 1 && batch.events[0].at_us == tick * 20000U);
+    ++commits;
+}
+
 static int sample(uint8_t command, coffee_touch_turn_t *turn) {
+    assert(!locked);
     switch (command) {
     case COFFEE_TOUCH_IO_OPEN: return 0;
     case COFFEE_TOUCH_IO_WAIT:
@@ -16,10 +32,13 @@ static int sample(uint8_t command, coffee_touch_turn_t *turn) {
             ++wakes;
             assert(!coffee_test_take_button());
         }
-        if (++tick == 1) return 0; /* rotation not initialized */
-        if (tick == 8) return COFFEE_TOUCH_IO_PAUSED;
-        return tick == 12 ? -1 : 1;
-    case COFFEE_TOUCH_IO_PAUSE: return ++pauses < 2;
+        if (++tick == 2) assert(coffee_rotation_open_locked(1, 320, 240));
+        if (tick == 8) assert(coffee_rotation_request_locked(0, true));
+        return tick == 12 ? -1 : 0;
+    case COFFEE_TOUCH_IO_PAUSE:
+        assert(tick == 8 && pauses < 2);
+        if (++pauses == 2) assert(coffee_rotation_request_locked(1, true));
+        return 0;
     case COFFEE_TOUCH_IO_SAMPLE:
         coffee_panel_power(tick > 2);
         turn->event = (coffee_touch_event_t){
@@ -31,17 +50,13 @@ static int sample(uint8_t command, coffee_touch_turn_t *turn) {
         };
         return 0;
     case COFFEE_TOUCH_IO_FIRST: assert(tick == 2); ++first; return 0;
-    case COFFEE_TOUCH_IO_COMMIT:
-        // Neither the wake gesture nor a release across rotation may click.
-        assert(tick == 6 || tick == 11);
-        ++commits;
-        return 0;
     default: assert(false); return -1;
     }
 }
 
 int main(void) {
     coffee_touch_driver_t driver = {sample};
+    assert(coffee_rotation_init_locked(1, false));
     coffee_touch_task(&driver);
     assert(commits == 2 && first == 1 && wakes == 2 && pauses == 2);
 
@@ -59,26 +74,26 @@ int main(void) {
 
     coffee_touch_event_batch_t batch = {0};
     assert(coffee_touch_read_locked(true, 0, 16, &batch));
-    assert(batch.newest_sequence == 40);
-    assert(batch.lost == 8);
+    assert(batch.newest_sequence == 42);
+    assert(batch.lost == 10);
     assert(batch.count == 16);
-    assert(batch.events[0].sequence == 9);
+    assert(batch.events[0].sequence == 11);
     assert(batch.events[0].x == 8);
     assert(batch.events[0].at_us == 161000U);
-    assert(batch.events[15].sequence == 24);
+    assert(batch.events[15].sequence == 26);
 
-    assert(coffee_touch_read_locked(true, 24, 16, &batch));
+    assert(coffee_touch_read_locked(true, 26, 16, &batch));
     assert(batch.lost == 0);
     assert(batch.count == 16);
-    assert(batch.events[0].sequence == 25);
-    assert(batch.events[15].sequence == 40);
+    assert(batch.events[0].sequence == 27);
+    assert(batch.events[15].sequence == 42);
     assert(batch.events[15].pressed == 1);
 
     assert(coffee_touch_read_locked(true, 1, 2, &batch));
-    assert(batch.lost == 7);
+    assert(batch.lost == 9);
     assert(batch.count == 2);
-    assert(batch.events[0].sequence == 9);
-    assert(batch.events[1].sequence == 10);
+    assert(batch.events[0].sequence == 11);
+    assert(batch.events[1].sequence == 12);
     assert(!coffee_touch_read_locked(true, 0, 0, &batch));
     assert(!coffee_touch_read_locked(false, 0, 16, &batch));
     assert(!coffee_touch_read_locked(true, 0, 17, &batch));

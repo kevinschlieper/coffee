@@ -43,7 +43,6 @@ typedef struct {
 #define COFFEE_TOUCH_IO_PAUSE 3U
 #define COFFEE_TOUCH_IO_SAMPLE 4U
 #define COFFEE_TOUCH_IO_FIRST 5U
-#define COFFEE_TOUCH_IO_COMMIT 7U
 #define COFFEE_TOUCH_IO_PAUSED 2U
 
 typedef struct {
@@ -59,10 +58,14 @@ typedef struct {
 } coffee_touch_driver_t;
 void coffee_touch_task(void *driver);
 
+#ifndef __XTENSA__
+void coffee_test_install_touch(void *task);
+void coffee_test_touch_commit(coffee_touch_event_t *event);
 // All history access is serialized with the published display geometry.
 bool coffee_touch_store_locked(const coffee_touch_event_t *event);
 bool coffee_touch_read_locked(bool available, uint32_t after, uint8_t limit,
                               coffee_touch_event_batch_t *batch);
+#endif
 #ifdef __cplusplus
 }
 #endif

@@ -181,7 +181,6 @@ impl Startup {
                     ready(c"telemetry_task_created");
                     entering(c"touch_task_create_enter");
                     let touch = io::touch();
-                    io::publish_touch(touch);
                     crate::wake_adapter::ui();
                     optional(
                         c"touch_task_create_returned",

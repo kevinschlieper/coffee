@@ -105,6 +105,7 @@ LAUNCHERS = {f"coffee_start_{operation}": f"coffee_{worker}_task" for operation,
     ("display", "display"), ("pump", "pump"),
 )}
 CLIENTS = {"coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
+           "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
            "coffee_uart_copy_current_stop_input",
            "coffee_data_plane_control_owner_wait", "coffee_data_plane_control_owner_wake",
            "coffee_data_plane_control_owner_wake_ui", "coffee_data_plane_control_owner_wake_for_scale",
@@ -874,13 +875,20 @@ def verify(rust):
                 "vPortYield", "vTaskSwitchContext", "coffee_startup_diagnostics_worker"}
     if missing := required - {graph[pc]["name"] for pc in inputs}:
         raise ValueError(f"missing touch paths to {sorted(missing)}")
-    # The touch worker reads the acknowledgement after releasing its
-    # timer wait. Both rotation entries are direct, bounded Rust leaves.
-    touch_calls = {child for pc in inputs if graph[pc]["name"] == "coffee_touch_service"
+    # Touch polls and commits directly under the state lock. The board
+    # callback no longer owns either transition.
+    touch_calls = {child for pc in inputs if pc in rust["functions"]
                    for child in graph[pc]["callees"]}
     for name in ("coffee_touch_store_locked", "coffee_rotation_poll_locked"):
         if not any(pc in touch_calls and fn["name"] == name for pc, fn in rust["functions"].items()):
             raise ValueError(f"missing touch call to {name}")
+    for entry, drivers in (("coffee_touch_task", {"coffee_slot_lock", "coffee_slot_clock",
+                            "coffee_data_plane_control_owner_wake_ui"}),
+                           ("coffee_data_plane_touch_events", {"coffee_slot_lock"}),
+                           ("coffee_data_plane_display_rotation_request", {"coffee_slot_lock", "coffee_touch_signal"})):
+        called = reachable([roots[entry]["address"]])
+        if missing := drivers - {graph[pc]["name"] for pc in called}:
+            raise ValueError(f"missing {entry} paths to {sorted(missing)}")
     manager = reachable([roots["coffee_scale_task"]["address"]])
     required = {*RADIO_CALLBACKS, "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_enqueue_tare_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
                 "ble_gattc_write_flat", "ble_hs_hci_cmd_tx", "npl_freertos_sem_pend",
@@ -950,7 +958,7 @@ def verify(rust):
                 "coffee_panel_sound_locked", "coffee_slot_lock", "coffee_slot_clock",
                 "coffee_display_capture_lock", "coffee_display_capture_unlock",
                 "coffee::display::rotation_adapter::open", "coffee_rotation_read_locked",
-                "coffee_touch_available_locked", "coffee_touch_handle_locked", "coffee_touch_signal",
+                "coffee_touch_signal",
                 "coffee_rotation_begin_locked", "coffee_rotation_complete_locked",
                 "coffee_display_querying_here", "coffee_display_utc", "coffee_display_next",
                 "coffee_display_model_init", "coffee_display_wall",

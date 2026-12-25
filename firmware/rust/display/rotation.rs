@@ -73,7 +73,7 @@ pub(super) struct Rotation {
 /// Only an accepted transition with no newer pending rotation may
 /// release the touch worker. Decide against the same locked state.
 #[repr(u8)]
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Disposition {
     Rejected,
     Pending,

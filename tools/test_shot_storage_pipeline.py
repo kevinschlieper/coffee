@@ -2252,7 +2252,7 @@ extern "C" bool coffee_storage_test_finished() {
         s_recipes.seed_status().request.valid = 1;
         s_recipes.seed_status().request.requested_us = g_now_us;
         strcpy(s_recipes.seed_status().request.shot_id, "waiting-for-input");
-        s_status.touch_input_available = true;
+        coffee_test_install_touch(&s_status);
         for (int i = 0; i < COFFEE_TOUCH_EVENT_CAPACITY + 3; ++i) {
             coffee_touch_event_t event = {};
             event.x = i;
@@ -2271,7 +2271,7 @@ extern "C" bool coffee_storage_test_finished() {
         assert(snapshot.native_request_requested_monotonic_us == s_recipes.status().request.requested_us);
         assert(snapshot.touch_input_available && snapshot.touch_events_overwritten == 3);
         assert(snapshot.display_ui_available && !snapshot.display_ui_stale && snapshot.display_sampled_at_us == g_now_us);
-        s_status.touch_input_available = false;
+        coffee_test_install_touch(nullptr);
         coffee_test_panel_invalidate();
         s_recipes.seed_status().request = {};
         forward_byte(0x42);
@@ -5028,8 +5028,8 @@ static bool idle_manual_handoff_case(bool replay = false) {
         replay_client_begin();
         assert(coffee_data_plane_started() && s_shot_event_queue == &queue);
         assert(boot_calls == 3 && published_workers == 1 && launches == 3);
-        assert(s_status.touch_input_available);
         const auto initial_status = storage_status();
+        assert(initial_status.touch_input_available);
         assert(initial_status.storage_errors == 2 &&
                !strcmp(initial_status.storage_error, "storage task"));
         assert(isnan(s_snapshot.temperature_c) && isnan(s_snapshot.sensor_temperature_c));

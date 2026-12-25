@@ -36,34 +36,21 @@ extern "C" uint64_t coffee_display_capture_clock(void) {
     return now_us();
 }
 
-void touch_event_store(const coffee_touch_event_t *event) {
-    portENTER_CRITICAL(&s_lock);
-    const bool did_commit = coffee_touch_store_locked(event);
-    portEXIT_CRITICAL(&s_lock);
-    if (did_commit) coffee_data_plane_control_owner_wake_ui();
-}
-
 extern "C" int coffee_touch_service(uint8_t command, coffee_touch_turn_t *turn) {
     switch (command) {
     case COFFEE_TOUCH_IO_OPEN:
         coffee_startup_diagnostics_worker("touch_task_enter", "touch", "enter", nullptr);
         turn->tick = xTaskGetTickCount();
         break;
-    case COFFEE_TOUCH_IO_WAIT:
-    case COFFEE_TOUCH_IO_PAUSE: {
-        if (command == COFFEE_TOUCH_IO_WAIT) {
-            TickType_t last = turn->tick;
-            vTaskDelayUntil(&last, pdMS_TO_TICKS(20));
-            turn->tick = last;
-        }
-        portENTER_CRITICAL(&s_lock);
-        const uint8_t state = coffee_rotation_poll_locked();
-        portEXIT_CRITICAL(&s_lock);
-        if (command == COFFEE_TOUCH_IO_WAIT) return state;
-        const bool paused = state == COFFEE_TOUCH_IO_PAUSED;
-        if (paused) (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20));
-        return paused;
+    case COFFEE_TOUCH_IO_WAIT: {
+        TickType_t last = turn->tick;
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(20));
+        turn->tick = last;
+        break;
     }
+    case COFFEE_TOUCH_IO_PAUSE:
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20));
+        break;
     case COFFEE_TOUCH_IO_SAMPLE: {
         M5.update();
         auto &event = turn->event;
@@ -86,10 +73,6 @@ extern "C" int coffee_touch_service(uint8_t command, coffee_touch_turn_t *turn) 
     case COFFEE_TOUCH_IO_FIRST:
         coffee_startup_diagnostics_worker(
             "touch_first_sample_returned", "touch", "ok", nullptr);
-        break;
-    case COFFEE_TOUCH_IO_COMMIT:
-        turn->event.at_us = now_us();
-        touch_event_store(&turn->event);
         break;
     default: return -1;
     }
@@ -160,16 +143,6 @@ extern "C" __attribute__((noinline)) void coffee_panel_abort(
         const coffee_display_timing::Failure *failure) {
     coffee_startup_diagnostics_worker(failure->stage, "display", "degraded", failure->detail);
     vTaskDelete(nullptr);
-}
-
-// Snapshot the task under the data-plane lock. The boot task handle
-// remains valid after unlock, when the worker sends the notification.
-extern "C" bool coffee_touch_available_locked() {
-    return s_status.touch_input_available;
-}
-
-extern "C" void *coffee_touch_handle_locked() {
-    return s_touch_task;
 }
 
 extern "C" void coffee_touch_signal(void *task) {
