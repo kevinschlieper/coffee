@@ -27,8 +27,9 @@ pub(super) enum ResultCode {
     Refused,
     Full,
     Queued,
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     Busy,
-    Invalid,
+    Invalid = 4,
 }
 
 pub(super) fn selection(received_us: u64, peer: Peer, generation: u32) {

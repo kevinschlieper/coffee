@@ -108,6 +108,7 @@ impl Discovery {
     pub(crate) fn selected(&self) -> Option<Peer> {
         self.remembered
     }
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     pub(crate) fn queued(&self) -> bool {
         matches!(self.pending, Pending::Queued(_))
     }

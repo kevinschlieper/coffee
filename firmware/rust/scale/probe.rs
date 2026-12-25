@@ -86,6 +86,7 @@ impl Owner {
     // The adapter holds owner_mux between preview and commit, including
     // the nonblocking queue send. A full queue consumes neither an ID nor
     // the last completed result.
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     pub(super) fn probe_request(&self, kind: u32, available: bool) -> Option<u32> {
         let v = self.link_view();
         if !available
@@ -104,6 +105,7 @@ impl Owner {
             self.probe.id.wrapping_add(1).max(1)
         })
     }
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     pub(super) fn probe_commit(&mut self, kind: u32, id: u32) {
         if id == 0 || self.probe_request(kind, true) != Some(id) {
             return;
@@ -219,6 +221,7 @@ impl Readback {
 }
 
 impl Owner {
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     pub(super) fn begin_readback(&mut self, connection: u16, descriptor: u16) -> u32 {
         let v = self.link_view();
         if self.readback.result.started || connection != v.handle || !v.connected {

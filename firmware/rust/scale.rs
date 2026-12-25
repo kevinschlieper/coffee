@@ -47,7 +47,9 @@ mod start;
 mod start_adapter;
 mod tare;
 mod timer;
+#[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
 mod trace;
+#[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
 mod trace_adapter;
 
 const FRAME_BYTES: usize = 20;

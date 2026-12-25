@@ -528,6 +528,13 @@ fn main() {
                 } else {
                     ""
                 };
+                if prefix == "COFFEE_RADIO_" && key == "READBACK" {
+                    writeln!(
+                        commands,
+                        "#[cfg(any(feature=\"ble-diagnostics\", not(target_arch=\"xtensa\")))]"
+                    )
+                    .unwrap();
+                }
                 if (prefix == "COFFEE_RECORD_" && key != "STORAGE_BYTES")
                     || (prefix == "COFFEE_TARE_CMD_"
                         && matches!(key, "READ" | "PLAN" | "ENQUEUED" | "BUSY"))
