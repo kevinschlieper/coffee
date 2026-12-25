@@ -26,6 +26,14 @@ successful launch. If the launch fails, Rust withdraws the history rows
 and queue handles. The [startup adapter](../firmware/rust/boot_adapter.rs)
 deletes each queue before freeing its backing array.
 
+The [storage ports](../firmware/rust/storage/ports_adapter.rs) keep
+the event, query, log and update queues private until the worker enters
+or its creation returns success. The worker can preempt its creator.
+It checks the descriptor sizes and takes the PSRAM workspace once.
+A failed launch withdraws the allocation before retry. The separate
+[telemetry queue](../firmware/rust/recorder/mail_adapter.rs) opens
+to producers only after a successful storage launch.
+
 After storage starts, the next phase retains the brew and telemetry
 buffers until their respective workers take ownership. A failed gate,
 reader or display launch leaves the next attempt at that phase. A touch
@@ -649,7 +657,9 @@ error. The transaction verifies the partition before selecting it for boot.
 - The [VFS owner](../firmware/rust/storage/vfs.rs) reserves one main
   database path and admits its matching rollback journal. A competing
   open or foreign journal fails before it can create a file. Closing
-  the main file releases the reservation.
+  the main file releases the reservation. During a shot commit Rust
+  preserves the first file error through rollback, statement cleanup
+  and close. Outside a commit scope the most recent error is visible.
 - [On open](../firmware/rust/storage/schema/startup.rs), Rust checks the application ID and schema version before writing.
   An existing unversioned file must pass integrity and contain no user objects.
   [Migrations](../firmware/rust/storage/schema/migrations.rs) commit one version
@@ -812,12 +822,19 @@ The [touch worker](../firmware/rust/display/touch.rs) owns polling, pause
 and wake decisions, gesture history and event delivery. The
 [rotation adapter](../firmware/rust/display/rotation_adapter.rs) owns task
 registration and the initial request. The task selects a 20 ms period
-and reports startup progress. The driver updates M5 and returns samples. Rust rechecks the geometry before publishing a sample.
+and reports startup progress. The driver updates M5 and returns a raw
+sample. Rust timestamps the event, rechecks geometry and commits the
+event to the history owned by the same rotation state. Reading a touch
+batch returns a detached copy with its cursor and geometry.
 
 The [radio startup owner](../firmware/rust/scale/start.rs) reserves both
 queues, checks controller memory and arms the start deadline. A failed
 allocation releases uncommitted buffers. [Startup replay](../tools/native_transport/test_scale_start.c)
-covers failure and retry. The [status adapter](../firmware/rust/scale/report_adapter.rs)
+covers failure and retry. The [queue adapter](../firmware/rust/scale/start_adapter/queues.rs)
+publishes the request and callback queues only when the manager has a
+permanent task handle. The machine replay delivers a host synchronization
+event before task creation returns as well as after it returns.
+The [status adapter](../firmware/rust/scale/report_adapter.rs)
 takes a consistent copy of the radio state. The timer, brew stop input,
 display and telemetry consume the same readiness and freshness rules.
 The [link adapter](../firmware/rust/scale/diagnostics_adapter.rs) checks

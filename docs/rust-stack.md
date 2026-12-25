@@ -23,8 +23,8 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
 | Telemetry | 4,096 | 3,536 | 1,664 | 1,664 | 1,872 |
-| Scale manager | 4,096 | 3,536 | 2,608 | 2,640 | 896 |
-| Touch | 3,072 | 2,512 | 1,536 | 1,536 | 976 |
+| Scale manager | 4,096 | 3,536 | 2,608 | 2,656 | 880 |
+| Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
 | Display | 4,096 | 3,536 | 2,896 | 2,896 | 640 |
 | M5 speaker mixer | 3,072 | 2,512 | 1,824 | 1,824 | 688 |
 | Recovery `app_main` | 8,704 | 6,016 | 3,536 | 3,536 | 2,480 |
@@ -99,12 +99,12 @@ exclude unrelated IDF startup and interpreter work.
 The [checker](../tools/check_telemetry_stack.py) follows 21 bindings into the
 [Rust submitter](../firmware/rust/storage/request.rs). At the deepest
 call, the review binding retains 832 bytes and the common helper
-retains 32 bytes. The Rust entry reaches 256 bytes internally and
-624 bytes including queue, clock, locking and deallocation. The
-combined submission path uses 1,488 bytes against a 3,072-byte native
+retains 32 bytes. The Rust entry reaches 272 bytes internally and
+672 bytes including queue, clock, locking and deallocation. The
+combined submission path uses 1,536 bytes against a 3,072-byte native
 budget. The offline check reads each retained frame from the ELF.
 The separate [recipe profile entry](../firmware/rust/storage/request.rs)
-reaches 288 bytes in Rust and 656 with drivers, starting at its native entry.
+reaches 304 bytes in Rust and 704 with drivers, starting at its native entry.
 This accounts only for the path while the binding submits the request.
 The live interpreter frames, argument conversion, exceptions and result
 construction require separate bounds.
@@ -629,17 +629,18 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 205 | 1,071 | 65 | 140 | 3,520 | 189 |
-| Bluetooth diagnostics | 225 | 1,100 | 69 | 156 | 3,555 | 205 |
+| Standard | 200 | 1,080 | 60 | 140 | 3,520 | 189 |
+| Bluetooth diagnostics | 220 | 1,109 | 64 | 156 | 3,555 | 205 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
 
 The reusable Rust entry limit is 880 bytes.
-The [rotation entries](../firmware/rust/display/rotation_adapter.rs)
-use at most 64 bytes each in both variants. The driver runs outside
-the state lock, between the request and its completion. The task walk
-charges the caller across both operations.
+The [input owner](../firmware/rust/display/rotation.rs) coordinates
+rotation and touch history. The touch task uses 224 bytes in Rust
+and 1,568 with driver calls. Reading events uses 144 and 160 bytes
+respectively. The display task walk charges the caller across the
+panel operation between rotation request and completion.
 
 The [display task](../firmware/rust/display/worker/orientation.rs) checks
 the dimensions returned by the panel and selects the allocation or
@@ -770,8 +771,8 @@ bytes, exceeding the 880-byte budget. With a reusable item in the
 manager slot, negotiation still reached 912. Retaining both the item
 and the GATT state in the manager's exclusive slot increased its
 static size from 704 to 1,064 bytes in both images. The manager now
-uses 752 Rust bytes in the standard image and 784 in the diagnostic
-image. Including drivers, it reaches 2,608 and 2,640 respectively. The manager releases GATT and command
+uses 768 Rust bytes in the standard image and 816 in the diagnostic
+image. Including drivers, it reaches 2,608 and 2,656 respectively. The manager releases GATT and command
 scratch before it starts recovery. The [startup owner](../firmware/rust/scale/start.rs)
 manages queue reservations, a deadline and task creation. The manager
 then starts NimBLE. The [callback adapter](../firmware/rust/scale/handoff_adapter.rs)
@@ -788,19 +789,19 @@ means the operation is available only in the diagnostic image.
 | --- | ---: | ---: | ---: | ---: |
 | Start | 848 | 1,360 | 848 | 1,360 |
 | Startup timeout | 240 | 304 | 240 | 304 |
-| Host sync | 208 | 736 | 224 | 736 |
-| Host reset | 208 | 736 | 224 | 736 |
-| Host exit | 240 | 768 | 256 | 768 |
+| Host sync | 192 | 720 | 224 | 736 |
+| Host reset | 192 | 720 | 224 | 736 |
+| Host exit | 224 | 752 | 256 | 768 |
 | Notification | 224 | 336 | 224 | 336 |
-| Queue callback | 80 | 608 | 96 | 608 |
+| Queue callback | 64 | 592 | 96 | 608 |
 | Configure | 688 | 1,200 | 688 | 1,200 |
 | Scan | 800 | 1,312 | 800 | 1,312 |
 | Select | 800 | 1,312 | 800 | 1,312 |
 | Tare | 736 | 1,248 | 736 | 1,248 |
-| Brew timer | 272 | 416 | 272 | 416 |
+| Brew timer | 288 | 432 | 288 | 432 |
 | Status | 304 | 416 | 304 | 416 |
 | Stop sample | 64 | 176 | 64 | 176 |
-| Probe | — | — | 80 | 592 |
+| Probe | — | — | 80 | 624 |
 | Connection birth | — | — | 64 | 176 |
 | Link event | — | — | 128 | 912 |
 | Link history | — | — | 112 | 208 |
@@ -889,27 +890,29 @@ caller's frames.
 | Fingerprint service | 48 | 1,248 |
 
 [Workspace attachment](../firmware/rust/client/workspace.rs)
-uses 880 bytes in Rust and 2,704 including platform calls.
+uses 848 bytes in Rust and 2,720 including platform calls.
 Detach uses 672 and 1,072 bytes respectively. The verifier follows
 startup, failed installation cleanup, control revocation and receipt
 drain. The [startup transaction](../firmware/rust/boot.rs) alone uses
-832 Rust bytes. The [task check](../tools/check_telemetry_stack.py)
+800 Rust bytes. The [task check](../tools/check_telemetry_stack.py)
 verifies the worker address, stack size and priority for each of the
 five launchers separately. It also checks that the storage task receives
 the descriptor with the verified buffer sizes.
 
 The [startup journal](../firmware/rust/startup.rs) holds the fixed
-record and 1,536-byte encoding buffer in static storage. The checks
+record and 1,536-byte encoding buffer in static storage. The
+[encoder](../firmware/rust/startup/json.rs) writes each decimal field
+directly into the record. A short buffer prevents publication. The checks
 follow the writer lease, heap and stack samples, NVS writes and commit
 from each hook. The caller must supply 3,072 bytes at native entry.
 The interpreter's live frames remain outside those figures.
 
 | Startup hook | Rust peak | Peak with drivers |
 | --- | ---: | ---: |
-| Early initialization | 464 | 2,288 |
-| Compile entry | 576 | 2,400 |
-| Compile return | 576 | 2,400 |
-| Application health confirmation | 544 | 2,368 |
+| Early initialization | 416 | 2,288 |
+| Compile entry | 528 | 2,400 |
+| Compile return | 528 | 2,400 |
+| Application health confirmation | 496 | 2,368 |
 
 If brew task creation fails, the binding logs the diagnostic
 after the native entry returns. The logging call and its formatter
@@ -923,7 +926,7 @@ offline verifier checks the frame against the linked unwind information.
 
 | Workspace operation | Binding | Native with drivers | Total bytes | Remaining |
 | --- | ---: | ---: | ---: | ---: |
-| Workspace attachment | 320 | 2,704 | 3,024 | 48 |
+| Workspace attachment | 320 | 2,720 | 3,040 | 32 |
 | Workspace detachment | 32 | 1,072 | 1,104 | 1,968 |
 | Workspace command submission | 96 | 800 | 896 | 2,176 |
 | Workspace UART stop | 32 | 1,120 | 1,152 | 1,920 |
@@ -1242,22 +1245,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225182954` was built from `a7044a346609c89cf90e21a4d8c7992e1913a3de`.
+Firmware `20261225214218` was built from `32ca461a79c5c4d0522fc523c2cb77aea59d7b46`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `f3cc546607027021b469e4ddd7e6b6438b2cc501ab9b0b5ad11b4a65aef822b7` |
-| `stack-checks/result.json` | `46e95d1150fd31559c55c2a8a52bd25eb23f1bbeaa643486df5faeee22dd3bea` |
-| `recovery.elf` | `fb6ea140f7882d2f66635d9f174bfde905044a02a9a7704542d098bf02382ed0` |
-| `stack-checks/recovery/result.json` | `6a21403ee21e5cfb8b17fdf9f308e373e4a5bdb32258bc9396ce930371c97bce` |
+| `micropython.elf` | `ff44b1f6f3f96019cb4cc61b58605644b1ec75dd7883774a3307c7a9f87b8266` |
+| `stack-checks/result.json` | `338bf6d2173bd652ab81f93563e8660f381b849610b11863ab4fe20bfbb26526` |
+| `recovery.elf` | `f00900498e35c6fe3f99f786e9298cb701b855c855bff79702bc0dade6018706` |
+| `stack-checks/recovery/result.json` | `fd1a4931b6664208d01848a13a6e33f8bf5b9a4764d0252dda5e1998861b4fa7` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225182925` was built from `1680902b3cd0c67664d844c76d6dadd6276acaaa`.
+Firmware `20261225214142` was built from `d9d8a13956f805a72976e936ac396b9a34626045`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `ffcbe619b3bcef534a18da03ccba7390ef1af07ca1b82f457c9cb39be1dc1497` |
-| `stack-checks/result.json` | `15b1ce08d3f190b696754e7d3ea49c350ebbd7769c54a77f15ff0bcd5ac5e606` |
-| `recovery.elf` | `a2be3722004a022b2c493ed148852297a97c5cbb56de56b3649a8d16d45490da` |
-| `stack-checks/recovery/result.json` | `a5352eb04ca249d64bd28661a5217c4638b6441c646c14469a5012f3d8a3350b` |
+| `micropython.elf` | `3347adec3d27b548e659d15423ee8219829812fd963690a3bea54a0ebc96c6e6` |
+| `stack-checks/result.json` | `eae78a3e0639f8492386bed5fe89afd8e0769acfadd7d1f1e94ffd7b97885d50` |
+| `recovery.elf` | `c14ab5d77d937aa8bcc3e9fed680204c16e3a5a62a6a29ef8a838c971dded118` |
+| `stack-checks/recovery/result.json` | `71271604a08c89fe3794758e45370dc259bad07e87193cea3d5b675c5b886b0d` |
