@@ -25,7 +25,7 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | Telemetry | 4,096 | 3,536 | 2,320 | 2,320 | 1,216 |
 | Scale manager | 4,096 | 3,536 | 2,768 | 2,784 | 752 |
 | Touch | 3,072 | 2,512 | 1,520 | 1,520 | 992 |
-| Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
+| Display | 4,096 | 3,536 | 2,880 | 2,880 | 656 |
 | M5 speaker mixer | 3,072 | 2,512 | 1,824 | 1,824 | 688 |
 | Recovery `app_main` | 8,704 | 6,016 | 3,536 | 3,536 | 2,480 |
 
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 303 | 1,082 | 193 | 110 | 3,433 | 133 |
-| Bluetooth diagnostics | 343 | 1,127 | 233 | 110 | 3,440 | 133 |
+| Standard | 301 | 1,082 | 187 | 114 | 3,449 | 137 |
+| Bluetooth diagnostics | 341 | 1,127 | 227 | 114 | 3,456 | 137 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -666,9 +666,9 @@ The worker calls refresh, layout acquisition and composition directly.
 The Rust walk now includes the frames previously separated by a C++
 callback. Its limit of 1,712 bytes adds the previous 400-byte task,
 32-byte dispatch, 128-byte service, 272-byte render and 880-byte
-composition budgets. The combined Rust peak is 1,616 bytes. The
-complete path, including drivers, uses 2,864 bytes against the unchanged
-3,040-byte ceiling. After platform reserves, 672 bytes remain.
+composition budgets. The combined Rust peak including rotation is 1,632 bytes. The
+complete path, including drivers, uses 2,880 bytes against the unchanged
+3,040-byte ceiling. After platform reserves, 656 bytes remain.
 
 The display walk includes inlined frame comparison,
 saving the retained frame and the failed open path. The Rust worker
@@ -766,16 +766,31 @@ GATT negotiation and command receipts release their temporary storage before rec
 The linked walk follows startup through the lifecycle lock, NimBLE initialization
 and host task creation. Each separate [lifecycle entry](../firmware/rust/scale/lifecycle_adapter.rs)
 uses at most 208 Rust bytes. The [discovery entries](../firmware/rust/scale/lifecycle_adapter/discovery.rs)
-use at most 128 Rust bytes. The manager handles scan completion directly.
+use at most 176 Rust bytes. The manager handles scan completion directly.
 Copying the attached peer takes 64 bytes. The manager now detaches the
 matching link and cancels its timer and diagnostic probe directly.
 The [notification ring](../firmware/rust/scale/handoff.rs) uses static
 storage. Its push entry uses 128 Rust bytes. The manager detaches the
 batch directly, releasing the pipeline lock before taking the lifecycle lock.
-Recording a dropped callback and reading the totals each use 32 bytes.
 The manager detaches loss intervals directly under the lifecycle lock.
-Notification routing uses 32 bytes and
-copying all notification counters takes 48 bytes. The diagnostic
+The [callback adapter](../firmware/rust/scale/handoff_adapter.rs) checks
+notification admission and copies the original peer under the same lock.
+It releases that lock before copying the packet or taking the ring lock.
+Reading the notification counters uses 48 Rust bytes.
+
+These four paths enter from NimBLE or the workspace. Each bound starts
+at the Rust entry and includes its platform calls. The 3,072-byte ceiling
+assumes the caller has that much space left. The check does not bound the
+NimBLE host stack or the VM frames preceding the call.
+
+| Operation | Rust peak | Standard with drivers | Diagnostics with drivers |
+| --- | ---: | ---: | ---: |
+| Notification | 224 | 368 | 368 |
+| Queue callback | 32 | 576 | 576 |
+| Scan | 176 | 1,296 | 1,296 |
+| Select | 176 | 1,296 | 1,296 |
+
+The diagnostic
 image also includes the ATT ingress and pending-attempt probes.
 The four diagnostic probe entries use at most 64 Rust bytes each.
 
@@ -1136,22 +1151,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225094443` was built from `053e3f5a55f20f5e1d8336a77235f174ad24ac7e`.
+Firmware `20261225100712` was built from `3b3c828c8b8c275a7f854bd29f3defe0f7b79083`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `dd0e090ecdbef9aebcc228c8c7b392280adba0e87c0c4776238e93cb9527da3e` |
-| `stack-checks/result.json` | `c36f95cd3496ee504a42ee5a3f3ccda4131bdceb6d152f1ccc78b584793d2de1` |
-| `recovery.elf` | `bb19a45b8940c7b4b5ca8eca48f564ba64ca7ed032aba16fc1a1d56ade127e45` |
-| `stack-checks/recovery/result.json` | `88d72d5d42b40721d924866a435fce5639104c2406f74158df625c6c5088446c` |
+| `micropython.elf` | `bbb069df685c8a1fcc6f1939d6132b00585c5cd289c8d3f782589572fa3e0424` |
+| `stack-checks/result.json` | `5197266e9b735fd4b3eb748664d32a986d3548fae85ab3d7401c08a0703af4bd` |
+| `recovery.elf` | `351cccd68391cfe2453fa02fe87eb61f260dcf74af2ee1a8d331ad102c908569` |
+| `stack-checks/recovery/result.json` | `54cba3f73f97a58438e0e293b744074d1501a047fd6ce72907b73656ea85273f` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261219222257` was built from `4fd7746611513d218756387527f88fc034f419dd`.
+Firmware `20261225100623` was built from `f0d28bf048c104808aafe906615e783f99ce5a6a`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `34a9f3f0b4b25be3d200f237e6098c6ab68e05f2707ef122ff7d7df670363a7c` |
-| `stack-checks/result.json` | `9aca3ec10284e233fdacedc96265b4dd8924bc4b273eae91c1657899fd4d80c0` |
-| `recovery.elf` | `3860b6fa56efc3de1b21e24ce995e8ddb0a93315fa0d5cdbf79cee2aa24ed336` |
-| `stack-checks/recovery/result.json` | `baef12a53d6cfc7fc4761ae06339a9e06ee82208d4211475292cb6ea4d89a2c6` |
+| `micropython.elf` | `514be66899ed4934ca5572d27cbe80ff629d27fd7533d2af0f9b909d9a9f5c43` |
+| `stack-checks/result.json` | `dcdea074e59441c0305957e85c571d7210d0cd61324adceecc777c24fe1fab97` |
+| `recovery.elf` | `43e1d9207e086dbc462693e4a386f4a592f736283ea772bc3ad2e7d0c781cb03` |
+| `stack-checks/recovery/result.json` | `d58b7b8126249a04189b141f5a8ecd88387ac6363cc97ffded882b963b842346` |

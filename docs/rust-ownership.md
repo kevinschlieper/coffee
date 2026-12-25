@@ -730,6 +730,24 @@ and scratch buffers directly from the panel workspace. It compares
 the retained frame, acquires the layout and composes the drawing
 commands without a second render job in C++.
 
+The [rotation worker](../firmware/rust/display/worker/orientation.rs)
+rechecks the pending token and touch availability after acquiring the
+UI mutex. It restores the previous canvas on allocation failure and
+invalidates the layout only after successful replacement. Completion
+captures the touch task under the data-plane lock and signals it after
+unlocking. A newer pending request keeps touch paused.
+
+The [radio ingress adapter](../firmware/rust/scale/handoff_adapter.rs)
+checks the notification connection, generation and attribute before
+copying up to 20 bytes from NimBLE. It retains the original length for
+malformed-frame reporting. Failed copies and full rings have separate
+counters. Other callbacks retain their timestamp or sample one when
+absent. A lost callback still wakes the manager to consume the loss.
+[Discovery admission](../firmware/rust/scale/lifecycle_adapter/discovery.rs)
+reserves a scan or candidate and commits the zero-wait send result
+under one owner lock. Only an accepted selection changes the remembered
+device. Publishing the selection and waking the manager happen after unlock.
+
 ## What still depends on native code
 
 The controller and browser workspace interfaces remain in place. The
@@ -738,8 +756,8 @@ side consists only of bindings and platform operations.
 
 | Remaining work | Representative native implementation |
 | --- | --- |
-| Display service | The [panel service](../firmware/native_transport/data_plane_display_owner.inc.hpp) still coordinates rotation admission, layout invalidation, completion and touch notification. |
-| BLE lifecycle | The [GAP callback](../firmware/native_transport/coffee_ble_gap_callback.inc.h) still coordinates notification admission, copy failures and wakeups. The [control binding](../firmware/native_transport/coffee_ble_control_api.inc.h) still coordinates request admission with queue submission. |
+| Display and touch | The [touch service](../firmware/native_transport/data_plane_display_owner.inc.hpp) still coordinates polling, pause waits and event delivery. The [workspace binding](../firmware/native_transport/data_plane_display_api.inc.hpp) coordinates the initial rotation request with the task handle. |
+| BLE lifecycle | The [start binding](../firmware/native_transport/coffee_ble_start_api.inc.h) coordinates queue publication, timer setup and cleanup. The [control binding](../firmware/native_transport/coffee_ble_control_api.inc.h) still coordinates diagnostic probe submission. |
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan
