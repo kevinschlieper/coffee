@@ -32,11 +32,9 @@ DATA_PLANE_OWNER_FILES = {
         "data_plane_record_clock.inc.hpp",
         "data_plane_telemetry_queue.inc.hpp",
         "data_plane_telemetry_wait.inc.hpp",
-        "data_plane_identity_api.inc.hpp",
         "data_plane_target_api.inc.hpp",
     ),
     "brew": (
-        "data_plane_identity_api.inc.hpp",
         "data_plane_brew_api.inc.hpp",
         "data_plane_target_api.inc.hpp",
     ),

@@ -331,7 +331,6 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
-void coffee_machine_refresh(coffee_machine_snapshot_t *, uint64_t);
 #if defined(__cplusplus) && !defined(ESP_PLATFORM)
 bool coffee_cycle_stop(const CoffeeCycle *, const coffee_brew_input_t *, uint64_t);
 #ifndef ESP_PLATFORM
@@ -911,13 +910,11 @@ void coffee_pressure_read_locked(coffee_pressure_status_t *out);
 void coffee_test_pressure(const coffee_pressure_status_t *status);
 #endif
 bool coffee_data_plane_pressure_status(coffee_pressure_status_t *status);
-void coffee_rotation_machine_locked(coffee_machine_snapshot_t *snapshot);
 bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot);
-bool coffee_data_plane_brew_input(coffee_brew_input_t *input);
+#ifndef ESP_PLATFORM
+void coffee_rotation_machine_locked(coffee_machine_snapshot_t *snapshot);
 bool coffee_data_plane_brew_runtime_snapshot(
     coffee_brew_runtime_snapshot_t *snapshot);
-void coffee_data_plane_brew_request_snapshot(coffee_brew_request_snapshot_t *request);
-#ifndef ESP_PLATFORM
 bool coffee_data_plane_brew_pump_decision_step(void *scratch,
     const coffee_brew_runtime_snapshot_t *snapshot,
     coffee_brew_pump_decision_status_t *status);

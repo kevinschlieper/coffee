@@ -6,6 +6,8 @@ use core::mem::MaybeUninit;
 compile_error!("the simulated brew platform is only available to host witnesses");
 
 pub(crate) mod input;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use observation_adapter::read;
 mod observation_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 pub(crate) mod stop;

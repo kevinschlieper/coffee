@@ -5881,13 +5881,7 @@ int main() {
     def test_snapshot_keeps_sensor_age_paired_across_concurrent_publish(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
         profile_code = (CORE_DIR / "data_plane_display_temperature_profile.inc.hpp").read_text()
-        snapshot_start = source.index(
-            'extern "C" bool coffee_data_plane_snapshot(')
-        snapshot_end = source.index(
-            '\nextern "C" bool coffee_data_plane_brew_input(', snapshot_start)
-        snapshot_code = source[snapshot_start:snapshot_end]
         witness = r'''
 #include "data_plane.h"
 #include "brew_observations.hpp"
@@ -5929,7 +5923,7 @@ uint64_t now_us() {
 }
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) fake_exit(lock)
-''' + profile_code + '\n' + snapshot_code + r'''
+''' + profile_code + r'''
 extern "C" uint64_t coffee_brew_tick() { return now_us(); }
 extern "C" void coffee_brew_enter() {}
 extern "C" void coffee_brew_leave() { fake_exit(&s_lock); }

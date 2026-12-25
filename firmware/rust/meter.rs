@@ -6,6 +6,7 @@ use crate::snapshots::{MeterTurn, MeterView};
 include!(concat!(env!("OUT_DIR"), "/meter_commands.rs"));
 include!(concat!(env!("OUT_DIR"), "/steam_sources.rs"));
 
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 pub(crate) const DEFAULT_SOURCE: u8 = ASSUMED_BREW;
 
 const CAPACITY: usize = 1024;

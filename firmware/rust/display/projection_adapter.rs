@@ -5,14 +5,23 @@ use crate::snapshots::{
     DisplayProjection, DisplayTransition, Frame, PlanPage, StageLabels, Statistics,
 };
 
-use crate::snapshots::{MachineSnapshot, PressureStatus, PumpStatus, Snapshot, Status};
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+use crate::snapshots::{MachineSnapshot, Snapshot};
+use crate::snapshots::{PressureStatus, PumpStatus, Status};
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 use crate::scale::coffee_ble_output_stop_snapshot;
 
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 unsafe extern "C" {
-    safe fn coffee_data_plane_snapshot(out: &mut MachineSnapshot) -> bool;
-    safe fn coffee_data_plane_brew_runtime_snapshot(out: &mut Snapshot) -> bool;
+    safe fn coffee_data_plane_snapshot(out: Option<&mut MachineSnapshot>) -> bool;
+    #[link_name = "coffee_data_plane_brew_runtime_snapshot"]
+    safe fn brew_runtime_snapshot(out: &mut Snapshot) -> bool;
+}
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+use crate::brew::read::{brew_runtime_snapshot, coffee_data_plane_snapshot};
+
+unsafe extern "C" {
     safe fn coffee_brew_runtime_status(out: &mut Status);
     safe fn coffee_data_plane_pump_strength_status(out: &mut PumpStatus) -> bool;
     safe fn coffee_data_plane_pressure_status(out: &mut PressureStatus) -> bool;
@@ -32,8 +41,8 @@ pub(super) unsafe extern "C" fn coffee_display_refresh(
 ) {
     // Each producer fills the existing detached PSRAM slot under its own
     // synchronization. Never nest those reads under the recipe lock.
-    coffee_data_plane_snapshot(&mut state.machine);
-    coffee_data_plane_brew_runtime_snapshot(&mut state.input);
+    coffee_data_plane_snapshot(Some(&mut state.machine));
+    brew_runtime_snapshot(&mut state.input);
     coffee_brew_runtime_status(&mut state.brew);
     coffee_data_plane_pump_strength_status(&mut state.pump);
     coffee_data_plane_pressure_status(&mut state.pressure);

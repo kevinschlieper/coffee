@@ -585,7 +585,7 @@ fn main() {
             )
             .unwrap();
             assert!(source.contains("COFFEE_RECIPE_VICTORIA,\n    COFFEE_RECIPE_STAGES,"));
-            writeln!(commands, "const STAGES: u8 = 1;").unwrap();
+            writeln!(commands, "#[cfg(any(target_arch = \"xtensa\", feature = \"record-host\", feature = \"timer-probe-host\"))]\nconst STAGES: u8 = 1;").unwrap();
             for name in [
                 "COMPLETE",
                 "INTERRUPTED",

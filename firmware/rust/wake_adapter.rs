@@ -1,5 +1,4 @@
-//! The native client keeps the same wake and wait ABI. The driver
-//! samples the phase under the data-plane lock and releases it before
+//! Sample the phase under the data-plane lock and release it before
 //! signaling or blocking on the semaphore.
 #[cfg(any(target_arch = "xtensa", feature = "wake-host"))]
 mod native {
@@ -7,9 +6,20 @@ mod native {
 
     unsafe extern "C" {
         pub(crate) safe fn coffee_wake_ready() -> bool;
+        #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
         pub(crate) safe fn coffee_wake_phase() -> u8;
         pub(crate) safe fn coffee_wake_give();
         pub(crate) safe fn coffee_wake_take(timeout_ms: i32);
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    #[inline(never)]
+    pub(crate) fn coffee_wake_phase() -> u8 {
+        crate::pump::state::Access::enter()
+            .view()
+            .status
+            .shot_live
+            .phase
     }
 
     #[inline(never)]

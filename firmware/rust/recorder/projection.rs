@@ -2,9 +2,12 @@
 //! Read-time freshness changes only the client's copy.
 #![forbid(unsafe_code)]
 use super::{Cycle, MachineSnapshot, MeterView, Signals};
-use crate::{snapshots::TELEMETRY_FRESH_MS, temperature};
+use crate::snapshots::TELEMETRY_FRESH_MS;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+use crate::temperature;
 
 impl MachineSnapshot {
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
     pub(crate) fn unavailable(&mut self) {
         self.temperature_c = f32::NAN;
         self.sensor_temperature_c = f32::NAN;
@@ -64,6 +67,7 @@ impl MachineSnapshot {
             .into();
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
     pub(crate) fn refresh(&mut self, now: u64) {
         self.monotonic_us = now;
         let (target, offset, active) = temperature::profile(

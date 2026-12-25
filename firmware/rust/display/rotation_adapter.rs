@@ -260,7 +260,12 @@ pub(super) unsafe fn status_locked(out: &mut crate::snapshots::DataPlaneStatus) 
     unsafe { locked(|state| state.status(out)) }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_rotation_machine_locked(out: &mut crate::snapshots::MachineSnapshot) {
+#[cfg_attr(
+    not(target_arch = "xtensa"),
+    unsafe(export_name = "coffee_rotation_machine_locked")
+)]
+pub(crate) unsafe extern "C" fn rotation_machine_locked(
+    out: &mut crate::snapshots::MachineSnapshot,
+) {
     unsafe { locked(|state| state.machine(out)) }
 }

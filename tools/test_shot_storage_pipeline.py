@@ -1674,7 +1674,6 @@ int main() {
         sqlite_dir = stage(SQLITE_STAGE)
         source = read_native_source("data_plane.cpp")
         production_helpers = "\n".join((
-            extract_function(source, 'extern "C" uint8_t coffee_wake_phase('),
             '#include "data_plane_telemetry_queue.inc.hpp"',
             '#include "data_plane_ota_api.inc.hpp"',
             '#include "data_plane_record_clock.inc.hpp"',
@@ -1694,10 +1693,7 @@ int main() {
             "BrewPumpDecisionScratch *s_brew_pump_decision = &s_test_brew_pump_decision;",
             "static void reset_brew_decision_scratch() {"
             " *s_brew_pump_decision = BrewPumpDecisionScratch{}; }",
-            extract(source,
-                    'extern "C" bool coffee_data_plane_brew_input(',
-                    'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
-            extract_function(source, 'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
+            '#include "data_plane_brew_api.inc.hpp"',
             extract_function(source, 'extern "C" void coffee_data_plane_pump_strength_startup_notify('),
             extract(source, 'extern "C" bool coffee_storage_read(',
                     'extern "C" uint32_t coffee_storage_stack_free('),

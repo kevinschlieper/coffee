@@ -1,7 +1,7 @@
-//! Locked calls from the data plane. The epoch hint remains a separate
+//! Detached observations of the machine. The epoch hint remains a separate
 //! atomic so a reader can test it without touching the publication.
 use super::observations::Observations;
-use crate::snapshots::{Completed, Live, Request, Signals, Snapshot};
+use crate::snapshots::{Live, Signals, Snapshot};
 #[cfg(not(target_arch = "xtensa"))]
 use crate::{
     pressure::Status as Pressure,
@@ -9,9 +9,6 @@ use crate::{
 };
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU32, Ordering};
-
-use crate::machine_adapter::locked;
-use crate::snapshots::MachineSnapshot;
 
 // Only the epoch may be inspected before taking the data-plane lock.
 // The reader validates the run again under lock before clearing its history.
@@ -42,62 +39,74 @@ mod replay {
         out.is_some_and(|dest| stop::read(generation, dest))
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_completion_locked(
-    sequence: u32,
-    out: &mut MaybeUninit<Completed>,
-) -> bool {
-    unsafe {
-        locked(|m| {
-            let summary = out.write(m.status.shot_live.completed);
-            summary.available != 0 && summary.sequence == sequence
-        })
-    }
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_signals_locked(out: &mut MaybeUninit<Signals>) {
-    unsafe {
-        locked(|m| {
-            out.write(m.readings.signals());
-        })
-    }
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_request_locked(out: &mut MaybeUninit<Request>) {
-    unsafe {
-        locked(|m| {
-            out.write(m.recipes.status().request);
-        })
-    }
-}
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(crate) mod read {
+    use crate::pump::state::Access;
+    use crate::snapshots::{Completed, MachineSnapshot};
+    use core::mem::MaybeUninit;
 
-#[unsafe(no_mangle)]
-extern "C" fn coffee_machine_refresh(out: &mut MachineSnapshot, at: u64) {
-    out.refresh(at);
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_machine_locked(out: &mut MaybeUninit<MachineSnapshot>) {
-    unsafe {
-        locked(|m| {
-            out.write(m.snapshot);
-        })
-    };
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_live_phase_locked() -> u8 {
-    unsafe { locked(|m| m.status.shot_live.phase) }
-}
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_data_plane_stop_learning_completion(
+        sequence: u32,
+        out: Option<&mut MaybeUninit<Completed>>,
+    ) -> bool {
+        let Some(out) = out.filter(|_| sequence != 0) else {
+            return false;
+        };
+        let row = out.write(Access::enter().view().status.shot_live.completed);
+        row.available != 0 && row.sequence == sequence
+    }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_brew_snapshot_locked(out: &mut Snapshot) {
-    unsafe {
-        locked(|m| {
-            coffee_observe_projection(&m.readings, &m.status.shot_live, out);
-            out.runtime_id = crate::identity_adapter::runtime_locked();
-            out.temperature_learning = crate::storage::learning_locked();
-            m.recipes.project(out);
-            m.pump.project(out);
-        })
+    #[inline(never)]
+    #[unsafe(no_mangle)]
+    pub(crate) extern "C" fn coffee_data_plane_snapshot(out: Option<&mut MachineSnapshot>) -> bool {
+        let Some(out) = out else {
+            return false;
+        };
+        {
+            let guard = Access::enter();
+            *out = guard.view().snapshot;
+            // SAFETY: target settings and orientation use the same lock.
+            unsafe {
+                (out.target_temperature_c, out.steam_target_temperature_c, _) =
+                    crate::job_adapter::targets_locked();
+                crate::display::rotation_machine_locked(out);
+            }
+        }
+        // Keep the age paired with precisely the copy made above, even
+        // when another observation arrives during the clock read.
+        out.refresh(crate::client_adapter::workspace::clock());
+        true
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    pub(crate) fn brew_input(out: &mut super::Signals) -> bool {
+        *out = Access::enter().view().readings.signals();
+        true
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    pub(crate) fn brew_request_snapshot(out: &mut crate::snapshots::Request) {
+        *out = Access::enter().view().recipes.status().request;
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    #[inline(never)]
+    #[cfg_attr(
+        not(target_arch = "xtensa"),
+        unsafe(export_name = "coffee_data_plane_brew_runtime_snapshot")
+    )]
+    pub(crate) extern "C" fn brew_runtime_snapshot(out: &mut super::Snapshot) -> bool {
+        *out = super::Snapshot::EMPTY;
+        let guard = Access::enter();
+        let m = guard.view();
+        super::coffee_observe_projection(&m.readings, &m.status.shot_live, out);
+        out.runtime_id = *crate::identity_adapter::for_brew(&guard).runtime();
+        // SAFETY: the corrections slot shares the lock with this publication.
+        out.temperature_learning = unsafe { crate::storage::learning_locked() };
+        m.recipes.project(out);
+        m.pump.project(out);
+        true
     }
 }
 

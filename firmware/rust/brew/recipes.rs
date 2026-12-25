@@ -9,12 +9,14 @@ use crate::brew::profile::Program;
     feature = "lifecycle-host"
 ))]
 use crate::recorder::same_id;
+#[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
+use crate::snapshots::Snapshot;
 #[cfg(any(target_arch = "xtensa", feature = "record-host"))]
 use crate::snapshots::Start;
 #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
 use crate::snapshots::TraceEntry;
 use crate::snapshots::{PumpDecision, RecipeEvent};
-use crate::snapshots::{Recipe, RecipeSlot, RecipeStatus, Request, Snapshot};
+use crate::snapshots::{Recipe, RecipeSlot, RecipeStatus, Request};
 
 include!(concat!(env!("OUT_DIR"), "/recipe_commands.rs"));
 #[cfg(not(target_arch = "xtensa"))]
@@ -598,6 +600,7 @@ impl Recipes {
         }
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
     pub(super) fn project(&self, out: &mut Snapshot) {
         out.selected_recipe_valid = u8::from(self.selected.recipe.id[0] != 0);
         out.selected_recipe_target_temperature_c = self.selected.recipe.target_temperature_c;

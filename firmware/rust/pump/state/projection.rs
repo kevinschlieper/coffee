@@ -1,8 +1,10 @@
 //! Detached pump projections. Callers name only the outputs they need.
 use super::*;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+use crate::snapshots::Snapshot;
 #[cfg(not(target_arch = "xtensa"))]
 use crate::snapshots::{DriveView, Preinfusion as ShotPreinfusion};
-use crate::snapshots::{Inlet, PumpStatus, Snapshot};
+use crate::snapshots::{Inlet, PumpStatus};
 
 #[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub(super) extern "C" fn coffee_pump_status(s: &State, out: &mut MaybeUninit<PumpStatus>) {
@@ -159,6 +161,7 @@ pub(super) fn inlet_view(s: &State) -> Inlet {
     }
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) fn brew(s: &State, snapshot: &mut Snapshot) {
     if snapshot.pump_recipe.valid == 0 || snapshot.pump_recipe.profile_kind != 1 {
         s.project(&mut snapshot.pump_decision);

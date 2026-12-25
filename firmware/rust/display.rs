@@ -46,6 +46,8 @@ mod projection_adapter;
 pub(crate) use number::json_real;
 mod render;
 mod rotation;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(crate) use rotation_adapter::rotation_machine_locked;
 mod rotation_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use rotation_adapter::{overwritten_locked, reset_touch_locked};

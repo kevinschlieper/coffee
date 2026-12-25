@@ -17,17 +17,8 @@ void coffee_boot_bind_locked(uint32_t capacity, uint64_t now);
 bool coffee_observe_prepare(coffee_stop_input_snapshot_t *, const BrewObservationStopRun *,
     const coffee_brew_input_t *, const coffee_shot_live_summary_t *,
     const coffee_drive_telemetry_t *, const coffee_shot_stop_scale_sample_t *);
-#endif
-void coffee_signals_locked(coffee_brew_input_t *);
-void coffee_machine_locked(coffee_machine_snapshot_t *);
-void coffee_brew_snapshot_locked(coffee_brew_runtime_snapshot_t *);
-void coffee_request_locked(coffee_brew_request_snapshot_t *);
-#ifndef ESP_PLATFORM
 bool coffee_observation_changed(uint32_t);
 #endif
-uint8_t coffee_live_phase_locked();
-bool coffee_completion_locked(uint32_t, coffee_shot_completed_summary_t *);
-
 }
 
 #ifndef ESP_PLATFORM

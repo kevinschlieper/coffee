@@ -307,13 +307,6 @@ extern "C" void coffee_wake_give(void) {
     (void)xSemaphoreGive(s_control_owner_wakeup);
 }
 
-extern "C" uint8_t coffee_wake_phase(void) {
-    portENTER_CRITICAL(&s_lock);
-    const uint8_t phase = coffee_live_phase_locked();
-    portEXIT_CRITICAL(&s_lock);
-    return phase;
-}
-
 extern "C" void coffee_wake_take(int32_t timeout_ms) {
     TickType_t timeout = portMAX_DELAY;
     if (timeout_ms >= 0) {
@@ -326,8 +319,6 @@ extern "C" void coffee_wake_take(int32_t timeout_ms) {
 extern "C" void coffee_data_plane_startup_confirmed(void) {
     coffee_startup_diagnostics_confirmed();
 }
-
-#include "data_plane_identity_api.inc.hpp"
 
 #include "data_plane_brew_api.inc.hpp"
 

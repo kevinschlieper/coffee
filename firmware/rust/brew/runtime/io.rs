@@ -92,6 +92,9 @@ unsafe extern "C" {
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) use crate::scale::coffee_ble_output_stop_snapshot as ble_output_stop_snapshot;
 
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) use crate::brew::read::{brew_input, brew_request_snapshot, brew_runtime_snapshot};
+
 unsafe extern "C" {
     #[cfg(not(any(target_arch = "xtensa", feature = "workspace-host")))]
     #[link_name = "coffee_data_plane_stop_input_snapshot"]
@@ -99,10 +102,13 @@ unsafe extern "C" {
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_ble_output_stop_snapshot"]
     pub(super) safe fn ble_output_stop_snapshot(dest: &mut Scale) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_data_plane_brew_runtime_snapshot"]
     pub(super) safe fn brew_runtime_snapshot(dest: &mut Snapshot) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_data_plane_brew_request_snapshot"]
     pub(super) safe fn brew_request_snapshot(dest: &mut Request);
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_data_plane_brew_input"]
     pub(super) safe fn brew_input(dest: &mut Signals) -> bool;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]

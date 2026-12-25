@@ -26,7 +26,7 @@ impl Identity {
     }
 
     fn equal(&self, value: &[u8]) -> bool {
-        self.runtime.get(value.len()) == Some(&0) && self.runtime.starts_with(value)
+        self.runtime().get(value.len()) == Some(&0) && self.runtime().starts_with(value)
     }
 
     pub(crate) fn matches(&self, value: &[u8]) -> bool {

@@ -88,10 +88,6 @@ unsafe extern "C" fn coffee_identity_bind_locked(
     }
 }
 
-pub(crate) unsafe fn runtime_locked() -> [u8; 65] {
-    unsafe { *(&*STATE.0.get()).runtime() }
-}
-
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_identity_matches_locked(expected: *const c_char) -> bool {
     unsafe { (&*STATE.0.get()).matches(bytes(expected)) }

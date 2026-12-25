@@ -232,6 +232,7 @@ impl Owner {
         )
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
     pub(crate) fn project(&self, out: &mut crate::snapshots::Snapshot) {
         projection::brew(&self.drive, out)
     }
