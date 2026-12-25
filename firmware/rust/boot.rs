@@ -9,15 +9,11 @@ use io::{Brew, Telemetry};
 // Build the boot diagnostic before taking the snapshot lock. The VM
 // and storage error stream receive detached copies of the same text.
 pub(super) fn detail(stage: &CStr, before: &io::Heap, after: &io::Heap) -> [u8; 144] {
-    struct Line<'a>(&'a mut [u8], usize);
+    struct Line<'a>(core::slice::IterMut<'a, u8>);
     impl Line<'_> {
         fn append(&mut self, text: &[u8]) {
-            if let Some(tail) = self.0.get_mut(self.1..) {
-                let n = text.len().min(tail.len().saturating_sub(1));
-                if let (Some(to), Some(from)) = (tail.get_mut(..n), text.get(..n)) {
-                    to.copy_from_slice(from);
-                    self.1 += n;
-                }
+            for (byte, dest) in text.iter().zip(self.0.by_ref()) {
+                *dest = *byte;
             }
         }
         fn number(&mut self, mut value: u32) {
@@ -37,7 +33,9 @@ pub(super) fn detail(stage: &CStr, before: &io::Heap, after: &io::Heap) -> [u8; 
         }
     }
     let mut bytes = [0; 144];
-    let mut out = Line(&mut bytes, 0);
+    // Reserve the terminator even if the longest stage fills the buffer.
+    let [body @ .., _] = &mut bytes;
+    let mut out = Line(body.iter_mut());
     out.append(b"native data-plane allocation failed at ");
     out.append(stage.to_bytes());
     out.append(b"; internal free ");
