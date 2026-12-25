@@ -19,7 +19,8 @@ pub(crate) fn record(elapsed: u32, limit: u32) -> bool {
     if limit == 0 {
         return false;
     }
-    let Some(c) = rtc::read() else {
+    let mut context = core::mem::MaybeUninit::uninit();
+    let Ok(c) = rtc::read(&mut context) else {
         return false;
     };
     if c.flags & CANDIDATE == 0 || c.transaction_id[0] == 0 || c.release_id[0] == 0 {
@@ -28,8 +29,9 @@ pub(crate) fn record(elapsed: u32, limit: u32) -> bool {
 
     let mut free = None;
     let mut oldest = None;
+    let mut record = core::mem::MaybeUninit::uninit();
     for index in 0..2 {
-        let (r, valid, trial) = rtc::slot(index);
+        let (r, valid, trial) = rtc::slot(index, &mut record);
         let slot = Slot {
             index,
             commit: r.commit,
@@ -46,7 +48,7 @@ pub(crate) fn record(elapsed: u32, limit: u32) -> bool {
                 continue;
             }
             if r.context_generation == c.generation {
-                if trial == Some(generation(&c)) {
+                if trial == Some(generation(c)) {
                     return true;
                 }
                 continue;

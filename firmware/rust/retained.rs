@@ -8,6 +8,7 @@ use crate::{
 };
 #[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
 pub(crate) mod timeout;
+use core::mem::MaybeUninit;
 const NONE: u8 = u8::MAX;
 const _: () = assert!(size_of::<PanicContext>() == 256);
 
@@ -34,8 +35,10 @@ fn full(id: &Id) -> bool {
     feature = "watch-host",
     feature = "startup-host"
 ))]
+#[inline(never)]
 pub(crate) fn candidate(expected: &Id, tx: Option<&mut Id>) -> Option<(u32, u8)> {
-    let c = rtc::read()?;
+    let mut scratch = MaybeUninit::uninit();
+    let c = rtc::read(&mut scratch).ok()?;
     if c.flags & CANDIDATE == 0
         || !full(expected)
         || c.release_id != *expected
@@ -47,7 +50,7 @@ pub(crate) fn candidate(expected: &Id, tx: Option<&mut Id>) -> Option<(u32, u8)>
         *out = c.transaction_id;
     }
     let slot = c.reserved[4];
-    let trial = generation(&c);
+    let trial = generation(c);
     Some((trial, if trial != 0 && slot < 2 { slot } else { NONE }))
 }
 
@@ -56,21 +59,8 @@ pub(crate) fn candidate(expected: &Id, tx: Option<&mut Id>) -> Option<(u32, u8)>
     feature = "watch-host",
     feature = "update-host"
 ))]
-fn next() -> PanicContext {
-    let mut c = rtc::read().unwrap_or(PanicContext {
-        magic: 0,
-        schema: 0,
-        size_bytes: 0,
-        generation: 0,
-        checksum: 0,
-        commit: 0,
-        flags: 0,
-        transaction_id: [0; 65],
-        release_id: [0; 65],
-        runtime_id: [0; 33],
-        firmware_version: [0; 24],
-        reserved: [0; 45],
-    });
+fn next(scratch: &mut MaybeUninit<PanicContext>) -> &mut PanicContext {
+    let c = rtc::read(scratch).unwrap_or_else(|empty| empty.write(PanicContext::EMPTY));
     c.generation = c.generation.wrapping_add(1).max(1);
     c.runtime_id.fill(0);
     c.firmware_version.fill(0);
@@ -87,7 +77,8 @@ pub(crate) fn stage(tx: &Id, release: &Id, trial: Option<(u32, u8)>) -> bool {
     if !full(tx) || !full(release) || matches!(trial, Some((0, _)) | Some((_, 2..))) {
         return false;
     }
-    let mut c = next();
+    let mut scratch = MaybeUninit::uninit();
+    let c = next(&mut scratch);
     c.transaction_id = *tx;
     c.release_id = *release;
     c.flags = CANDIDATE;
@@ -96,7 +87,7 @@ pub(crate) fn stage(tx: &Id, release: &Id, trial: Option<(u32, u8)>) -> bool {
     let [b0, b1, b2, b3, ..] = &mut c.reserved;
     [*b0, *b1, *b2, *b3] = generation.to_le_bytes();
     c.reserved[4] = slot;
-    rtc::commit(&c)
+    rtc::commit(c)
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
@@ -112,7 +103,8 @@ pub(super) fn running(release: &[u8], runtime: &[u8], version: &[u8]) -> bool {
         return false;
     }
     rtc::prepare();
-    let mut c = next();
+    let mut scratch = MaybeUninit::uninit();
+    let c = next(&mut scratch);
     if c.release_id[..64] != *release {
         c.transaction_id.fill(0);
     }
@@ -127,5 +119,5 @@ pub(super) fn running(release: &[u8], runtime: &[u8], version: &[u8]) -> bool {
     copy_text(&mut c.release_id, release);
     copy_text(&mut c.runtime_id, runtime);
     copy_text(&mut c.firmware_version, version);
-    rtc::commit(&c)
+    rtc::commit(c)
 }

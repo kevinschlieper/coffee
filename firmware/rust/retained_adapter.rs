@@ -17,10 +17,18 @@ unsafe extern "C" {
     pub(super) safe fn prepare();
 }
 
-pub(super) fn read() -> Option<PanicContext> {
-    let mut out = MaybeUninit::uninit();
-    // SAFETY: the driver validates a complete detached copy on success.
-    unsafe { coffee_rtc_context_read(&mut out).then(|| out.assume_init()) }
+// Keep the detached context in the caller's slot. Returning the 256-byte
+// record and its fallback by value put three copies on the update stack.
+pub(super) fn read(
+    out: &mut MaybeUninit<PanicContext>,
+) -> Result<&mut PanicContext, &mut MaybeUninit<PanicContext>> {
+    // SAFETY: only a complete validated copy can be read. On failure the
+    // caller may reuse the same storage, but must first initialize it.
+    if unsafe { coffee_rtc_context_read(out) } {
+        Ok(unsafe { out.assume_init_mut() })
+    } else {
+        Err(out)
+    }
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
@@ -44,7 +52,10 @@ unsafe extern "C" fn coffee_panic_record_running(
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
-pub(super) fn slot(index: u32) -> (crate::snapshots::PanicRecord, bool, Option<u32>) {
+pub(super) fn slot(
+    index: u32,
+    record: &mut MaybeUninit<crate::snapshots::PanicRecord>,
+) -> (&crate::snapshots::PanicRecord, bool, Option<u32>) {
     use crate::snapshots::PanicRecord;
     unsafe extern "C" {
         fn coffee_rtc_slot_read(
@@ -53,14 +64,13 @@ pub(super) fn slot(index: u32) -> (crate::snapshots::PanicRecord, bool, Option<u
             trial: &mut u32,
         ) -> u8;
     }
-    let mut record = MaybeUninit::uninit();
     let mut trial = 0;
     // SAFETY: the two core slots are always copied in full, even if the
     // checksum or commit word subsequently fails validation.
     unsafe {
-        let status = coffee_rtc_slot_read(index, &mut record, &mut trial);
+        let status = coffee_rtc_slot_read(index, record, &mut trial);
         (
-            record.assume_init(),
+            record.assume_init_ref(),
             status != 0,
             (status == 2).then_some(trial),
         )
