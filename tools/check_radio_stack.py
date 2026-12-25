@@ -385,6 +385,13 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
         frames = p.frames.get(start)
         if frames is not None and len(frames) == 1:
             frame, = frames
+        elif (frames is None and context == "IDF log" and target == "esp_log_set_vprintf"
+              and (name, size) == ("rcUpdateRate", 482)):
+            # The pinned rate-control blob has no unwind record. The
+            # second byte of L8UI and the following BNEZ can look like
+            # CALL8 after relocation. Decode from the verified ENTRY
+            # below. A call at an instruction boundary remains an error.
+            frame = 48
         elif frames is None and (name, size) == ("ieee80211_encap_esfbuf", 1104):
             # This vendor object has no unwind record. A BBCI operand
             # followed by L32R can look like a direct call to vprintf_null.

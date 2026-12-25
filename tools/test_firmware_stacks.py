@@ -391,6 +391,26 @@ class FirmwareReceiptTests(unittest.TestCase):
             raw[branch:branch + 3] = saved
             copy.write_bytes(raw)
 
+            # A diagnostic build exposed the same ambiguity one
+            # byte into L8UI in rcUpdateRate. Replace the whole load by
+            # the forbidden call, preserving the following branch.
+            start, size = owner.by_name["rcUpdateRate"]
+            here = start + 0x112
+            body = platform.ble.radio.reference_body(
+                owner, start, size, "rcUpdateRate", 48, here + 1, "IDF log")
+            self.assertEqual(body[here][:2], (here + 3, "l8ui"))
+            self.assertEqual(body[here+3][1], "bnez")
+            slot = offset(here)
+            saved = raw[slot:slot + 3]
+            delta = owner.by_name["esp_log_set_vprintf"][0] - (here & ~3) - 4
+            self.assertTrue(-(1 << 19) <= delta < (1 << 19) and not delta % 4)
+            raw[slot:slot + 3] = (0x25 | (((delta // 4) & 0x3FFFF) << 6)).to_bytes(3, "little")
+            copy.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, "unexpected IDF log reference to esp_log_set_vprintf"):
+                platform.ble.radio.bind_log(owner, platform.ble)
+            raw[slot:slot + 3] = saved
+            copy.write_bytes(raw)
+
             # Insert another reachable load of the same TLS setter.
             # The allocated pointer inventory alone cannot detect this.
             start, size = owner.by_name["mp_thread_set_state"]
