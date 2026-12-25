@@ -337,7 +337,11 @@ def reference_body(p, start, size, name, frame, pc, context, decoded=None):
         if switch:
             switch.verify(code, start)
             allowed.add("jx")
-    for end, op, args in code.values():
+    for address, (end, op, args) in code.items():
+        # A reachable compressed NOP falls through, for example in the
+        # linked TLS client. Never infer alignment from undecoded padding.
+        if op == "nop.n" and end == address + 2 and not any(args):
+            continue
         # A hardware LOOP repeats from the next instruction to the
         # encoded end. Both must be decoded instruction boundaries.
         if op in ("loop", "loopnez"):

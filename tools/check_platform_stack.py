@@ -187,7 +187,7 @@ DIAGNOSTIC_IMPORTS = {
     "coffee_trace_timeout": _RADIO_CLOCK | {"coffee_trace_terminate"},
 }
 DIAGNOSTIC_CLIENTS = set(DIAGNOSTIC_IMPORTS)
-IO_CLIENTS = ({"coffee_cpu_snapshot", "coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
+IO_CLIENTS = ({"coffee_cpu_snapshot", "coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.START_JOURNAL | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
               | HISTORY | FLOW | WORKSPACE | set(CONTROL) | {"coffee_command_submit",
                   "coffee_scale_tare", "coffee_scale_configure", "coffee_cycle_timer",
                   "coffee_scale_report", "coffee_ble_output_stop_snapshot"})
@@ -665,6 +665,15 @@ def verify(rust):
                    for pc in reachable([roots[entry]["address"]])
                    for child in graph[pc]["callees"]):
             raise ValueError(f"unverified hardware profile read from {entry}")
+    # The VM hooks and early startup writer also call NVS directly.
+    # Require the lock, resource samples and durable write on each path.
+    for entry in xt.START_JOURNAL:
+        journal = reachable([roots[entry]["address"]])
+        required = {"coffee_diagnostic_take", "coffee_diagnostic_give",
+                    "coffee_diagnostic_stack", "coffee_diagnostic_heap",
+                    "nvs_set_blob", "nvs_set_u32", "nvs_commit", "nvs_close"}
+        if missing := required - {graph[pc]["name"] for pc in journal}:
+            raise ValueError(f"missing startup operations from {entry}: {sorted(missing)}")
     # Both workspace calls run synchronously on the binding's stack.
     # Require start, failed installation cleanup, revocation and drain.
     for name, actions in (
@@ -1058,6 +1067,7 @@ def verify(rust):
                 "coffee_data_plane_control_owner_wake_ui",
                 "coffee_display_capture_alloc",
                 "coffee_display_capture_rgb", xt.DISPLAY_GEOMETRY,
+                "coffee::startup::worker", "coffee_diagnostic_stack",
                 panel.OPEN, "coffee_panel_abort", "coffee_panel_service", "coffee_display_wifi", "esp_wifi_sta_get_ap_info",
                 "coffee::display::sound::observe", "coffee_slot_lock", "coffee_slot_clock",
                 "coffee_display_capture_lock", "coffee_display_capture_unlock",

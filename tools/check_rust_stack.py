@@ -145,6 +145,10 @@ START_IO = {"coffee_start_" + op for op in (
     "heap",
 )} | {"coffee_data_plane_control_owner_wake_init",
      "coffee_display_capture_lock", "coffee_display_capture_unlock"}
+START_JOURNAL = {
+    "coffee_startup_diagnostics_begin_early", "coffee_startup_diagnostics_compile_enter",
+    "coffee_startup_diagnostics_compile_return", "coffee_data_plane_startup_confirmed",
+}
 START_RECORD = {"coffee::startup::" + op for op in (
     "fail", "begin", "flush", "started", "checkpoint",
 )}
@@ -299,8 +303,7 @@ RECOVERY_CALLERS = {"coffee_recovery_mount": BOARD_DRIVERS,
                     "coffee_recovery_run": RECOVERY_DRIVERS}
 RECOVERY_ROOTS = OTA_COMMON | RECOVERY_CALLERS.keys()
 ROOTS = OTA_COMMON | {
-    "coffee_startup_diagnostics_begin_early", "coffee_startup_diagnostics_compile_enter",
-    "coffee_startup_diagnostics_compile_return", "coffee_data_plane_startup_confirmed",
+    *START_JOURNAL,
     "coffee_clock_sync_status", "coffee_clock_next", "coffee_clock_synchronized",
     *PRODUCERS, "coffee_receive_execute", "coffee_update_mount",
     "coffee_usb_drain_start", "coffee_usb_drain_read",

@@ -111,9 +111,11 @@ def bind_board(p, rules, touch):
     body = rules.radio.reference_body(p, start, size, OPEN, 48, start, "display")
     branches = {pc-start: (op, int(args[-1].split()[0], 16)-start)
                 for pc, (_, op, args) in body.items() if op == "j" or op.startswith("b")}
-    if branches != {6: ("bnez.n", 0x39), 0x36: ("j", 0x4d), 0x4b: ("bnez.n", 0x54),
-                    0x4f: ("j", 0x1b4), 0x170: ("j", 0x184)}:
-        raise ValueError("unverified display workspace branches")
+    if branches != {6: ("bnez.n", 0x28), 0x25: ("j", 0x3c), 0x3a: ("bnez.n", 0x41),
+                    0x3e: ("j", 0x1a4), 0x160: ("j", 0x174)}:
+        offsets = ", ".join(f"{site:#x} {op} -> {dst:#x}"
+                            for site, (op, dst) in sorted(branches.items()))
+        raise ValueError(f"unverified display workspace branches ({offsets})")
     code = rules._instructions(p, OPEN, names, blocks=True)
     rules._require(code, "movi a11,-24|movi a12,0x404|addmi a11,a11,0x7e00|"
                    "movi a10,1|l32r a8,heap_caps_calloc|callx8 a8|mov a2,a10|bnez a10|"
@@ -125,7 +127,7 @@ def bind_board(p, rules, touch):
         "movi a4,104|addmi a5,a10,0x7b00|addmi a4,a4,0x7b00|add a4,a10,a4|movi a12,255|movi a11,0|"
         "addi a10,a5,104|l32r a8,memset|callx8 a8|l32r a8,base|movi a6,0|s32i a8,a5,104|"
         "addi a3,a4,48|movi a8,-1|s32i a8,a5,132|s32i a8,a5,140|s8i a8,a5,148|s8i a8,a5,149|"
-        "s8i a8,a5,150|movi a11,16|or a10,a3,a3|s8i a6,a5,151|or a1,a1,a1|"
+        "s8i a8,a5,150|movi a11,16|mov a10,a3|s8i a6,a5,151|or a1,a1,a1|"
         "call8 lgfx::v1::color_conv_t::setColorDepth(lgfx::v1::color_depth_t)|movi a11,16|"
         "addi a10,a4,80|s32i a6,a5,184|s32i a6,a5,188|s32i a6,a5,192|s32i a6,a5,196|"
         "s32i a6,a5,200|s32i a6,a5,204|or a1,a1,a1|"
@@ -141,7 +143,7 @@ def bind_board(p, rules, touch):
         "l32r a8,sprite|srli a9,a9,1|s32i a8,a7,104|s32i a9,a7,108|movi a8,1|l32r a9,?|"
         "s32i a6,a7,120|s32i a6,a7,128|s32i a8,a7,140|s32i a6,a7,132|s32i a6,a7,136|"
         "s32i a9,a5,0x1a8|s32i a8,a7,180|s32i a6,a7,172|s32i a6,a7,176|s8i a6,a7,184|"
-        "addmi a8,a4,0x100|l16ui a11,a5,180|s32i a8,a5,108|mov a10,a4")
+        "addmi a8,a4,0x100|l16ui a11,a5,180|s32i a8,a5,108|or a10,a4,a4")
     rules._require(code, initialization, "empty sprite resources")
     rules._require(code, "l32r a8,canvas|mov a10,a2|s32i a8,a5,104|movi a8,1|"
                    "s8i a8,a7,184|movi a8,0|s32i a8,a7,188|l32r a8,coffee_display_model_init|"
