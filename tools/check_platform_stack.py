@@ -985,7 +985,7 @@ def verify(rust):
     manager = reachable([roots["coffee_scale_task"]["address"]])
     required = {*RADIO_CALLBACKS, "coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_send_request_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
                 "ble_gattc_write_flat", "ble_hs_hci_cmd_tx", "npl_freertos_sem_pend",
-                "xQueueReceive", "coffee::inbox::submit::scale"}
+                "xQueueReceive", "coffee::inbox::submit::scale_from"}
     if missing := required - {graph[pc]["name"] for pc in manager}:
         raise ValueError(f"missing scale manager paths to {sorted(missing)}")
     publish = [pc for pc in manager if graph[pc]["name"] == "coffee::scale::publication::publish"]
@@ -999,7 +999,7 @@ def verify(rust):
     # Each sensor must reach the production queue handoff from its own
     # producer. A different call to the shared queue cannot cover this edge.
     for sensor, owner in (("pressure", pump), ("scale", manager)):
-        name = f"coffee::inbox::submit::{sensor}"
+        name = "coffee::inbox::submit::" + ("scale_from" if sensor == "scale" else sensor)
         entries = [pc for pc in owner if graph[pc]["name"] == name]
         if len(entries) != 1 or entries[0] not in rust["functions"]:
             raise ValueError(f"unverified {sensor} producer")

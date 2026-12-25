@@ -47,8 +47,19 @@ pub(crate) fn trace(at: u64, shot: &[u8; 33], point: &TraceEntry) {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "telemetry-host"))]
-pub(crate) fn send_scale(e: &ScaleEvent, depth: &mut u32) -> bool {
-    io::offer(&Item::Scale(*e), Some(depth)) == Some(true)
+pub(crate) struct ScaleBuffer(Item);
+
+#[cfg(any(target_arch = "xtensa", feature = "telemetry-host"))]
+impl ScaleBuffer {
+    pub(crate) const fn new() -> Self {
+        Self(Item::Scale(ScaleEvent::EMPTY))
+    }
+
+    pub(crate) fn send(&mut self, event: &ScaleEvent, depth: &mut u32) -> bool {
+        self.0 = Item::Scale(*event);
+        // The RTOS copies the item before the buffer can be reused.
+        io::offer(&self.0, Some(depth)) == Some(true)
+    }
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "telemetry-host"))]

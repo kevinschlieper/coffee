@@ -2,6 +2,7 @@
 use super::gatt::Ops;
 use super::manager::{self, Batch};
 use super::{CAPACITY, RawFrame};
+use crate::inbox_adapter::queue::ScaleBuffer;
 use crate::snapshots::RadioTurn;
 use core::{
     cell::UnsafeCell,
@@ -64,6 +65,7 @@ impl Driver {
 // turn beside the batch avoids retaining a large frame through discovery,
 // publication and notification. The producer uses a separate handoff ring.
 struct Buffers {
+    outbox: ScaleBuffer,
     turn: RadioTurn,
     batch: Batch,
     processor: core::mem::MaybeUninit<super::Processor>,
@@ -73,6 +75,7 @@ struct Slot(UnsafeCell<Buffers>);
 unsafe impl Sync for Slot {}
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static SLOT: Slot = Slot(UnsafeCell::new(Buffers {
+    outbox: ScaleBuffer::new(),
     turn: RadioTurn::EMPTY,
     batch: [RawFrame::EMPTY; CAPACITY],
     processor: core::mem::MaybeUninit::uninit(),
@@ -87,6 +90,7 @@ pub extern "C" fn coffee_scale_task(driver: &Driver) {
     let Buffers {
         turn,
         batch,
+        outbox,
         processor,
     } = unsafe { &mut *SLOT.0.get() };
     // Only the host can start the same manager again within one boot.
@@ -100,6 +104,7 @@ pub extern "C" fn coffee_scale_task(driver: &Driver) {
         driver,
         turn,
         batch,
+        outbox,
         processor.write(super::Processor::default()),
     );
     #[cfg(not(target_arch = "xtensa"))]

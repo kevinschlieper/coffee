@@ -117,7 +117,21 @@ pub(crate) mod queue {
     };
 
     #[cfg(any(target_arch = "xtensa", feature = "telemetry-host"))]
-    pub(crate) use crate::recorder::mail::{send_pressure, send_scale};
+    pub(crate) use crate::recorder::mail::{ScaleBuffer, send_pressure};
+
+    // Component tests replace only the copying queue driver.
+    #[cfg(not(any(target_arch = "xtensa", feature = "telemetry-host")))]
+    pub(crate) struct ScaleBuffer;
+    #[cfg(not(any(target_arch = "xtensa", feature = "telemetry-host")))]
+    impl ScaleBuffer {
+        pub(crate) const fn new() -> Self {
+            Self
+        }
+        pub(crate) fn send(&mut self, event: &ScaleEvent, depth: &mut u32) -> bool {
+            send_scale(event, depth)
+        }
+    }
+
     #[cfg(not(any(target_arch = "xtensa", feature = "telemetry-host")))]
     unsafe extern "C" {
         #[link_name = "coffee_sensor_send_scale"]

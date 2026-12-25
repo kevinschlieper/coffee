@@ -206,13 +206,20 @@ pub(super) mod submit {
         }
     }
 
+    // Workspace callers can overlap the manager and each other. Each
+    // uses a private, finite copy. The radio task reuses its own slot.
     #[inline(never)]
     pub(crate) fn scale(event: &ScaleEvent) -> bool {
+        scale_from(&mut queue::ScaleBuffer::new(), event)
+    }
+
+    #[inline(never)]
+    pub(crate) fn scale_from(buffer: &mut queue::ScaleBuffer, event: &ScaleEvent) -> bool {
         if event.received_us == 0 || !matches!(event.kind, SCALE_SAMPLE | SCALE_QUALITY) {
             return false;
         }
         let sent = SCALE.send(
-            |depth| queue::send_scale(event, depth),
+            |depth| buffer.send(event, depth),
             |state| {
                 let count = if event.kind == SCALE_QUALITY {
                     event.count

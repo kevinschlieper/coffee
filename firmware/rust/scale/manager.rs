@@ -7,6 +7,7 @@ use super::gatt::Gatt;
 use super::lifecycle_adapter::manager as with_lifecycle;
 use super::manager_adapter::Driver;
 use super::{CAPACITY, Event, Processor, RawFrame, publication, record};
+use crate::inbox_adapter::queue::ScaleBuffer;
 use crate::recorder::constants::{
     SCALE_QUALITY, SCALE_REASON_CALLBACK_LOSS, SCALE_REASON_HANDOFF_LOSS,
 };
@@ -106,6 +107,7 @@ pub(super) type Batch = [RawFrame; CAPACITY];
 struct Manager<'a> {
     driver: &'a Driver,
     turn: &'a mut RadioTurn,
+    outbox: &'a mut ScaleBuffer,
     processor: &'a mut Processor,
     gatt: Gatt,
     dropped: u32,
@@ -199,7 +201,7 @@ impl Manager<'_> {
     }
 
     fn record(&mut self, event: &Event) {
-        crate::inbox::submit::scale(event);
+        crate::inbox::submit::scale_from(self.outbox, event);
     }
 
     fn report_loss(&mut self, reason: u8, first: u64, last: u64, count: u32) {
@@ -308,11 +310,13 @@ pub(super) fn run(
     driver: &Driver,
     turn: &mut RadioTurn,
     batch: &mut Batch,
+    outbox: &mut ScaleBuffer,
     processor: &mut Processor,
 ) {
     let mut manager = Manager {
         driver,
         turn,
+        outbox,
         processor,
         gatt: Gatt::default(),
         dropped: 0,
@@ -327,6 +331,7 @@ pub(super) fn host_tare(driver: &Driver, turn: &mut RadioTurn, loss: i32) {
     let mut manager = Manager {
         driver,
         turn,
+        outbox: &mut ScaleBuffer::new(),
         processor: &mut processor,
         gatt: Gatt::default(),
         dropped: 0,
