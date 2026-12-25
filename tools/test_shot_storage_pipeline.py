@@ -2444,16 +2444,16 @@ static bool shot_query_owner_notification_case() {
     assert(coffee_history_set(true, &history_error) && !history_error);
     resource_test::start(directory);
     kShotDataDirectory = missing;
-    StorageDriver driver = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES, &storage};
-    coffee_storage_task(&driver);
+    StorageLayout layout = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES};
+    coffee_storage_task(&layout);
     coffee_data_plane_status_t snapshot={};
     assert(coffee_data_plane_status(&snapshot) && snapshot.active_path[0]);
     assert(!unlink((resource_test::root+"/"+snapshot.active_path).c_str()));
-    assert(!driver.context && mount_attempts == 3 && storage_turns == 12 &&
+    assert(!coffee_test_storage_pending() && mount_attempts == 3 && storage_turns == 12 &&
            !s_shot_job_queue && job_status(pending_job).state == 2);
     assert(stage_count == 4 && !strcmp(stages[3].name,"storage_initialization_returned") &&
            stages[3].failed && !storage.retry_at_us && storage.db.ready);
-    coffee_storage_task(&driver);
+    coffee_storage_task(&layout);
     assert(storage_turns == 12);
     learning_receipt_case();
     reset_job_slots();
@@ -6131,10 +6131,11 @@ int main(int argc, char **argv) {
         const auto old=resource_test::root+"/"+resource_test::oversized_log;
         resource_test::seed(old,"old");
         assert(!truncate(old.c_str(),100ULL * 1024 * 1024 + 1));
-        static char cold_json[COFFEE_SHOT_JOB_RESULT_MAX] = {};
-        storage.json = cold_json;
-        StorageDriver driver = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES, &storage};
-        coffee_storage_task(&driver);
+        assert(coffee_target_profile(96.0f, false));
+        replay_client_begin();
+        assert(coffee_test_storage_pending() == &storage && storage.json);
+        StorageLayout layout = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES};
+        coffee_storage_task(&layout);
         const char *expected[] = {
             "storage_task_enter", "storage_mount_enter", "storage_mount_returned",
             "capture_log_open_enter", "capture_log_open_returned", "sqlite_directory_enter",
@@ -6147,6 +6148,9 @@ int main(int argc, char **argv) {
         }
         assert(!strcmp(stages[4].status,"degraded") && !strcmp(stages[10].status,"ok"));
         coffee_shot_store_close(&storage.db);
+        replay_brew_end();
+        replay_stop(&telemetry);
+        replay_supervisor_end();
         return 0;
     }
     assert(coffee_target_profile(96.0f, false));

@@ -200,13 +200,13 @@ extern "C" void coffee_start_bind(void *events, void *jobs, void *, void *) {
     check_pool = true;
 }
 extern "C" void coffee_start_unbind() {
-    assert(!pool_blocks && check_pool);
+    assert(!pool_blocks && check_pool && !coffee_test_storage_pending());
     check_pool = false;
     s_shot_event_queue = nullptr;
     s_shot_job_queue = nullptr;
 }
-extern "C" bool coffee_start_storage(void *owner) {
-    assert(owner == &storage && check_pool && !coffee_test_telemetry_queue());
+extern "C" bool coffee_start_storage() {
+    assert(coffee_test_storage_pending() == &storage && check_pool && !coffee_test_telemetry_queue());
     coffee_data_plane_status_t snapshot = {};
     assert(coffee_data_plane_status(&snapshot));
     if (!launches) {

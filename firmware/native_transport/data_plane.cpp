@@ -220,13 +220,10 @@ extern "C" void coffee_start_unbind() {
     s_log_queue = s_ota_queue = nullptr;
 }
 
-extern "C" bool coffee_start_storage(void *context) {
-    static StorageDriver driver = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES, nullptr};
-    driver.context = context;
-    if (xTaskCreate(coffee_storage_task, "coffee_storage", kStorageTaskStackBytes,
-                    &driver, tskIDLE_PRIORITY + 1, nullptr) == pdPASS) return true;
-    driver.context = nullptr;
-    return false;
+extern "C" bool coffee_start_storage() {
+    static constexpr StorageLayout layout = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES};
+    return xTaskCreate(coffee_storage_task, "coffee_storage", kStorageTaskStackBytes,
+                       const_cast<StorageLayout *>(&layout), tskIDLE_PRIORITY + 1, nullptr) == pdPASS;
 }
 
 extern "C" bool coffee_start_gate() {

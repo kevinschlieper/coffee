@@ -16,6 +16,7 @@ unsafe impl Sync for Slot {}
 static STATE: Slot = Slot(UnsafeCell::new(Startup::EMPTY));
 static STARTING: AtomicU32 = AtomicU32::new(0);
 static STARTED: AtomicU32 = AtomicU32::new(0);
+static STORAGE_WORKSPACE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static BREW_WORKSPACE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
 #[inline(never)]
@@ -71,7 +72,7 @@ unsafe extern "C" {
     fn coffee_start_bind(events: Handle, jobs: Handle, logs: Handle, ota: Handle);
     #[link_name = "coffee_start_unbind"]
     safe fn unbind();
-    fn coffee_start_storage(storage: Handle) -> bool;
+    safe fn coffee_start_storage() -> bool;
     #[link_name = "coffee_start_gate"]
     pub(super) safe fn gate() -> bool;
     fn coffee_start_reader(telemetry: Handle) -> bool;
@@ -334,13 +335,27 @@ impl Storage {
     }
 
     pub(super) fn launch(self) -> Result<(), Self> {
-        if unsafe { coffee_start_storage(self.0.0) } {
+        // The worker can preempt creation. It consumes this pointer
+        // exactly once, and only a failed launch can return the lease.
+        STORAGE_WORKSPACE.store(self.0.0.as_ptr(), Ordering::Release);
+        if coffee_start_storage() {
             mem::forget(self);
             Ok(())
         } else {
+            STORAGE_WORKSPACE.store(ptr::null_mut(), Ordering::Release);
             Err(self)
         }
     }
+}
+
+pub(crate) fn take_storage() -> *mut c_void {
+    STORAGE_WORKSPACE.swap(ptr::null_mut(), Ordering::AcqRel)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_storage_pending() -> *mut c_void {
+    STORAGE_WORKSPACE.load(Ordering::Acquire)
 }
 
 pub(super) struct Telemetry(Reservation<TELEMETRY>);

@@ -42,9 +42,9 @@ static void advance_radio(uint64_t until) {
 #include "pump_replay.hpp"
 
 static void run_sd_task() {
-    StorageDriver driver = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES, &storage};
-    coffee_storage_task(&driver);
-    assert(!driver.context);
+    StorageLayout layout = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES};
+    coffee_storage_task(&layout);
+    assert(!coffee_test_storage_pending());
     coffee_shot_store_close(&storage.db);
 }
 

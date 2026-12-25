@@ -229,20 +229,19 @@ impl Job<'_> {
 }
 
 #[repr(C)]
-struct Driver {
+struct Layout {
     bytes: u32,
     query: u32,
-    context: Context,
 }
 
-// FreeRTOS supplies the address of the one-shot handoff, initialized
-// before task creation. No VM or second task can take the same workspace.
+// The RTOS argument is immutable. Check its capacities before taking
+// exclusive ownership of the boot allocation, even on an early launch.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_storage_task(driver: &mut Driver) {
-    if driver.bytes != 2048 || driver.query as usize != super::fit::QUERY_BYTES {
+unsafe extern "C" fn coffee_storage_task(layout: &Layout) {
+    if layout.bytes != 2048 || layout.query as usize != super::fit::QUERY_BYTES {
         return;
     }
-    let context = core::mem::replace(&mut driver.context, null_mut());
+    let context = crate::boot_adapter::take_storage();
     if context.is_null() {
         return;
     }

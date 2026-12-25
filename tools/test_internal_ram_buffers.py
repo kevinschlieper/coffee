@@ -418,7 +418,9 @@ extern "C" void coffee_start_unbind() {
     assert(bound && !storage_count && live_queues == 5 && !rows);
     bound = false;
 }
-extern "C" bool coffee_start_storage(void *context) {
+extern "C" bool coffee_start_storage() {
+    void *context = coffee_test_storage_pending();
+    assert(context);
     assert(bound && !storage_count && rows == 2 && !locked && !coffee_test_telemetry_queue());
     assert(!coffee_data_plane_start() && !coffee_data_plane_started());
     if (failure_at == Fault::Storage) return false;
@@ -487,6 +489,7 @@ int main() {
     }
     fail_at = 0;
     assert(!start(Fault::Storage) && !bound && !rows && !strcmp(failure, "storage task"));
+    assert(!coffee_test_storage_pending());
     assert(allocations.empty() && live_queues == 0);
     assert(!start(Fault::Gate) && !strcmp(failure, "telemetry startup"));
     const auto live = allocations;

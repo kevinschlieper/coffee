@@ -7,14 +7,14 @@ extern "C" size_t coffee_telemetry_item_bytes();
 extern "C" size_t coffee_telemetry_bytes();
 extern "C" void coffee_telemetry_task(void *context);
 
-// The task consumes the allocation once. The two capacities are
-// checked against the Rust views before any slot is borrowed.
-struct StorageDriver {
+// Only the two immutable buffer sizes cross the task entry boundary.
+// Rust transfers the allocated workspace separately.
+struct StorageLayout {
     uint32_t bytes, query;
-    void *context;
 };
-extern "C" void coffee_storage_task(void *driver);
+extern "C" void coffee_storage_task(void *layout);
 #ifndef ESP_PLATFORM
+extern "C" void *coffee_test_storage_pending();
 extern "C" bool coffee_storage_test_drain(void *, bool);
 extern "C" bool coffee_storage_test_query(void *);
 extern "C" bool coffee_storage_test_loss(void *);
