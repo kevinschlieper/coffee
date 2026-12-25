@@ -37,6 +37,13 @@ The [brew observations](../firmware/rust/brew/observations.rs) carry the
 machine power timestamp alongside the sensor input. The preheat worker
 reads both from a single locked projection. A cold start clears both.
 
+The [pump command owner](../firmware/rust/pump/state/commands.rs)
+admits interface changes, manual overrides, resets, stop requests and
+calibration updates. It copies selected and active recipes independently.
+It releases the publication lock before waking the worker or preempting
+startup priming under the control lock. The workspace and brew worker
+both use that owner. The driver supplies time, lock and wake operations.
+
 [Pump startup](../firmware/rust/pump/state/startup.rs) initializes the drive
 once and remembers an idle transition even if the worker has no handle yet.
 When the handle arrives, a pending shot, reset or safe idle state requests
@@ -118,6 +125,14 @@ A subscription admits a single diagnostic descriptor read. The driver
 copies at most two bytes and reports the full length. Rust keeps the
 first matching value or failure and ignores the trailing empty callback.
 A read in progress also blocks a conflicting tare or diagnostic probe.
+
+The [timer observer](../firmware/rust/scale/timer/phase.rs) matches the
+recorded shot, lifecycle epoch and pump ID. After a qualified native
+start, an empty pump snapshot cannot decide whether to skip preinfusion.
+The observer waits for the matching drive. It reads the completed shot
+when the live slot is idle and submits the machine end once. The Rust
+radio client admits these boundaries directly after telemetry releases
+the publication lock.
 
 The [timer adapter](../firmware/rust/scale/timer/adapter.rs) holds the
 brew timer and its eight-event queue in Rust. The manager drains events
@@ -782,7 +797,10 @@ replies. Normal completion, a boxing exception and VM teardown each
 retire the corresponding storage. The [restart test](../tools/native_transport/test_vm_reply.c)
 interrupts the caller after native completion and before GIL reacquisition.
 Brew revocation carries no VM buffer. Layout publication keeps an
-exclusive native parser reservation until submission finishes.
+exclusive native parser reservation until submission finishes. The
+binding copies exact byte strings directly into the reserved graph. A
+short final trace rejects the frame and the next valid parse can reuse
+the slot.
 
 [Soft reset](../firmware/native_transport/coffee_uart_system_api.inc.h)
 waits for these six native operations to finish before reclaiming

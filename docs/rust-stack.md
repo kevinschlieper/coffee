@@ -22,7 +22,7 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
 | Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
-| Telemetry | 4,096 | 3,536 | 2,336 | 2,336 | 1,200 |
+| Telemetry | 4,096 | 3,536 | 2,368 | 2,368 | 1,168 |
 | Scale manager | 4,096 | 3,536 | 2,752 | 2,768 | 768 |
 | Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
 | Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 289 | 1,076 | 164 | 125 | 3,458 | 147 |
-| Bluetooth diagnostics | 310 | 1,106 | 175 | 135 | 3,487 | 157 |
+| Standard | 290 | 1,085 | 151 | 139 | 3,474 | 157 |
+| Bluetooth diagnostics | 311 | 1,115 | 162 | 149 | 3,503 | 167 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -784,7 +784,7 @@ means the operation is available only in the diagnostic image.
 | Scan | 320 | 1,184 | 320 | 1,184 |
 | Select | 320 | 1,184 | 320 | 1,184 |
 | Tare | 256 | 1,120 | 256 | 1,120 |
-| Brew timer | 160 | 288 | 160 | 288 |
+| Brew timer | 288 | 416 | 288 | 416 |
 | Status | 304 | 416 | 304 | 416 |
 | Stop sample | 64 | 176 | 64 | 176 |
 | Probe | — | — | 80 | 592 |
@@ -821,6 +821,23 @@ checks that the reader takes no other platform action. It follows
 each writer separately through both queue snapshots and the SD
 capacity probe. The database path also has to reach SQLite's extended
 error code and the VFS diagnostic copy.
+
+The [pump command entries](../firmware/rust/pump/state/commands.rs)
+have the following peaks in both configurations. The verifier checks
+the actual driver calls for each command. Override and reset share a
+handler, including the clock and the path that preempts startup priming.
+These figures begin at the native entry and exclude the interpreter.
+
+| Operation | Rust peak | With drivers |
+| --- | ---: | ---: |
+| Selected recipe | 64 | 160 |
+| Live recipe | 96 | 192 |
+| Pump status | 96 | 192 |
+| Interface selection | 400 | 448 |
+| Override or reset | 528 | 848 |
+| Flow configuration | 128 | 336 |
+| Shot fit or learning commit | 208 | 240 |
+| Stop learning status | 48 | 144 |
 
 The [machine event ring](../firmware/rust/transport/capture/events_adapter.rs)
 uses 7,440 bytes of PSRAM for the lifetime of the machine. Publishing
@@ -1151,22 +1168,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225114751` was built from `087da5341be3682a891aadcb3201454a80410528`.
+Firmware `20261225121331` was built from `9e90e34aa0ba6ef1cba0e4fd94f04870dcd4b12f`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `d45de223da14881ce7608726aae257d9cedf6bf6fd2f14d55ea0114343d5015d` |
-| `stack-checks/result.json` | `901e8cab9329816336efd76d0c8d00cb3eb688f82b0d7bd9ac39e24b67574ee7` |
-| `recovery.elf` | `26637415f83c333f2ea76e92dbf7ca3de286e31abb31ec2c1000a3467fa13f98` |
-| `stack-checks/recovery/result.json` | `f43033b460a02f244b62c6994e06085d3226bed1359b430390e804bd9642d7b8` |
+| `micropython.elf` | `1ff78fff50f8d61571e68b026de6b5515256e4ed36d13d587b42ac4e0f612fb4` |
+| `stack-checks/result.json` | `afe3d2232b26d3f7ff7529fde3e8631ec7e581ba6c79ffeb30bb9c54fa9d8dca` |
+| `recovery.elf` | `4f0ace6f753f56eb0514aeaf6afef933c5594a95c08771b8df10967f0809067c` |
+| `stack-checks/recovery/result.json` | `2d7ae5ade4e270a4422aa7d879c812ade96deb7fcdd1e25559ae00ec53c2f2fd` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225114413` was built from `9be3251fb4d05996766a7ac74fe6aa9f5450d8d2`.
+Firmware `20261225121311` was built from `8b9d5992de56086569517d16b5533c5fbf91b7ff`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `5e4855e425f4262812af7d5439a5dd620210a417d7c585f2301c73b7e74439c1` |
-| `stack-checks/result.json` | `cc0199d91e88d810f92bf7cd31159156daa8ab5b5e62ef5c5d2a5c2d33a8471c` |
-| `recovery.elf` | `26e5a74982f9c3933327da0e20ec7681db0bdf79ceafae08bcd7ebc523f52678` |
-| `stack-checks/recovery/result.json` | `921e81bef13460e5c5294dc163cbfee9e8f8fdb093cd8a86702773299f91c4b3` |
+| `micropython.elf` | `f45fe0abee278f64199fba8874aedfcdb010bf5ba138b2b164a275e7a12dc59d` |
+| `stack-checks/result.json` | `e5cc808ae8cc9df1fd3f0d56d8194675fecbd4b8dda8f33cde31f238b51c10bc` |
+| `recovery.elf` | `73ec47e4f9788325e4e6ce66ffecac368fff5fb92643eb4107d9cf76b54bb94c` |
+| `stack-checks/recovery/result.json` | `37532c8a91485a5ce27612128d4c53bed8776689b14e8c46c25d3e2380cc20b9` |
