@@ -45,17 +45,15 @@ pub(super) fn hash(prefix: &[u8; 9], meta: &[u8], payload: &[u8], out: &mut [u8;
     }
 }
 pub(super) fn admit(r: &ServiceRequest, now: u64) -> bool {
-    let Some(n) = r.auto_stop_shot_id.iter().position(|&b| b == 0) else {
-        return false;
-    };
-    if n == 0 {
+    // The decoder already owns the full, terminated identifier. The pump
+    // compares it synchronously and retains only the stop generation.
+    let shot = &r.auto_stop_shot_id;
+    if shot[0] == 0 || !shot.contains(&0) {
         return false;
     }
-    let mut shot = [0; 33];
-    shot[..n].copy_from_slice(&r.auto_stop_shot_id[..n]);
     #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
     return crate::pump::state::commands::admit(
-        &shot,
+        shot,
         r.owner_id,
         r.auto_stop_run_generation,
         r.auto_stop_lifecycle_epoch,
@@ -64,7 +62,7 @@ pub(super) fn admit(r: &ServiceRequest, now: u64) -> bool {
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     unsafe {
         coffee_data_plane_pump_strength_auto_stop_admit(
-            &shot,
+            shot,
             r.owner_id,
             r.auto_stop_run_generation,
             r.auto_stop_lifecycle_epoch,
