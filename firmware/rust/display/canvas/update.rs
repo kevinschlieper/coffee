@@ -7,13 +7,6 @@ use crate::{
     snapshots::UploadStatus,
 };
 
-#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
-#[repr(C)]
-pub(in crate::display) struct Update<'a> {
-    status: UploadStatus,
-    canvas: Canvas<'a>,
-}
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::display) enum Phase {
     Queued,
@@ -34,7 +27,7 @@ pub(in crate::display) struct View {
 }
 
 impl UploadStatus {
-    fn view(&self) -> Option<View> {
+    pub(in crate::display) fn view(&self) -> Option<View> {
         use Phase::*;
         let mut transfer = None;
         let (phase, percent) = match self.state {
@@ -73,17 +66,13 @@ impl UploadStatus {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
-impl Update<'_> {
+impl UploadStatus {
     pub(in crate::display) fn presented(&self) {
-        crate::ota::display_present(&self.status.transaction_id);
+        crate::ota::display_present(&self.transaction_id);
     }
 
-    pub(in crate::display) fn view(&self) -> Option<View> {
-        self.status.view()
-    }
-
-    pub(in crate::display) fn paint(&mut self, view: View) -> bool {
-        self.canvas.overlay(&self.status, view);
+    pub(in crate::display) fn paint(&self, canvas: &mut Canvas<'_>, view: View) -> bool {
+        canvas.overlay(self, view);
         view.phase == Phase::Installing
     }
 }

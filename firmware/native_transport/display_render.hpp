@@ -1,11 +1,12 @@
-/* Included by the single native display owner, after its drawing helpers. */
+/* Included after the M5 drawing helpers. */
+#ifndef ESP_PLATFORM
 #include "display_projection.h"
 
 struct DisplayRenderState : coffee_display_projection_t {
-    coffee_display_layout_t layout;
     coffee_display_scratch_t scratch;
     wifi_ap_record_t network;
 };
+#endif
 
 extern "C" int64_t coffee_display_wall(void) { return time(nullptr); }
 

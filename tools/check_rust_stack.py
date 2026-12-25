@@ -332,7 +332,7 @@ ROOTS = OTA_COMMON | {
     "coffee_rotation_poll_locked",
     "coffee_data_plane_display_profile",
     *DISPLAY_CAPTURE, "coffee_display_capture_service",
-    "coffee_display_model_init", "coffee_display_graph_clear",
+    "coffee_display_graph_clear",
     "coffee_data_plane_display_model", "coffee_data_plane_display_context",
     "coffee_display_refresh",
     "coffee_display_task", "coffee_display_utc",

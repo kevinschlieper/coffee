@@ -2,7 +2,7 @@
 #include "replay_task.h"
 #include "display_chart.h"
 #include "display_timing.h"
-#include "display_projection.h"
+#include "display_model.h"
 #include "touch_event_ring.h"
 
 // The scheduler steps the real tasks at their RTOS waits. Only the M5,
@@ -14,9 +14,8 @@ static replay_task_t panel, touch;
 enum { DELAY = 1, PAUSE };
 static unsigned signals, frames, blanks, fills, samples;
 static coffee_touch_event_t input;
-static coffee_display_projection_t projection;
-static coffee_display_layout_t layout;
-static coffee_display_scratch_t scratch;
+static constexpr char capture_id[] = "0123456789abcdef0123456789abcdef";
+static void *storage;
 static uint8_t wifi;
 static coffee_canvas_t surface;
 
@@ -48,6 +47,18 @@ static int mark(void *ctx, const coffee_chart_mark_t *, const char *) {
     return 0;
 }
 
+extern "C" uint8_t *coffee_display_capture_alloc() {
+    return static_cast<uint8_t *>(calloc(1, COFFEE_DISPLAY_CAPTURE_BYTES));
+}
+extern "C" bool coffee_display_capture_rgb(void *driver,
+        const coffee_display_geometry_t *geometry, uint8_t *out) {
+    assert(driver == &panel && geometry->width == surface.width && geometry->height == surface.height);
+    // The pixel loan is exclusive even though the capture mutex is free.
+    assert(coffee_data_plane_display_capture_release(capture_id, "b") == COFFEE_DISPLAY_CAPTURE_BUSY);
+    memset(out, 0x7d, COFFEE_DISPLAY_CAPTURE_BYTES);
+    return true;
+}
+
 static void *service(void *workspace, Exchange *turn) {
     assert(!workspace || workspace == &panel);
     switch (turn->operation) {
@@ -60,15 +71,15 @@ static void *service(void *workspace, Exchange *turn) {
         break;
     }
     case Operation::Workspace:
-        coffee_display_model_init(&projection.model);
+        assert(!storage && turn->storage_size);
+        turn->storage = storage = calloc(1, turn->storage_size);
+        assert(storage);
+        turn->network = &wifi;
         return &panel;
     case Operation::Allocate:
-        turn->projection = &projection;
-        turn->layout = &layout;
-        turn->scratch = &scratch;
-        turn->network = &wifi;
         surface = {&panel, mark, nullptr, (uint16_t)turn->orientation.width,
                    (uint16_t)turn->orientation.height};
+        turn->surface = &surface;
         turn->result = true;
         break;
     case Operation::Speaker: turn->result = false; break;
@@ -76,13 +87,12 @@ static void *service(void *workspace, Exchange *turn) {
         assert(turn->period_ms == 200);
         if (!replay_park(&panel, DELAY)) return nullptr;
         break;
-    case Operation::Inputs: turn->surface = &surface; break;
     case Operation::Clock: turn->utc = coffee_display_wall(); break;
     case Operation::LockUi: turn->result = coffee_layout_lock(false); break;
     case Operation::UnlockUi: coffee_layout_unlock(); break;
     case Operation::Present: ++frames; break;
     case Operation::PushBlank: ++blanks; break;
-    case Operation::Capture: case Operation::Rebase: case Operation::Clear:
+    case Operation::Rebase: case Operation::Clear:
     case Operation::Sleep: case Operation::Wake: break;
     default: abort();
     }
@@ -118,7 +128,9 @@ static void rotate_during_shot(const char *id) {
     const auto before = read(0);
     assert(before.display_rotation == 1 && !before.count);
     publish(before.display_geometry_generation);
-    assert(projection.recipe.revision == 1 && !strcmp(projection.recipe.id, id));
+    coffee_display_model_t model;
+    assert(coffee_data_plane_display_model(&model));
+    assert(model.recipe.revision == 1 && !strcmp(model.recipe.id, id));
     input = {};
     input.x = 57;
     input.y = 121;
@@ -148,11 +160,27 @@ static void rotate_during_shot(const char *id) {
     stale.opcode = COFFEE_DISPLAY_UI_FILL_SCREEN;
     assert(!coffee_data_plane_display_ui_submit_for_geometry(&stale, 1, nullptr, before.display_geometry_generation));
     publish(after.display_geometry_generation);
+    coffee_display_capture_status_t capture = {};
+    assert(coffee_data_plane_display_capture_request(capture_id, "a", &capture) ==
+           COFFEE_DISPLAY_CAPTURE_OK);
+    assert(capture.state == 1 && capture.display_geometry_generation == after.display_geometry_generation);
 }
 static void after_attach() {
     assert(!coffee_data_plane_display_ui_wake("a", 30));
     assert(coffee_data_plane_display_ui_wake("b", 30));
+    // Replacement revokes the first client's authority, without taking
+    // the in-flight capture slot or the canvas away from the display.
+    assert(coffee_data_plane_display_capture_release(capture_id, "a") ==
+           COFFEE_DISPLAY_CAPTURE_INVALID_RUNTIME);
     replay_step(&panel, DELAY);
+    coffee_display_capture_status_t capture = {};
+    uint8_t rgb[3] = {};
+    assert(coffee_data_plane_display_capture_read(capture_id, "b",
+               COFFEE_DISPLAY_CAPTURE_BYTES - sizeof(rgb), sizeof(rgb), rgb, &capture) ==
+           COFFEE_DISPLAY_CAPTURE_OK);
+    assert(capture.state == 3 && capture.width == 240 && capture.height == 320 &&
+           !capture.rotation && capture.display_awake && rgb[0] == 0x7d && rgb[2] == 0x7d);
+    assert(coffee_data_plane_display_capture_release(capture_id, "b") == COFFEE_DISPLAY_CAPTURE_OK);
     input.touch_count = input.was_pressed = input.pressed = 1;
     input.x = 72;
     input.y = 266;
@@ -177,5 +205,7 @@ static void finish() {
     assert(storage_status().touch_events_overwritten == history.lost);
     replay_stop(&touch);
     replay_stop(&panel);
+    free(storage);
+    storage = nullptr;
 }
 }

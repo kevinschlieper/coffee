@@ -26,10 +26,8 @@ enum Operation {
     Clear,
     UnlockUi,
     PushBlank,
-    Inputs,
     Clock,
     Present,
-    Capture,
     Sleep,
     Wake,
     Rebase,
@@ -85,11 +83,9 @@ struct Exchange {
     period_ms: u16,
     audio: sound::Audio,
     orientation: orientation::Turn,
-    update: *mut canvas::update::Update<'static>,
-    update_record: *mut crate::ota::DisplayRecord,
-    projection: *mut crate::snapshots::DisplayProjection,
-    layout: *mut crate::snapshots::DisplayLayout,
-    scratch: *mut crate::snapshots::DisplayScratch,
+    last_frame: u32,
+    storage_size: u16,
+    storage: Context,
     network: Context,
     surface: *mut canvas::Canvas<'static>,
 }
@@ -97,9 +93,9 @@ struct Exchange {
 const _: () = assert!(
     size_of::<Exchange>()
         == if cfg!(target_pointer_width = "32") {
-            152
+            144
         } else {
-            176
+            152
         }
         && core::mem::offset_of!(Exchange, orientation) == 104
         && core::mem::offset_of!(Exchange, operation) == 48
@@ -134,6 +130,7 @@ impl<'a> Panel<'a> {
             abort(service, turn, Fault::Rotation);
             return None;
         }
+        turn.storage_size = buffers::SIZE;
         turn.operation = Workspace;
         let Some(workspace) = NonNull::new(service.invoke(core::ptr::null_mut(), turn)) else {
             abort(service, turn, Fault::Storage);
@@ -144,13 +141,24 @@ impl<'a> Panel<'a> {
             service,
             turn,
         };
-        panel.perform(Allocate)?;
-        if !panel.turn.result {
+        let has_storage = !panel.turn.storage.is_null();
+        if has_storage {
+            panel.perform(Allocate)?;
+        }
+        if !has_storage || !panel.turn.result {
             // The workspace has a constructed canvas but no sprite. Consume
             // the workspace before reporting failure or deleting the task.
             panel.turn.operation = Release;
             service.invoke(workspace.as_ptr(), panel.turn);
-            abort(service, panel.turn, Fault::Canvas);
+            abort(
+                service,
+                panel.turn,
+                if has_storage {
+                    Fault::Canvas
+                } else {
+                    Fault::Storage
+                },
+            );
             return None;
         }
         checkpoint(c"display_canvas_ready", c"display", c"ok", None);
@@ -178,7 +186,6 @@ impl<'a> Panel<'a> {
         if !self.turn.audio.ready {
             return Some(());
         }
-        self.sample_sound()?;
         self.turn.audio.playing = if self.turn.audio.active {
             self.perform(Playing)?;
             self.turn.result
@@ -258,26 +265,31 @@ impl Owner {
         Some(plan)
     }
 
-    fn cycle(&mut self, panel: &mut Panel<'_>) -> Option<()> {
+    fn cycle(&mut self, panel: &mut Panel<'_>, buffers: &mut buffers::Buffers) -> Option<()> {
         use Operation::*;
         panel.turn.period_ms = 200;
         panel.perform(Delay)?;
         let started = clock();
         locked(|state| state.begin(started));
-        panel.refresh()?;
-        panel.sound(&mut self.speaker)?;
+        panel.refresh(&mut buffers.projection)?;
+        if panel.turn.audio.ready {
+            sound::observe(
+                &buffers.projection.input,
+                buffers.projection.frame.view,
+                &mut panel.turn.audio,
+            );
+            panel.sound(&mut self.speaker)?;
+        }
         if panel.orient()? {
             coffee_display_applied(&mut self.display, ROTATED, 0, false);
             return Some(());
         }
         presentation_adapter::inputs(&mut panel.turn.input);
-        panel.perform(Inputs)?;
-        panel.refresh_update();
+        let overlay = buffers.refresh_update();
         if !panel.turn.orientation.touch {
             panel.perform(Button)?;
         }
         panel.turn.input.button |= super::handoff::take_button();
-        let overlay = panel.update().and_then(|u| u.view());
         panel.turn.input.overlay = overlay.is_some();
         let plan = self.power(panel)?;
         if plan.reason == Reason::Idle {
@@ -290,33 +302,34 @@ impl Owner {
                 panel.turn.input.awake = false;
             }
             locked(|state| state.counters.skip(true));
-            return panel.perform(Capture);
+            return panel.capture();
         }
 
-        if plan.draw == Draw::IfChanged && panel.projection()?.unchanged() {
+        if plan.draw == Draw::IfChanged && buffers.projection.unchanged() {
             locked(|state| state.counters.skip(false));
-            return panel.perform(Capture);
+            return panel.capture();
         }
         let presented;
         if plan.draw == Draw::Overlay {
-            let installing = panel.update()?.paint(overlay?);
+            let installing = buffers.update()?.paint(panel.surface()?, overlay?);
             presented = Some(panel.present()?);
             coffee_display_applied(&mut self.display, OVERLAY, 0, false);
             if installing {
-                panel.update()?.presented();
+                buffers.update()?.presented();
             }
         } else {
-            let Some(generation) = panel.acquire() else {
-                return panel.perform(Capture);
+            let Some(generation) = buffers.acquire() else {
+                return panel.capture();
             };
-            let signature = panel.render(false)?;
+            let signature = buffers.render(None, panel.turn.input.stale)?;
             let unchanged = plan.draw != Draw::Redraw && self.signature == signature;
             if !unchanged {
                 panel.turn.input.stale =
                     locked(|state| coffee_display_ui_stale(state.ui.available));
-                panel.render(true)?;
+                let stale = panel.turn.input.stale;
+                buffers.render(Some(panel.surface()?), stale)?;
             }
-            panel.projection()?.remember();
+            buffers.projection.remember();
             presented = if unchanged {
                 locked(|state| state.counters.skip(false));
                 None
@@ -337,7 +350,7 @@ impl Owner {
             }
             capture_adapter::present(finished);
         }
-        panel.perform(Capture)
+        panel.capture()
     }
 }
 
@@ -350,8 +363,7 @@ pub extern "C" fn coffee_display_task(
     let driver = &Driver {};
     let mut turn = Exchange::default();
     if let Some(mut panel) = Panel::open(*driver, &mut turn) {
-        let mut owner = Owner::default();
-        while owner.cycle(&mut panel).is_some() {}
+        panel.run();
     }
 }
 
@@ -383,6 +395,8 @@ unsafe extern "C" fn coffee_test_audio(
     driver: &Driver,
     turn: &mut Exchange,
     volume: u8,
+    snapshot: &crate::snapshots::Snapshot,
+    view: u8,
 ) -> bool {
     const _: () = assert!(size_of::<HostAudio>() <= 40 && align_of::<HostAudio>() <= 8);
     if state.initialized == 0 {
@@ -391,6 +405,7 @@ unsafe extern "C" fn coffee_test_audio(
         turn.audio.ready = true;
         turn.audio.volume = volume;
     }
+    sound::observe(snapshot, view, &mut turn.audio);
     let mut panel = Panel {
         workspace,
         service: *driver,

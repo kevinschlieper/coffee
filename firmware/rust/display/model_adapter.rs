@@ -1,6 +1,9 @@
 //! Initialize the supplied C buffers directly in place.
+#[cfg(not(target_arch = "xtensa"))]
 use super::model;
+#[cfg(not(target_arch = "xtensa"))]
 use crate::snapshots::Model;
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub(super) extern "C" fn coffee_display_model_init(out: &mut core::mem::MaybeUninit<Model>) {
     // SAFETY: all fields are numeric storage. Initialize directly in the

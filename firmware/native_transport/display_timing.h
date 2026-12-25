@@ -34,8 +34,8 @@ extern "C" void coffee_panel_inputs_locked(Input *, uint64_t now);
 #endif
 enum class Operation : uint8_t {
     Open, Delay, Playing, Volume, StopSpeaker, StartSpeaker, Play, LockUi, Configure, Allocate,
-    Restore, Clear, UnlockUi, PushBlank, Inputs,
-    Clock, Present, Capture, Sleep, Wake, Rebase, Button,
+    Restore, Clear, UnlockUi, PushBlank,
+    Clock, Present, Sleep, Wake, Rebase, Button,
     Workspace, Release, Speaker, Abort
 };
 // Rust owns the speaker state across calls. No C field is interpreted.
@@ -57,10 +57,11 @@ struct Exchange {
         bool touch;
         int32_t width, height;
     } orientation;
-    void *update, *update_record;
-    void *projection, *layout, *scratch, *network, *surface;
+    uint32_t last_frame;
+    uint16_t storage_size;
+    void *storage, *network, *surface;
 };
-static_assert(sizeof(Exchange) == (sizeof(void *) == 4 ? 152 : 176) && offsetof(Exchange, orientation) == 104 &&
+static_assert(sizeof(Exchange) == (sizeof(void *) == 4 ? 144 : 152) && offsetof(Exchange, orientation) == 104 &&
     offsetof(Exchange, operation) == 48, "panel exchange");
 extern "C" void coffee_display_task(void *);
 #ifndef ESP_PLATFORM

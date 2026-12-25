@@ -367,6 +367,7 @@ pub(super) extern "C" fn coffee_display_temperature_three_digits(value: f64) -> 
 
 pub(super) const GRAPH_MASK: u8 = 31;
 
+#[inline(never)]
 pub(super) fn initialize(model: &mut Model) {
     model.cold = 1;
     model.frame.graph_mask = GRAPH_MASK;

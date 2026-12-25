@@ -15,6 +15,6 @@ extern "C" {
 void coffee_display_capture_open_locked(bool ready);
 void coffee_display_capture_present(uint64_t time_us);
 void coffee_display_capture_rotate(uint32_t generation);
+void coffee_display_capture_service(void *workspace, bool awake);
 #endif
-void coffee_display_capture_service(void *canvas, bool awake);
 }

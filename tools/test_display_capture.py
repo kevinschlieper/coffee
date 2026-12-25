@@ -777,17 +777,15 @@ static void run_panel() {
     coffee_test_panel_status(&s_status);
 }
 extern "C" bool coffee_test_audio(void *, void *, const coffee_display_timing::Driver *,
-                                  coffee_display_timing::Exchange *, uint8_t);
+                                  coffee_display_timing::Exchange *, uint8_t,
+                                  const coffee_brew_runtime_snapshot_t *, uint8_t);
 struct Sound {
     uint64_t owner[5] = {};
-    DisplayTaskState task = {};
+    PanelDriver task = {};
     coffee_display_timing::Exchange turn = {};
     bool active = false;
     void sample(const coffee_brew_runtime_snapshot_t &runtime, uint8_t view) {
-        task.render.input = runtime;
-        task.render.frame.view = view;
-        turn.projection = static_cast<coffee_display_projection_t *>(&task.render);
-        active = coffee_test_audio(owner, &task, &panel_driver, &turn, 80);
+        active = coffee_test_audio(owner, &task, &panel_driver, &turn, 80, &runtime, view);
     }
     void sample() {
         coffee_brew_runtime_snapshot_t runtime = {};
@@ -974,7 +972,7 @@ int main() {
     // sprite. Failure restores the old geometry without releasing touch
     // or erasing the newer request. The next frame must apply it.
     {
-        DisplayTaskState task;
+        PanelDriver task;
         auto &panel = task.canvas;
         coffee_test_install_touch(s_touch_task);
         assert(coffee_data_plane_display_rotation_request(0));

@@ -181,9 +181,9 @@ typedef struct {
 extern "C" {
 #endif
 void coffee_display_graph_clear(coffee_display_ui_graph_t *);
-void coffee_display_model_init(coffee_display_model_t *);
 int coffee_display_link(coffee_display_ui_command_t *commands, size_t count);
 #ifndef ESP_PLATFORM
+void coffee_display_model_init(coffee_display_model_t *);
 bool coffee_display_validate(const coffee_display_ui_command_t *commands, size_t count,
     uint16_t width, uint16_t height, bool has_graph);
 bool coffee_display_temperature_three_digits(double temperature);

@@ -16,15 +16,6 @@ extern "C" uint8_t *coffee_display_capture_alloc(void) {
         1, COFFEE_DISPLAY_CAPTURE_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
 }
 
-extern "C" bool coffee_display_capture_rgb(void *panel,
-        const coffee_display_geometry_t *geometry, uint8_t *out) {
-    auto &canvas = *static_cast<M5Canvas *>(panel);
-    if (canvas.width() != geometry->width || canvas.height() != geometry->height)
-        return false;
-    canvas.readRectRGB(0, 0, geometry->width, geometry->height, out);
-    return true;
-}
-
 extern "C" uint32_t coffee_touch_ticks() {
     return xTaskGetTickCount();
 }
@@ -60,23 +51,27 @@ extern "C" void coffee_touch_sample(coffee_touch_event_t *event) {
 
 #include "display_render.hpp"
 
-// Only the display task receives this PSRAM allocation. The driver
-// lends the detached model and layout to Rust until the workspace is released.
-struct DisplayTaskState {
-    DisplayRenderState render;
-    struct {
-        coffee_ota_upload_status_t status;
-        coffee_canvas_t surface;
-    } update;
+// A single PSRAM allocation holds the device objects followed by the
+// task's aligned storage. Only Rust knows the contents of that tail.
+struct alignas(8) PanelDriver {
     M5Canvas canvas{&M5.Display};
-    TickType_t last_frame = 0;
-    coffee_usb_ota_poc_record_t update_record;
-    DisplayTaskState() = default;
-    DisplayTaskState(const DisplayTaskState &) = delete;
-    DisplayTaskState &operator=(const DisplayTaskState &) = delete;
+    wifi_ap_record_t network;
+    coffee_canvas_t surface;
+    PanelDriver() = default;
+    PanelDriver(const PanelDriver &) = delete;
+    PanelDriver &operator=(const PanelDriver &) = delete;
 };
 
-static __attribute__((noinline)) DisplayTaskState *display_open(
+extern "C" bool coffee_display_capture_rgb(void *panel,
+        const coffee_display_geometry_t *geometry, uint8_t *out) {
+    auto &canvas = static_cast<PanelDriver *>(panel)->canvas;
+    if (canvas.width() != geometry->width || canvas.height() != geometry->height)
+        return false;
+    canvas.readRectRGB(0, 0, geometry->width, geometry->height, out);
+    return true;
+}
+
+static __attribute__((noinline)) PanelDriver *display_open(
     coffee_display_timing::Exchange &turn) {
     if (turn.operation == coffee_display_timing::Operation::Open) {
         M5.Display.setRotation(turn.orientation.requested);
@@ -84,14 +79,13 @@ static __attribute__((noinline)) DisplayTaskState *display_open(
         turn.orientation.height = M5.Display.height();
         return nullptr;
     }
-    void *storage = heap_caps_calloc(1, sizeof(DisplayTaskState),
+    void *storage = heap_caps_calloc(1, sizeof(PanelDriver) + turn.storage_size,
                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!storage) return nullptr;
-    auto *task = new (storage) DisplayTaskState;
-    auto *render_state = &task->render;
-    auto &canvas = task->canvas;
-    coffee_display_model_init(&render_state->model);
-    canvas.setColorDepth(16);
+    auto *task = new (storage) PanelDriver;
+    turn.storage = static_cast<uint8_t *>(storage) + sizeof(PanelDriver);
+    turn.network = &task->network;
+    task->canvas.setColorDepth(16);
     return task;
 }
 
@@ -121,24 +115,22 @@ extern "C" void *coffee_panel_service(void *workspace,
         if (turn->operation == Operation::Abort) coffee_panel_abort();
         return nullptr;
     }
-    auto *task = static_cast<DisplayTaskState *>(workspace);
-    auto *render_state = &task->render;
+    auto *task = static_cast<PanelDriver *>(workspace);
     auto &canvas = task->canvas;
-    auto &input = turn->input;
     switch (turn->operation) {
     case Operation::Abort:
     case Operation::Open:
     case Operation::Workspace:
         return nullptr;
     case Operation::Release:
-        task->~DisplayTaskState();
+        task->~PanelDriver();
         free(task);
         return nullptr;
     case Operation::Speaker:
         display_speaker(*turn);
         break;
     case Operation::Delay:
-        vTaskDelayUntil(&task->last_frame, pdMS_TO_TICKS(turn->period_ms));
+        vTaskDelayUntil(&turn->last_frame, pdMS_TO_TICKS(turn->period_ms));
         break;
     case Operation::Playing:
         turn->result = M5.Speaker.isPlaying();
@@ -171,12 +163,10 @@ extern "C" void *coffee_panel_service(void *workspace,
         canvas.setColorDepth(16);
         break;
     case Operation::Allocate:
-        turn->projection = static_cast<coffee_display_projection_t *>(render_state);
-        turn->layout = &render_state->layout;
-        turn->scratch = &render_state->scratch;
-        turn->network = &render_state->network;
         turn->result = canvas.createSprite(turn->orientation.width,
             turn->orientation.height) != nullptr;
+        task->surface = display_surface(canvas);
+        turn->surface = &task->surface;
         break;
     case Operation::Clear:
         canvas.fillScreen(kDisplayBackground);
@@ -191,13 +181,6 @@ extern "C" void *coffee_panel_service(void *workspace,
         M5.update();
         turn->input.button = M5.BtnB.wasPressed();
         break;
-    case Operation::Inputs: {
-        task->update.surface = display_surface(canvas);
-        turn->surface = &task->update.surface;
-        turn->update = &task->update;
-        turn->update_record = &task->update_record;
-        break;
-    }
     case Operation::Clock:
         turn->utc = time(nullptr);
         break;
@@ -214,10 +197,7 @@ extern "C" void *coffee_panel_service(void *workspace,
         M5.Display.waitDisplay();
         break;
     case Operation::Rebase:
-        task->last_frame = xTaskGetTickCount();
-        break;
-    case Operation::Capture:
-        coffee_display_capture_service(&canvas, input.awake);
+        turn->last_frame = xTaskGetTickCount();
         break;
     }
     return task;
