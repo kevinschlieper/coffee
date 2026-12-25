@@ -1,10 +1,3 @@
-static bool generated_command_running(void) {
-    state_lock();
-    bool running = coffee_client_running();
-    state_unlock();
-    return running;
-}
-
 int coffee_uart_tx_io(uint8_t operation, uint32_t target, uint32_t ticks,
                       const uint8_t *bytes, uint32_t length) {
     switch (operation) {
@@ -16,18 +9,10 @@ int coffee_uart_tx_io(uint8_t operation, uint32_t target, uint32_t ticks,
     case COFFEE_WORKER_IO_TX_UNLOCK:
         xSemaphoreGive(coffee_uart.tx_locks[target]);
         return 1;
-    case COFFEE_WORKER_IO_RUNNING:
-        return generated_command_running();
     case COFFEE_WORKER_IO_TX_ENTER:
         state_lock(); return 1;
     case COFFEE_WORKER_IO_TX_LEAVE:
         state_unlock(); return 1;
-    case COFFEE_WORKER_IO_TX_STATE: {
-        state_lock();
-        const int flags = coffee_uart_run_flags_locked();
-        state_unlock();
-        return flags;
-    }
     case COFFEE_WORKER_IO_TX_WRITE:
         return uart_tx_chars((uart_port_t)target, (const char *)bytes, length);
     case COFFEE_WORKER_IO_PAUSE:
@@ -116,18 +101,10 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
     switch (operation) {
     case COFFEE_WORKER_IO_TAKE:
         return worker_take_lease(direction);
-    case COFFEE_WORKER_IO_START: {
-        state_lock();
-        const int flags = coffee_uart_run_flags_locked();
-        state_unlock();
-        return flags;
-    }
     case COFFEE_WORKER_IO_WAIT_START:
         return !(xEventGroupWaitBits(coffee_uart.control_events,
             COFFEE_EVENT_WORKERS_START | COFFEE_EVENT_WORKERS_STOP,
             pdFALSE, pdFALSE, portMAX_DELAY) & COFFEE_EVENT_WORKERS_STOP);
-    case COFFEE_WORKER_IO_STOP:
-        return stop_or_fault_requested();
     case COFFEE_WORKER_IO_SAMPLE:
         // IDF reports the minimum unused bytes on this task's stack.
         return (int)uxTaskGetStackHighWaterMark(NULL);
@@ -137,15 +114,9 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
         return receive_worker_member(direction, operation, transfer);
     case COFFEE_WORKER_IO_ENTER:
         state_lock();
-        transfer->run_generation = coffee_uart_run_generation_locked();
         return 1;
     case COFFEE_WORKER_IO_LEAVE:
         state_unlock();
-        return 1;
-    case COFFEE_WORKER_IO_RUNNING:
-        return generated_command_running();
-    case COFFEE_WORKER_IO_TX_FAULT:
-        coffee_uart_stop_workers(transfer->fault);
         return 1;
     case COFFEE_WORKER_IO_PAUSE:
         vTaskDelay(1);

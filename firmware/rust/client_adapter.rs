@@ -55,8 +55,7 @@ unsafe extern "C" fn coffee_client_running() -> bool {
 
 // Both queue handles have just been read under the UART state lock.
 // The caller retains the lock through the command ledger reservation.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_uart_admission_locked(port: u8, generation: &mut u32) -> u8 {
+pub(crate) unsafe fn admission_locked(port: u8, generation: &mut u32) -> u8 {
     unsafe {
         crate::transport::run_adapter::locked(|run| {
             *generation = run.generation();

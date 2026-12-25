@@ -15,8 +15,8 @@ uint32_t coffee_uart_run_reset_locked(void);
 uint32_t coffee_uart_run_stop_locked(uint8_t fault);
 uint32_t coffee_uart_run_commit_locked(void);
 uint32_t coffee_uart_run_active_locked(void);
-#endif
 uint32_t coffee_uart_run_generation_locked(void);
+#endif
 uint8_t coffee_uart_run_flags_locked(void);
 uint8_t coffee_uart_run_fault_locked(void);
 #ifdef __cplusplus

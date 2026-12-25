@@ -4,6 +4,11 @@ use core::mem::MaybeUninit;
 pub(crate) mod capture;
 mod profile;
 pub(crate) mod profile_adapter;
+// Standalone ledger witnesses consume only the ticket operations.
+#[cfg_attr(
+    not(any(target_arch = "xtensa", feature = "workspace-host")),
+    allow(dead_code)
+)]
 mod command {
     include!(concat!(env!("OUT_DIR"), "/command_admission.rs"));
 }
@@ -12,7 +17,9 @@ pub(crate) use receipt_adapter::locked as with_commands_locked;
 mod receipts;
 pub(crate) mod run;
 pub(crate) mod run_adapter;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 pub(crate) mod submit;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 mod submit_adapter;
 mod traffic;
 mod traffic_adapter;

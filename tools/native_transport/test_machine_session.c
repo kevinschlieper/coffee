@@ -26,7 +26,6 @@ typedef int portMUX_TYPE;
 static coffee_uart_state_t coffee_uart;
 static coffee_control_core_t core;
 static bool locked, data_available = true;
-static bool generated_command_running(void);
 extern const void *coffee_test_observations(void);
 extern void coffee_observe_run(const void *, coffee_observation_run_t *);
 static coffee_observation_run_t current_run(void) {
@@ -44,6 +43,12 @@ static coffee_brew_command_result_t reset_result = COFFEE_BREW_RESULT_OK;
 #endif
 static void state_lock(void) { assert(!locked); locked = true; }
 static void state_unlock(void) { assert(locked); locked = false; }
+static bool generated_command_running(void) {
+    state_lock();
+    bool result = coffee_client_running();
+    state_unlock();
+    return result;
+}
 // Exercise native sample ownership across the same VM handoff as the
 // in-flight UART frame. Only PSRAM, task IDs and CPU counters are fake.
 static uint32_t cpu_tasks[COFFEE_PROFILE_TASK_CAPACITY];

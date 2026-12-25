@@ -21,7 +21,6 @@
 #define COFFEE_ISSUE_WORKER 8
 
 // Submission adapter operations.
-#define COFFEE_ISSUE_RUNNING 1
 #define COFFEE_ISSUE_CLOCK 2
 #define COFFEE_ISSUE_BORROW 3
 #define COFFEE_ISSUE_RELEASE 5

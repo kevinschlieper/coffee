@@ -30,7 +30,7 @@ impl Producer {
         }
         item.direction = port;
         item.length = payload.len() as u32;
-        if !self.running() {
+        if !crate::client_adapter::workspace::running() {
             return OFFLINE;
         }
         // Preempt only the active startup program. A pending safe-off
@@ -79,7 +79,6 @@ impl Producer {
     }
 }
 
-#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 pub(crate) fn admission(live: bool, worker: bool) -> u8 {
     u8::from(live) * LIVE | u8::from(worker) * WORKER
 }

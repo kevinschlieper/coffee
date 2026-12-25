@@ -2,8 +2,6 @@
 // leaves the UART state lock held for the Rust ledger reservation.
 uint64_t coffee_uart_command_io(uint8_t op, coffee_uart_transfer_t *item, void **handle) {
     switch (op) {
-    case COFFEE_ISSUE_RUNNING:
-        return generated_command_running();
     case COFFEE_ISSUE_CLOCK:
         return (uint64_t)esp_timer_get_time();
     case COFFEE_ISSUE_BORROW:
@@ -24,8 +22,7 @@ uint64_t coffee_uart_command_io(uint8_t op, coffee_uart_transfer_t *item, void *
         state_lock();
         *handle = coffee_uart.command_queues[port];
         return (*handle ? COFFEE_ISSUE_QUEUE : 0) |
-            (coffee_uart.worker_queue_sets[port] ? COFFEE_ISSUE_MEMBER : 0) |
-            coffee_uart_admission_locked(port, &item->run_generation);
+            (coffee_uart.worker_queue_sets[port] ? COFFEE_ISSUE_MEMBER : 0);
     }
     case COFFEE_ISSUE_LOCK:
         state_lock();

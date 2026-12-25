@@ -1432,6 +1432,19 @@ static int reenter(unsigned direction, uint8_t op, coffee_uart_transfer_t *trans
     if (op == COFFEE_WORKER_IO_TAKE) {
         coffee_test_uart_worker(direction, duplicate, coffee_uart_frame_io,tx_io);
     }
+    // This small driver test supplies a finite schedule and no workspace.
+    if (op == COFFEE_WORKER_IO_START) {
+        state_lock();
+        const int flags = coffee_uart_run_flags_locked();
+        state_unlock();
+        return flags;
+    }
+    if (op == COFFEE_WORKER_IO_STOP) return stop_or_fault_requested();
+    if (op == COFFEE_WORKER_IO_RUNNING) return generated_command_running();
+    if (op == COFFEE_WORKER_IO_TX_FAULT) {
+        coffee_uart_stop_workers(transfer->fault);
+        return 1;
+    }
     return coffee_uart_worker_io(direction, op, transfer);
 }
 

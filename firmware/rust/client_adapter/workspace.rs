@@ -65,6 +65,10 @@ pub(crate) fn with_run<T>(op: impl FnOnce(&mut Client, &mut crate::transport::ru
     locked(|client| unsafe { crate::transport::run_adapter::locked(|run| op(client, run)) })
 }
 
+pub(crate) fn running() -> bool {
+    with_run(|client, run| client.running(run))
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn coffee_uart_copy_current_stop_input(
     out: Option<&mut crate::snapshots::StopInput>,
@@ -103,8 +107,9 @@ pub(crate) fn revoke(
     unsafe { coffee_brew_runtime_revoke(id, reason.as_ptr().cast(), source.as_ptr().cast()) }
 }
 
+#[inline(never)]
 #[unsafe(no_mangle)]
-extern "C" fn coffee_uart_stop_workers(code: u8) {
+pub(crate) extern "C" fn coffee_uart_stop_workers(code: u8) {
     crate::client::workspace::stop_workers(code);
 }
 

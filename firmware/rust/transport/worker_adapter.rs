@@ -116,9 +116,32 @@ pub(super) struct Endpoint {
     tx: Transmit,
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+fn run_flags() -> u8 {
+    crate::client_adapter::workspace::with_run(|_, run| run.flags())
+}
+
 impl Endpoint {
     #[inline(always)]
     pub(super) fn io(&self, op: u8, transfer: &mut UartTransfer) -> i32 {
+        // The combined replay and board read the same live run. On the
+        // host, STOP also marks the end of one finite stream of input.
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        match op {
+            START => return i32::from(run_flags()),
+            STOP => {
+                let stopping = run_flags() & STOPPING != 0;
+                #[cfg(not(target_arch = "xtensa"))]
+                let stopping = stopping || (self.service)(self.direction, STOP, transfer) != 0;
+                return i32::from(stopping);
+            }
+            RUNNING => return i32::from(crate::client_adapter::workspace::running()),
+            TX_FAULT => {
+                crate::client_adapter::workspace::coffee_uart_stop_workers(transfer.fault);
+                return 1;
+            }
+            _ => {}
+        }
         #[cfg(not(target_arch = "xtensa"))]
         {
             (self.service)(self.direction, op, transfer)
@@ -178,6 +201,12 @@ impl Endpoint {
 
     #[inline(always)]
     pub(super) fn driver(&self, op: u8, tx: &Metrics) -> i32 {
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        match op {
+            TX_STATE => return i32::from(run_flags()),
+            RUNNING => return i32::from(crate::client_adapter::workspace::running()),
+            _ => {}
+        }
         #[cfg(not(target_arch = "xtensa"))]
         {
             (self.tx)(self.direction, op, tx, None)
@@ -265,7 +294,10 @@ impl Endpoint {
         self.io(ENTER, transfer);
         // SAFETY: ENTER acquires the UART state lock used by both workers
         // and the client. The closure returns only detached results.
-        let result = unsafe { with_commands_locked(|state| op(state, transfer)) };
+        let result = unsafe {
+            transfer.run_generation = super::run_adapter::locked(|run| run.generation());
+            with_commands_locked(|state| op(state, transfer))
+        };
         self.io(LEAVE, transfer);
         result
     }

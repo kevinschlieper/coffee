@@ -55,6 +55,7 @@ unsafe extern "C" fn coffee_uart_run_flags_locked() -> u8 {
 unsafe extern "C" fn coffee_uart_run_fault_locked() -> u8 {
     unsafe { locked(|run| run.fault()) }
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn coffee_uart_run_generation_locked() -> u32 {
     unsafe { locked(|run| run.generation()) }

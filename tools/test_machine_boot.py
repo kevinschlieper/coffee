@@ -39,7 +39,6 @@ def session_object(path, *, replay=False):
     functions = (
         "static bool reset_run_counters(void) {",
         "void coffee_uart_lock_state(bool enter) {",
-        "static bool generated_command_running(",
         "bool coffee_signal_take(",
         "void coffee_signal_give(",
         "void coffee_control_wait_tick(",
