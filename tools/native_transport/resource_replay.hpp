@@ -206,7 +206,7 @@ extern "C" void coffee_start_unbind() {
     s_shot_job_queue = nullptr;
 }
 extern "C" bool coffee_start_storage(void *owner) {
-    assert(owner == &storage && check_pool);
+    assert(owner == &storage && check_pool && !coffee_test_telemetry_queue());
     coffee_data_plane_status_t snapshot = {};
     assert(coffee_data_plane_status(&snapshot));
     if (!launches) {
@@ -220,14 +220,13 @@ extern "C" bool coffee_start_storage(void *owner) {
     ++launches;
     return replay_storage_available();
 }
-extern "C" void coffee_start_publish(void *queue) {
-    assert(queue == &inputs && pool_blocks == 2 && launches == 3);
-    s_telemetry_queue = &inputs;
+extern "C" bool coffee_start_gate() {
+    assert(coffee_test_telemetry_queue() == &inputs && pool_blocks == 2 && launches == 3);
     check_pool = false;
+    return true;
 }
-extern "C" bool coffee_start_gate() { return true; }
 extern "C" bool coffee_start_reader(void *context) {
-    assert(!telemetry_worker && context && s_telemetry_queue);
+    assert(!telemetry_worker && context && coffee_test_telemetry_queue() == &inputs);
     telemetry_worker = context;
     replay_start(&telemetry, run_reader, TELEMETRY_TURN);
     return true;

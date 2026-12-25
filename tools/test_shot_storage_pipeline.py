@@ -981,7 +981,6 @@ struct FakeTelemetryQueue {
     uint32_t capacity;
 };
 typedef FakeTelemetryQueue *QueueHandle_t;
-static QueueHandle_t s_telemetry_queue;
 static void (*on_send)(FakeTelemetryQueue &);
 static BaseType_t xQueueSend(QueueHandle_t queue, const void *item, uint32_t) {
     assert(!sensor_locked);
@@ -1027,7 +1026,7 @@ static bool make_start(void *, uint64_t at, coffee_shot_start_t *start) {
 int main() {
     FakeTelemetryQueue queue = {};
     queue.capacity = 128;
-    s_telemetry_queue = &queue;
+    coffee_test_telemetry_install(&queue);
     TelemetryState recovered = {};
     recovered.shot_recorder.configure(emit, nullptr, make_start, nullptr);
     recovered.shot_recorder.qualified_cycle(100000, 90.0f, 10.0f, false);
@@ -1040,7 +1039,7 @@ int main() {
     memcpy(g_ble_scale_snapshot.address, recovered_address,
            sizeof(recovered_address));
     // BLE's one-shot selection and readiness events arrive before queue creation.
-    s_telemetry_queue = nullptr;
+    coffee_test_telemetry_install(nullptr);
     coffee_shot_scale_event_t lost_ready = {};
     assert(!coffee_data_plane_scale_event(nullptr));
     assert(!coffee_data_plane_scale_event(&lost_ready));
@@ -1075,7 +1074,7 @@ int main() {
     assert(coffee_pressure_loss_locked(&loss) && loss.count == 4 &&
            loss.loss_first_us == 124000 && loss.loss_last_us == 140000);
     assert(!coffee_pressure_loss_locked(&loss));
-    s_telemetry_queue = &queue;
+    coffee_test_telemetry_install(&queue);
     telemetry_sync_scale_readiness(&recovered, 150000);
     for (uint32_t i = 0; i < 5; ++i) {
         coffee_shot_scale_event_t baseline = {};
@@ -1685,7 +1684,6 @@ int main() {
         sqlite_dir = stage(SQLITE_STAGE)
         source = read_native_source("data_plane.cpp")
         production_helpers = "\n".join((
-            '#include "data_plane_telemetry_queue.inc.hpp"',
             '#include "data_plane_ota_api.inc.hpp"',
             '#include "data_plane_record_clock.inc.hpp"',
             extract(source, "constexpr size_t kShotJobJsonBytes =", "\n"),
@@ -4107,7 +4105,7 @@ static coffee_machine_snapshot_t replay_snapshot() {
 }
 
 static void drain_telemetry() {
-    assert(telemetry_worker && s_telemetry_queue == &inputs);
+    assert(telemetry_worker && coffee_test_telemetry_queue() == &inputs);
     while (inputs.count) telemetry_turn();
 }
 static uint32_t g_capture_sequence;
@@ -6025,7 +6023,7 @@ static bool flow_debug_storage_roundtrip_case() {
 static void run_telemetry() {
     assert(coffee_target_profile(96.0f, false));
     replay_client_begin();
-    assert(telemetry_waits == 2 && telemetry_worker && s_telemetry_queue == &inputs);
+    assert(telemetry_waits == 2 && telemetry_worker && coffee_test_telemetry_queue() == &inputs);
     while (inputs.count) telemetry_turn();
     telemetry_turn();
     assert(last_wait == 10 && isnan(s_snapshot.temperature_c));

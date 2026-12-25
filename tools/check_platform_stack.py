@@ -604,7 +604,7 @@ def verify(rust):
             ("coffee_data_plane_control_owner_wake_for_scale",
              {"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_ready", "coffee_wake_give"}),
             ("coffee_data_plane_status", {"coffee_history_lock", "coffee_slot_lock", "coffee_slot_clock",
-                                         "coffee_status_shots", "coffee_status_telemetry"}),
+                                         "coffee_status_shots", "coffee_telemetry_depth"}),
             ("coffee_data_plane_log_files", {"coffee_slot_lock"}),
             ("coffee_data_plane_storage_failure_diagnostics", {"coffee_slot_lock"}),
             (REPORT_ERROR, {"coffee_slot_lock"}),

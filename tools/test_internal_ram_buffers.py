@@ -300,6 +300,7 @@ void vQueueDelete(QueueHandle_t q) {
 #include "startup_diagnostics.h"
 extern "C" void *coffee_boot_take_brew(void);
 
+extern "C" void *coffee_test_telemetry_queue();
 static QueueHandle_t queues[5];
 static void *reader;
 static ShotStorage *storage;
@@ -375,7 +376,9 @@ extern "C" void coffee_startup_diagnostics_checkpoint(
         assert(!strcmp(status, "degraded") && error && wakes == 1 && touch_count == 1);
         ++announcements;
     } else if (!strcmp(stage, "storage_task_created")) {
-        assert(published == 1);
+        assert(storage_count == 1 && !published++);
+        queues[0] = static_cast<QueueHandle_t>(coffee_test_telemetry_queue());
+        assert(queues[0]);
     }
 }
 extern "C" void coffee_startup_diagnostics_flush() { assert(!locked && waits == ++flushes); }
@@ -416,16 +419,12 @@ extern "C" void coffee_start_unbind() {
     bound = false;
 }
 extern "C" bool coffee_start_storage(void *context) {
-    assert(bound && !storage_count && rows == 2 && !locked);
+    assert(bound && !storage_count && rows == 2 && !locked && !coffee_test_telemetry_queue());
     assert(!coffee_data_plane_start() && !coffee_data_plane_started());
     if (failure_at == Fault::Storage) return false;
     ++storage_count;
     storage = static_cast<ShotStorage *>(context);
     return true;
-}
-extern "C" void coffee_start_publish(void *queue) {
-    assert(storage_count == 1 && !published++);
-    queues[0] = static_cast<QueueHandle_t>(queue);
 }
 extern "C" bool coffee_start_gate() { assert(published); return failure_at != Fault::Gate; }
 extern "C" bool coffee_start_reader(void *context) {

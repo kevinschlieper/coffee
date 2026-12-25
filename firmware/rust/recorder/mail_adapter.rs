@@ -1,12 +1,47 @@
 //! The platform treats each owned queue item as opaque bytes. No other
 //! producer is permitted, and both endpoints use the same Rust layout.
 use super::mail::Item;
-use core::ptr;
+use core::{
+    ffi::c_void,
+    ptr::{self, NonNull},
+    sync::atomic::{AtomicPtr, Ordering},
+};
+
+type Handle = NonNull<c_void>;
+
+// Storage can preempt its creator. Only a successful creation transfers
+// the queues permanently. Until then producers must report unavailable.
+static QUEUE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+
+fn queue() -> Option<Handle> {
+    Handle::new(QUEUE.load(Ordering::Acquire))
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) unsafe fn publish(handle: Handle) {
+    QUEUE.store(handle.as_ptr(), Ordering::Release);
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_test_telemetry_install(handle: *mut c_void) {
+    QUEUE.store(handle, Ordering::Release);
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_telemetry_queue() -> Option<Handle> {
+    queue()
+}
 
 unsafe extern "C" {
-    fn coffee_telemetry_offer(item: *const (), depth: Option<&mut u32>) -> i32;
-    #[link_name = "coffee_telemetry_depth"]
-    pub(super) safe fn depth() -> i32;
+    fn coffee_telemetry_offer(queue: Handle, item: *const (), depth: Option<&mut u32>) -> bool;
+    fn coffee_telemetry_depth(queue: Handle) -> u32;
+}
+
+pub(crate) fn depth() -> i32 {
+    // SAFETY: the telemetry queue has a fixed capacity and boot lifetime.
+    queue().map_or(-1, |q| unsafe { coffee_telemetry_depth(q) as i32 })
 }
 
 #[unsafe(no_mangle)]
@@ -17,11 +52,7 @@ extern "C" fn coffee_telemetry_item_bytes() -> usize {
 pub(super) fn offer(item: &Item, depth: Option<&mut u32>) -> Option<bool> {
     // SAFETY: queue send copies exactly item_bytes synchronously. An
     // unpublished queue and a full queue have distinct loss semantics.
-    match unsafe { coffee_telemetry_offer(ptr::from_ref(item).cast(), depth) } {
-        1 => Some(true),
-        0 => Some(false),
-        _ => None,
-    }
+    Some(unsafe { coffee_telemetry_offer(queue()?, ptr::from_ref(item).cast(), depth) })
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
@@ -31,7 +62,7 @@ mod task {
     use core::{ffi::CStr, mem::MaybeUninit};
 
     unsafe extern "C" {
-        fn coffee_telemetry_receive(item: *mut (), wait_ms: u32) -> bool;
+        fn coffee_telemetry_receive(queue: super::Handle, item: *mut (), wait_ms: u32) -> bool;
         safe fn coffee_telemetry_signal();
     }
 
@@ -44,7 +75,7 @@ mod task {
         // SAFETY: the queue is private to Item producers. Success copies
         // a complete, initialized variant into this disjoint task slot.
         unsafe {
-            if coffee_telemetry_receive(slot.as_mut_ptr().cast(), wait) {
+            if coffee_telemetry_receive(super::queue()?, slot.as_mut_ptr().cast(), wait) {
                 Some(slot.assume_init_ref())
             } else {
                 None

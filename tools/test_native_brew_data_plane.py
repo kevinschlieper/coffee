@@ -53,7 +53,7 @@ typedef struct {
 static int s_lock;
 static FakeQueue queue = {true, 0, {}};
 static const int pdTRUE = 1;
-static void *s_telemetry_queue = &queue;
+using QueueHandle_t = void *;
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
 #include "../../tools/native_transport/machine_fixture.hpp"
@@ -138,6 +138,7 @@ static const coffee_shot_event_t &last_stop() {
 
 ''' + guard + r'''
 int main(void) {
+    coffee_test_telemetry_install(&queue);
     coffee_identity_bind_locked("runtime-test","profile-test","firmware-test",nullptr);
     strcpy(s_recipes.seed_selected().recipe.id, "recipe-at-request");
     s_recipes.seed_selected().recipe.revision = 7;

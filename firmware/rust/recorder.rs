@@ -24,7 +24,7 @@ pub(crate) mod mail;
     feature = "telemetry-host",
     feature = "lifecycle-host"
 ))]
-mod mail_adapter;
+pub(crate) mod mail_adapter;
 mod output;
 mod projection;
 #[cfg(any(target_arch = "xtensa", feature = "event-host"))]

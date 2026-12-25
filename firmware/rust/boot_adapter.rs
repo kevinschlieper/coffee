@@ -71,7 +71,6 @@ unsafe extern "C" {
     fn coffee_start_bind(events: Handle, jobs: Handle, logs: Handle, ota: Handle);
     #[link_name = "coffee_start_unbind"]
     safe fn unbind();
-    fn coffee_start_publish(queue: Handle);
     fn coffee_start_storage(storage: Handle) -> bool;
     #[link_name = "coffee_start_gate"]
     pub(super) safe fn gate() -> bool;
@@ -312,7 +311,9 @@ impl Drop for Bound {
 
 impl Bound {
     pub(super) fn publish(self) {
-        unsafe { coffee_start_publish(self.0.captures.control.0) };
+        // SAFETY: this exact queue uses Item-sized slots. Both the queue
+        // control block and its backing array are retained until reboot.
+        unsafe { crate::recorder::mail_adapter::publish(self.0.captures.control.0) };
         mem::forget(self);
     }
 }

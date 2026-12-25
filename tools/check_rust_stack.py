@@ -144,7 +144,7 @@ DISPLAY_CAPTURE = {"coffee_data_plane_display_capture_" + op for op in (
 )}
 START_IO = {"coffee_start_" + op for op in (
     "capture_lock", "ui_lock", "target",
-    "reserve", "release", "bind", "unbind", "publish", "storage", "gate",
+    "reserve", "release", "bind", "unbind", "storage", "gate",
     "reader", "wait", "touch", "display", "pump",
     "heap",
 )} | {"coffee_data_plane_control_owner_wake_init",
@@ -215,7 +215,7 @@ DIRECT_IMPORTS = {
     "coffee_storage_stack_free", "coffee_storage_warning", "coffee_storage_wait",
     "coffee_storage_directory",
     "coffee_query_available", "coffee_query_send", "coffee_query_allocate", "coffee_storage_detail",
-    "coffee_status_shots", "coffee_status_telemetry",
+    "coffee_status_shots",
     "coffee_history_lock", "coffee_history_allocate", "coffee_history_free",
     "coffee_capture_read_pref", "coffee_capture_write_pref",
     "coffee_telemetry_offer", "coffee_telemetry_receive", "coffee_telemetry_signal",

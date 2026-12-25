@@ -3,6 +3,8 @@
 #include "telemetry_fixture.hpp"
 #include <cstring>
 
+extern "C" void coffee_test_telemetry_install(void *);
+extern "C" void *coffee_test_telemetry_queue();
 extern "C" size_t coffee_telemetry_item_bytes();
 // Only Rust constructs, matches and inspects a message. The host queue
 // copies exactly the same number of bytes as the RTOS queue.

@@ -1,14 +1,11 @@
 // Queue slots have no C representation. FreeRTOS copies the complete
 // Rust message synchronously and never retains the producer's address.
-extern "C" int32_t coffee_telemetry_offer(const void *item, uint32_t *depth) {
-    auto queue = __atomic_load_n(&s_telemetry_queue, __ATOMIC_ACQUIRE);
-    if (!queue) return -1;
-    if (xQueueSend(queue, item, 0) != pdTRUE) return 0;
+extern "C" bool coffee_telemetry_offer(QueueHandle_t queue, const void *item, uint32_t *depth) {
+    if (xQueueSend(queue, item, 0) != pdTRUE) return false;
     if (depth) *depth = uxQueueMessagesWaiting(queue);
-    return 1;
+    return true;
 }
 
-extern "C" int32_t coffee_telemetry_depth() {
-    auto queue = __atomic_load_n(&s_telemetry_queue, __ATOMIC_ACQUIRE);
-    return queue ? static_cast<int32_t>(uxQueueMessagesWaiting(queue)) : -1;
+extern "C" uint32_t coffee_telemetry_depth(QueueHandle_t queue) {
+    return uxQueueMessagesWaiting(queue);
 }

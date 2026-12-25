@@ -8,7 +8,6 @@ unsafe extern "C" {
     fn coffee_slot_lock(enter: bool);
     safe fn coffee_slot_clock() -> u64;
     safe fn coffee_status_shots() -> u32;
-    safe fn coffee_status_telemetry() -> u32;
 }
 
 #[unsafe(no_mangle)]
@@ -46,6 +45,6 @@ extern "C" fn coffee_data_plane_status(out: Option<&mut MaybeUninit<DataPlaneSta
     ) = history;
     status.shot_queue_depth = shots;
     status.display_sampled_at_us = coffee_slot_clock();
-    status.telemetry_queue_depth = coffee_status_telemetry();
+    status.telemetry_queue_depth = crate::recorder::mail_adapter::depth().max(0) as u32;
     true
 }

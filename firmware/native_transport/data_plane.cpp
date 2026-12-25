@@ -100,7 +100,6 @@ constexpr size_t kOtaQueueDepth = 2;
 constexpr uint32_t kStorageTaskStackBytes = 8192;
 constexpr char kStorageLogTag[] = "coffee_storage";
 
-QueueHandle_t s_telemetry_queue = nullptr;
 QueueHandle_t s_shot_event_queue = nullptr;
 QueueHandle_t s_shot_job_queue = nullptr;
 QueueHandle_t s_log_queue = nullptr;
@@ -219,10 +218,6 @@ extern "C" void coffee_start_bind(void *events, void *jobs, void *logs, void *ot
 extern "C" void coffee_start_unbind() {
     s_shot_event_queue = s_shot_job_queue = nullptr;
     s_log_queue = s_ota_queue = nullptr;
-}
-
-extern "C" void coffee_start_publish(void *queue) {
-    __atomic_store_n(&s_telemetry_queue, static_cast<QueueHandle_t>(queue), __ATOMIC_RELEASE);
 }
 
 extern "C" bool coffee_start_storage(void *context) {
