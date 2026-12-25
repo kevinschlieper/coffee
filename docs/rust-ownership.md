@@ -239,6 +239,16 @@ before revoking control. Rust copies the active session under the control
 mutex, releases it while brew unwinds and checks the session again
 before closing it. The worker wake follows receipt synchronization.
 
+The [UART adapter](../firmware/rust/transport/run_adapter.rs) takes a
+single snapshot of lifecycle, fault and traffic before the VM constructs
+a reply. The [workspace owner](../firmware/rust/client/workspace.rs) checks the
+client and profile on retry. It fences a stop by withdrawing the active
+generation in the same critical section as the phase check.
+The [supervisor](../firmware/rust/transport/lifecycle/supervisor.rs) grants
+neither worker a lease on a failed reset. The [port owner](../firmware/rust/transport/lifecycle/port.rs)
+retires outstanding tickets before driver removal and counts discarded
+input only after a successful flush.
+
 A workspace can attach while a UART retry is in progress. The supervisor
 and workspace check one another under the state lock. Neither holds it
 while publishing the clock and capture cutoff. The [observation cache](../firmware/rust/brew/observations.rs)
@@ -636,6 +646,10 @@ error. The transaction verifies the partition before selecting it for boot.
   Only the task that opened the transfer can return a block or finish.
   Setup failure releases every acquired handle. Cancellation returns the
   last lease and waits for the receiver before freeing either buffer.
+- The [VFS owner](../firmware/rust/storage/vfs.rs) reserves one main
+  database path and admits its matching rollback journal. A competing
+  open or foreign journal fails before it can create a file. Closing
+  the main file releases the reservation.
 - [On open](../firmware/rust/storage/schema/startup.rs), Rust checks the application ID and schema version before writing.
   An existing unversioned file must pass integrity and contain no user objects.
   [Migrations](../firmware/rust/storage/schema/migrations.rs) commit one version
@@ -767,10 +781,14 @@ scale readings. It copies the selected recipe and UI context under the
 data-plane lock and drops the recipe borrow before sampling Wi-Fi.
 [Frame refresh](../firmware/rust/display/observe.rs)
 samples the wall clock on a new shot, projects the frame and publishes
-it before waking the UI. The worker now borrows the projection, layout
-and scratch buffers directly from the panel workspace. It compares
-the retained frame, acquires the layout and composes the drawing
-commands without a second render job in C++.
+it before waking the UI. The [display task](../firmware/rust/display/worker/buffers.rs)
+owns the projection, layout, drawing scratch space, upload status and
+retained frame in one PSRAM allocation. The driver constructs the
+canvas, surface and network record at the start. Only Rust borrows the
+aligned tail. It initializes the model, compares frames, acquires the
+layout, composes drawing commands and services capture after transfer.
+The VM copies the stage inputs before submitting the display context.
+Rust normalizes the chart times before publishing them.
 
 The [rotation worker](../firmware/rust/display/worker/orientation.rs)
 rechecks the pending token and touch availability after acquiring the
@@ -1044,6 +1062,9 @@ machine stops and persists 36.00 g.
 The [panel replay](../tools/native_transport/panel_replay.hpp) rotates the
 display during a press, checks the pause acknowledgement, rejects a
 stale layout and checks the touch cursor after three overwritten events.
+It also freezes a portrait screenshot during the shot, switches clients
+during forwarding, rejects stale release and denies release during an RGB
+copy. The new client verifies the final pixel before freeing the slot.
 The [UART replay](../tools/native_transport/uart_replay.h)
 uses both worker directions. The event cursor resumes at sequence seven
 after six Gicar frames. The seventh event is an unchanged LCC frame

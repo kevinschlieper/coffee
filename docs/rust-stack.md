@@ -18,14 +18,14 @@ is the same formatter. There are 11 distinct library entries left to bound.
 
 | Fully traced entry | Allocation | Available | Standard peak | Diagnostic peak | Margin |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| UART worker, each direction | 5,120 | 4,560 | 2,080 | 2,080 | 2,480 |
+| UART worker, each direction | 5,120 | 4,560 | 2,000 | 2,000 | 2,560 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
 | Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
 | Telemetry | 4,096 | 3,536 | 1,664 | 1,664 | 1,872 |
 | Scale manager | 4,096 | 3,536 | 2,608 | 2,640 | 896 |
 | Touch | 3,072 | 2,512 | 1,536 | 1,536 | 976 |
-| Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
+| Display | 4,096 | 3,536 | 2,896 | 2,896 | 640 |
 | M5 speaker mixer | 3,072 | 2,512 | 1,824 | 1,824 | 688 |
 | Recovery `app_main` | 8,704 | 6,016 | 3,536 | 3,536 | 2,480 |
 
@@ -629,8 +629,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 224 | 1,082 | 80 | 144 | 3,517 | 187 |
-| Bluetooth diagnostics | 244 | 1,111 | 84 | 160 | 3,552 | 203 |
+| Standard | 205 | 1,071 | 65 | 140 | 3,520 | 189 |
+| Bluetooth diagnostics | 225 | 1,100 | 69 | 156 | 3,555 | 205 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -651,8 +651,8 @@ now measures and draws prefixes in one 80-byte buffer.
 The linked check charges the retained task frame across calls to the
 panel, including canvas
 replacement and restoration. The [constructor check](../tools/check_panel_stack.py)
-follows the PSRAM allocation and the inlined constructor at sprite
-offset `0x7b68`. It checks that all three references used by failure
+follows the PSRAM allocation and the inlined constructor at the
+start of the driver block. It checks that all three references used by failure
 cleanup start empty.
 The [composition entry](../firmware/rust/display/compose_adapter.rs)
 uses the entire 880-byte Rust allowance. The first diagnostic build of
@@ -668,9 +668,9 @@ The worker calls refresh, layout acquisition and composition directly.
 The Rust walk now includes the frames previously separated by a C++
 callback. Its limit of 1,712 bytes adds the previous 400-byte task,
 32-byte dispatch, 128-byte service, 272-byte render and 880-byte
-composition budgets. The combined Rust peak including rotation is 1,616 bytes. The
-complete path, including drivers, uses 2,864 bytes against the unchanged
-3,040-byte ceiling. After platform reserves, 672 bytes remain.
+composition budgets. The combined Rust peak including rotation is 1,648 bytes. The
+complete path, including drivers, uses 2,896 bytes against the unchanged
+3,040-byte ceiling. After platform reserves, 640 bytes remain.
 
 The display walk includes inlined frame comparison,
 saving the retained frame and the failed open path. The Rust worker
@@ -852,9 +852,9 @@ These figures begin at the native entry and exclude the interpreter.
 | Selected recipe | 48 | 144 |
 | Live recipe | 80 | 176 |
 | Pump status | 80 | 176 |
-| Interface selection | 384 | 432 |
+| Interface selection | 384 | 400 |
 | Override or reset | 512 | 832 |
-| Flow configuration | 96 | 320 |
+| Flow configuration | 96 | 288 |
 | Shot fit or learning commit | 192 | 224 |
 | Stop learning status | 48 | 144 |
 
@@ -926,7 +926,7 @@ offline verifier checks the frame against the linked unwind information.
 | Workspace attachment | 320 | 2,704 | 3,024 | 48 |
 | Workspace detachment | 32 | 1,072 | 1,104 | 1,968 |
 | Workspace command submission | 96 | 800 | 896 | 2,176 |
-| Workspace UART stop | 32 | 1,088 | 1,120 | 1,952 |
+| Workspace UART stop | 32 | 1,120 | 1,152 | 1,920 |
 | Workspace stop input | 672 | 192 | 864 | 2,208 |
 
 The stop-input frame includes its result buffer. A smaller claimed
@@ -967,13 +967,13 @@ including the semaphore call. These bounds exclude the interpreter
 and its binding frames.
 
 The [UART supervisor](../firmware/rust/transport/lifecycle/port.rs) uses
-368 bytes in Rust and 1,488 including platform calls.
+1,088 bytes in Rust and 1,488 including platform calls.
 The check reads the task creation arguments from the linked
 [worker adapter](../firmware/native_transport/coffee_uart_lease.inc.h).
 A parked worker reuses its original stack on every grant.
 
 Each [UART worker](../firmware/rust/transport/worker.rs) uses
-816 bytes in Rust and 2,080 bytes including the linked driver calls.
+1,472 bytes in Rust and 2,000 bytes including the linked driver calls.
 The check requires paths through command execution, route publication,
 input processing, service, completion and the platform locks. The worker and client paths share the same route commit under the UART
 state lock.
@@ -986,8 +986,14 @@ using 1,184 bytes of static RAM in total. The worker claims them once
 on entry. Build `20261219080549` still used 912 stack bytes. The
 worker now calls the clock, frame, injection and shutdown handlers in
 separate stack frames. Their temporary variables no longer contribute
-to the parser's peak. The 880-byte internal limit, task allocations
-and reserves are unchanged.
+to the parser's peak.
+
+The [UART check](../tools/check_platform_stack.py) follows direct Rust calls
+through raw and control capture, steam readiness and shutdown. It checks
+the old 880-byte limits separately for each operation and the scheduler
+up to those calls. The complete task walks include all live caller frames
+across the boundary. They must fit the earlier driver-inclusive peaks of
+2,080 bytes for each worker and 1,488 bytes for the supervisor.
 
 Diagnostic build `20261219082241` used 1,216 bytes in Rust. A write
 could reach the full steam activation path while revoking a request.
@@ -1001,16 +1007,15 @@ The linked check includes startup preemption, route publication,
 pump notification and queue submission. The VM caller's live frames
 are outside this bound.
 
-The [run counters](../firmware/rust/transport/traffic.rs) use
-32 bytes for a driver event, 48 for a run reset and
-48 for a snapshot under the UART state lock. These are Rust
-entry bounds. Worker paths include the FIFO and latency updates.
-The snapshot bound excludes the binding and interpreter stack.
+The [status owner](../firmware/rust/transport/run_adapter.rs) reads the
+run state, fault, worker health and [counters](../firmware/rust/transport/traffic.rs)
+under one lock. A detached snapshot uses 128 bytes in Rust and
+256 with drivers. A retry uses 112 and 272 bytes respectively.
+Worker paths include FIFO, latency and error accounting.
 
-[Committing the run](../firmware/rust/client/workspace.rs) uses
-144 bytes in Rust. The supervisor walk follows the stop-input
-publication and invalidation on a cancelled start. Worker shutdown
-uses 688 bytes in Rust and 1,088 including platform calls.
+The supervisor walk follows run commit, stop-input publication and
+invalidation on a cancelled start. A workspace stop request
+uses 720 bytes in Rust and 1,120 including platform calls.
 The check requires control revocation and wakeup. That path is
 also charged within each worker and the supervisor. The workspace
 table above includes the binding frame for both submission and stop.
@@ -1237,22 +1242,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225172512` was built from `90122d4d0d238f766536b016cf8260207f5b6a48`.
+Firmware `20261225182954` was built from `a7044a346609c89cf90e21a4d8c7992e1913a3de`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `dd4503ada38865967b355659b1bd2292b6fe6cc92099aa9a57fc328080a0e65a` |
-| `stack-checks/result.json` | `b5fa0a83000832e470a5f75011ebfdb34e80de70a21d035ce152a78422d5cd31` |
-| `recovery.elf` | `9f6c9a2e3957f59f00481d6ea92a844d1877245b480582be4c3db7fa279764e6` |
-| `stack-checks/recovery/result.json` | `95718ea3dc91fa405773dc9e52e28d91495c63ebfd1860455351e0df5ef01ae3` |
+| `micropython.elf` | `f3cc546607027021b469e4ddd7e6b6438b2cc501ab9b0b5ad11b4a65aef822b7` |
+| `stack-checks/result.json` | `46e95d1150fd31559c55c2a8a52bd25eb23f1bbeaa643486df5faeee22dd3bea` |
+| `recovery.elf` | `fb6ea140f7882d2f66635d9f174bfde905044a02a9a7704542d098bf02382ed0` |
+| `stack-checks/recovery/result.json` | `6a21403ee21e5cfb8b17fdf9f308e373e4a5bdb32258bc9396ce930371c97bce` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225172422` was built from `1923704e702ab79eea255d9bfc8b939850c4f45a`.
+Firmware `20261225182925` was built from `1680902b3cd0c67664d844c76d6dadd6276acaaa`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `e490d39a46676c83ae6dad24632739537dc87631eb29a94b9c55be3e637e38a9` |
-| `stack-checks/result.json` | `cf72ec483126e38b2942a1e6522cbb24cde408ace85bb491e771c2d9db75743f` |
-| `recovery.elf` | `7902aab5beab7936ff4146c554e712be8bcc115299375948961b442ffdeacb16` |
-| `stack-checks/recovery/result.json` | `b138e1ee7a3f727f6061ad4f5654ebb9268d7ab14207b500675846cdc85f6458` |
+| `micropython.elf` | `ffcbe619b3bcef534a18da03ccba7390ef1af07ca1b82f457c9cb39be1dc1497` |
+| `stack-checks/result.json` | `15b1ce08d3f190b696754e7d3ea49c350ebbd7769c54a77f15ff0bcd5ac5e606` |
+| `recovery.elf` | `a2be3722004a022b2c493ed148852297a97c5cbb56de56b3649a8d16d45490da` |
+| `stack-checks/recovery/result.json` | `a5352eb04ca249d64bd28661a5217c4638b6441c646c14469a5012f3d8a3350b` |
