@@ -174,7 +174,8 @@ def verify_rust_bounds(rust, *, recovery=False):
         raise ValueError("incomplete Bluetooth diagnostic entry set")
     clients = diagnostics.intersection(check_platform_stack.DIAGNOSTIC_CLIENTS)
     if diagnostics.intersection(external) != clients:
-        raise ValueError("unexpected Bluetooth diagnostic entry with platform calls")
+        raise ValueError("unexpected Bluetooth diagnostic entry with platform calls "
+                         f"{sorted(diagnostics.intersection(external) ^ clients)}")
     for addr, node in graph.items():
         name = node["name"]
         if name not in clients:

@@ -226,6 +226,30 @@ def verify_tls_sites(p):
     _verify_sites(p, words, expected, "TLS")
 
 
+def _scan_log_setup(p, pc):
+    """Recognize the second byte of OR before a call to wifi_log.
+
+    The vendor archive strips the two scan_add_ssid functions between
+    scan_get_type and scan_reset_cipher_and_akm. Require the exact linked
+    extent and decode all reachable paths from the first ENTRY. This is
+    an instruction boundary check only, never a Wi-Fi stack allowance.
+    """
+    base, size = p.by_name.get("scan_get_type", (0, 0))
+    start = base + 0x5c
+    end = start + 0x5ec
+    if (size != 12 or pc != start + 0x21b
+            or p.by_name.get("scan_reset_cipher_and_akm") != (end + 0x140, 37)
+            or any(a < end and start < a + n for a, (n, _) in p.symbols.items())
+            or any(start < a < end for a in p.frames)):
+        return False
+    code = reference_body(p, start, end - start, "scan_add_ssid_do", 176, pc, "shutdown")
+    call = code.get(pc + 2)
+    return (code.get(pc - 1) == (pc + 2, "or", ["a1", "a1", "a1"])
+            and call and call[1] == "call8"
+            and int(call[2][0].split()[0], 16) == p.by_name["wifi_log"][0]
+            and code.get(end - 2, (0, ""))[:2] == (end, "retw.n"))
+
+
 class _GuardedTable:
     """Decode a bounded JX for instruction boundaries only."""
 
@@ -387,16 +411,31 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
         if (not owners and context == "netconn" and target == "netconn_new_with_proto_and_callback"
                 and sqlite.is_expression_literal(p, pc)):
             continue
+        if (not owners and context == "shutdown" and target == "esp_register_shutdown_handler"
+                and _scan_log_setup(p, pc)):
+            continue
         if (not owners and context == "shutdown"
                 and target in ("esp_register_shutdown_handler", "esp_unregister_shutdown_handler")
                 and sqlite.is_strftime_literal(p, pc)):
             continue
         if len(owners) != 1:
-            raise ValueError(f"unverified {context} reference to {target} at {pc:#x}")
+            raise ValueError(f"unverified {context} reference to {target} at {pc:#x}"
+                             f" with {len(owners)} sized owners")
         start, size, name = owners[0]
         frames = p.frames.get(start)
         if frames is not None and len(frames) == 1:
             frame, = frames
+        elif (frames is None and (name, size) == ("wifi_nvs_cfg_init", 2736)
+              and (context, target) in {("TLS", "pthread_key_create"),
+                                        ("shutdown", "esp_unregister_shutdown_handler")}):
+            # An S32I.N stack offset followed by MOV.N can resemble L32R.
+            # The pinned blob has no CFI. Verify ENTRY and all reachable
+            # instruction boundaries below before excluding the overlap.
+            frame = 48
+        elif (frames is None and context == "IDF log" and target == "esp_log_set_vprintf"
+              and (name, size) == ("esp_now_fetch_peer", 162)):
+            # An S32I.N displacement and BNEZ.N can look like CALL8.
+            frame = 32
         elif (frames is None and context == "IDF log" and target == "esp_log_set_vprintf"
               and (name, size) == ("rcUpdateRate", 482)):
             # The pinned rate-control blob has no unwind record. The
@@ -418,7 +457,8 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
             # allowance for the Wi-Fi task or an allowed call site.
             frame = 96
         else:
-            raise ValueError(f"unverified {context} reference to {target} at {pc:#x}")
+            raise ValueError(f"unverified {context} reference to {target} at {pc:#x}"
+                             f" in {name}+{pc-start:#x} (size {size}, frames {frames})")
         code = reference_body(p, start, size, name, frame, pc, context, decoded)
         if any(at < pc < end for at, (end, _, _) in code.items()):
             continue
