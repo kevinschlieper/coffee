@@ -29,7 +29,9 @@ static void complete(const CoffeeRotationToken &token, unsigned applied, bool ok
     uint32_t committed = 0;
     const auto result = coffee_rotation_complete_locked(&token, ok, &committed);
     auto view = display_rotation_locked();
-    assert(view.geometry.rotation == applied && coffee_display_geometry_valid(&view.geometry));
+    assert(view.geometry.rotation == applied);
+    assert(view.geometry.width == (applied % 2 ? 320 : 240));
+    assert(view.geometry.height == (applied % 2 ? 240 : 320));
     assert(view.geometry.generation == generation + unsigned(ok));
     assert(committed == view.geometry.generation);
     assert(result == (view.pending ? COFFEE_ROTATION_PENDING : COFFEE_ROTATION_NOTIFY));
@@ -122,5 +124,17 @@ int main() {
     assert(!coffee_rotation_open_locked(1, 240, 320));
     assert(display_rotation_locked().geometry.rotation == 2);
     assert(display_rotation_locked().error == COFFEE_DISPLAY_ROTATION_ERROR_CANVAS);
+
+    for (uint8_t rotation : {0, 1, 2, 3}) {
+        assert(coffee_rotation_init_locked(rotation, false));
+        const int width = rotation % 2 ? 320 : 240, height = rotation % 2 ? 240 : 320;
+        assert(coffee_rotation_open_locked(rotation, width, height));
+        const auto applied = display_rotation_locked().geometry;
+        assert(applied.rotation == rotation);
+        assert(applied.width == width && applied.height == height);
+        assert((uint32_t)applied.width * applied.height * 3 == COFFEE_DISPLAY_MAX_CAPTURE_BYTES);
+        assert(!coffee_rotation_open_locked(rotation, height, width));
+        assert(display_rotation_locked().geometry.generation == applied.generation);
+    }
     return 0;
 }

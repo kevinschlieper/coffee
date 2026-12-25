@@ -17,7 +17,6 @@
 #include "pump_flow_debug.h"
 #include "pressure_sensor.h"
 #include "display_geometry.h"
-#include "display_graph_layout.h"
 
 #define COFFEE_LOG_CAPTURE_MAX_FILES 16
 #define COFFEE_LOG_RESOURCE_MAX_FILES 2

@@ -1,7 +1,7 @@
 #ifndef COFFEE_DISPLAY_CHART_H
 #define COFFEE_DISPLAY_CHART_H
 
-#include "display_graph_layout.h"
+#include "display_geometry.h"
 #include "display_model.h"
 #include "display_palette.h"
 

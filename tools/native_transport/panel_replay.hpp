@@ -64,10 +64,11 @@ static void *service(void *workspace, Exchange *turn) {
     switch (turn->operation) {
     case Operation::Open:
     case Operation::Configure: {
-        coffee_display_geometry_t geometry;
-        assert(coffee_display_geometry_for_rotation(turn->orientation.requested, &geometry));
-        turn->orientation.width = geometry.width;
-        turn->orientation.height = geometry.height;
+        // Dimensions returned by the simulated M5 panel after setRotation.
+        assert(turn->orientation.requested < 4);
+        const bool landscape = turn->orientation.requested % 2 != 0;
+        turn->orientation.width = landscape ? 320 : 240;
+        turn->orientation.height = landscape ? 240 : 320;
         break;
     }
     case Operation::Workspace:

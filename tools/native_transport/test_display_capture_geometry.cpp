@@ -67,9 +67,9 @@ extern "C" bool coffee_display_capture_rgb(void *canvas, const coffee_display_ge
 }
 
 static void apply_geometry(uint8_t rotation) {
-    assert(coffee_display_geometry_for_rotation(rotation, &geometry));
     coffee_slot_lock(true);
-    assert(coffee_rotation_open_locked(rotation, geometry.width, geometry.height));
+    assert(coffee_rotation_open_locked(rotation, rotation % 2 ? 320 : 240,
+                                      rotation % 2 ? 240 : 320));
     geometry = display_rotation_locked().geometry;
     coffee_slot_lock(false);
 }
@@ -144,7 +144,7 @@ static void orientation() {
 }
 
 static void lifecycle() {
-    assert(coffee_display_geometry_for_rotation(1, &geometry));
+    geometry = {1, 320, 240, 0};
     for (auto bad : {"", "a", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcdef0"}) {
         assert(coffee_data_plane_display_capture_request(bad, runtime, &result) ==
                COFFEE_DISPLAY_CAPTURE_INVALID_ID);

@@ -5,11 +5,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "firmware" / "native_transport"
-SOURCE = ROOT / "tools" / "native_transport" / "test_display_geometry.cpp"
-C_SOURCE = ROOT / "tools" / "native_transport" / "test_display_geometry.c"
 ROTATION_STATE_SOURCE = ROOT / "tools" / "native_transport" / \
     "test_display_rotation_state.cpp"
 sys.path.insert(0, str(ROOT))
@@ -17,56 +16,33 @@ from firmware import display_dimensions
 from tools.rust_host import rust_link_args
 
 
-def main():
-    assert display_dimensions.DEFAULT_ROTATION == 1
-    assert display_dimensions.dimensions_for_rotation(1) == (320, 240)
-    compiler = os.environ.get("CXX") or shutil.which("c++") or \
-        shutil.which("clang++") or shutil.which("g++")
-    if compiler is None:
-        raise RuntimeError("a C++ compiler is required for display geometry checks")
-    with tempfile.TemporaryDirectory(prefix="coffee-display-geometry-") as directory:
-        executable = Path(directory) / "test_display_geometry"
-        built = subprocess.run([
-            compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
-            "-I", str(NATIVE), str(SOURCE), "-o", str(executable)],
-            text=True, capture_output=True, check=False)
-        if built.returncode != 0:
-            raise RuntimeError(built.stderr)
-        completed = subprocess.run([str(executable)], capture_output=True,
-                                   check=False, timeout=5)
-        if completed.returncode != 0:
-            raise RuntimeError("display geometry witness failed")
-        c_compiler = os.environ.get("CC") or shutil.which("cc") or \
-            shutil.which("clang") or shutil.which("gcc")
-        if c_compiler is None:
-            raise RuntimeError("a C compiler is required for the C ABI geometry check")
-        c_executable = Path(directory) / "test_display_geometry_c"
-        c_built = subprocess.run([c_compiler, "-std=c99", "-Wall", "-Wextra",
-            "-Werror", "-I", str(NATIVE), str(C_SOURCE), "-o", str(c_executable)],
-            text=True, capture_output=True, check=False)
-        if c_built.returncode != 0:
-            raise RuntimeError(c_built.stderr)
-        c_completed = subprocess.run([str(c_executable)], capture_output=True,
-                                     check=False, timeout=5)
-        if c_completed.returncode != 0:
-            raise RuntimeError("C display geometry witness failed")
-        rotation_state_executable = Path(directory) / "test_display_rotation_state"
-        rotation_state_built = subprocess.run([
-            compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
-            "-I", str(NATIVE), str(ROTATION_STATE_SOURCE), *rust_link_args(),
-            "-o", str(rotation_state_executable)], text=True,
-            capture_output=True, check=False)
-        if rotation_state_built.returncode != 0:
-            raise RuntimeError(rotation_state_built.stdout +
-                               rotation_state_built.stderr)
-        rotation_state_completed = subprocess.run(
-            [str(rotation_state_executable)], capture_output=True,
-            text=True, check=False, timeout=5)
-        if rotation_state_completed.returncode != 0:
-            raise RuntimeError(rotation_state_completed.stdout +
-                               rotation_state_completed.stderr)
-    print("display rotation geometry and latest-request checks passed")
+class DisplayGeometryTests(unittest.TestCase):
+    def test_driver_dimensions_and_latest_request(self):
+        self.assertEqual(display_dimensions.DEFAULT_ROTATION, 1)
+        for rotation in range(4):
+            self.assertEqual(display_dimensions.dimensions_for_rotation(rotation),
+                             (320, 240) if rotation % 2 else (240, 320))
+        compiler = os.environ.get("CXX") or shutil.which("c++") or \
+            shutil.which("clang++") or shutil.which("g++")
+        if compiler is None:
+            raise RuntimeError("a C++ compiler is required for display geometry checks")
+        with tempfile.TemporaryDirectory(prefix="coffee-display-geometry-") as directory:
+            rotation_state_executable = Path(directory) / "test_display_rotation_state"
+            rotation_state_built = subprocess.run([
+                compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(NATIVE), str(ROTATION_STATE_SOURCE), *rust_link_args(),
+                "-o", str(rotation_state_executable)], text=True,
+                capture_output=True, check=False)
+            if rotation_state_built.returncode != 0:
+                raise RuntimeError(rotation_state_built.stdout +
+                                   rotation_state_built.stderr)
+            rotation_state_completed = subprocess.run(
+                [str(rotation_state_executable)], capture_output=True,
+                text=True, check=False, timeout=5)
+            if rotation_state_completed.returncode != 0:
+                raise RuntimeError(rotation_state_completed.stdout +
+                                   rotation_state_completed.stderr)
 
 
 if __name__ == "__main__":
-    main()
+    unittest.main()

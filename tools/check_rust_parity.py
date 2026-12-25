@@ -114,7 +114,9 @@ def compare_display(work, flags, archive):
     (original / "pages.hpp").write_text(
         render[render.index("static void fit_plan_text("):render.index("void display_live_graph(")]
         + render[render.index("static void display_version("):render.index("void display_retained_apply(")])
-    for name in ("ready_graph.h", "display_chart.h", "display_shot_plot.hpp", "display_standby.hpp"):
+    # The original renderer must compile with its own plot geometry.
+    for name in ("ready_graph.h", "display_chart.h", "display_graph_layout.h",
+                 "display_shot_plot.hpp", "display_standby.hpp"):
         (original / name).write_text(upstream(name))
     subprocess.run(["c++", "-std=c++11", "-I", work, *flags,
                     ROOT / "tools/native_transport/compare_charts.cpp",

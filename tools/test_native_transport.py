@@ -3629,7 +3629,11 @@ int main() {
         // A 36 g / 50 s objective should already be visible at 4 g. The
         // recording starts 4 s before the shot. Dashes belong at 54 s
         // on this recording, with a little room beyond both guides.
-        const auto area = coffee_display_chart_layout(width, height, false);
+        // Screen coordinates are the contract with the workspace touch
+        // strips. Compare actual draw calls in both orientations.
+        struct Plot { int left, top, width, height, footer_y; };
+        const Plot area = landscape ? Plot{52, 98, 256, 90, 31}
+                                    : Plot{52, 136, 176, 132, 31};
         auto guided = live_frame;
         guided.pump_start_ms = 4000;
         guided.observed_ms = 31000;
@@ -3692,7 +3696,8 @@ int main() {
         frame.value[COFFEE_DISPLAY_FIELD_brewing_time] = 12.3;
         frame.value[COFFEE_DISPLAY_FIELD_finishing_time] = 1.5;
         display_live_graph(phases, frame);
-        const auto layout = coffee_display_chart_layout(width, height, true);
+        const Plot layout = landscape ? Plot{52, 104, 256, 84, 86}
+                                      : Plot{52, 114, 176, 154, 96};
         const int boundaries[] = {0, 12300, 15500, 27800, 29300};
         for (unsigned i = 0; i < 4; ++i) {
             const DrawCall &band = phases.calls[i * 2], &strip = phases.calls[i * 2 + 1];
@@ -3825,35 +3830,14 @@ int main() {
     set_u32(&command, 6, 10000);
     set_u32(&command, 8, 20000);
     command.payload.graph_args[4] = 1;
-    coffee_display_graph_layout_t portrait_layout = {};
-    assert(coffee_display_graph_layout_for_canvas(240, 320, true,
-                                                  &portrait_layout));
+    // 10 to 20 seconds of a 40 second plot must fill the second quarter.
     M5Canvas portrait_bloom(240, 320);
     draw_task(portrait_bloom, command, &graph);
-    const int portrait_bloom_left = portrait_layout.left +
-        static_cast<int>((static_cast<uint64_t>(portrait_layout.width) *
-            10000U + 20000U) / 40000U);
-    const int portrait_bloom_right = portrait_layout.left +
-        static_cast<int>((static_cast<uint64_t>(portrait_layout.width) *
-            20000U + 20000U) / 40000U);
-    assert(has_fill(portrait_bloom, kDisplayStageSelected,
-        portrait_bloom_left, portrait_layout.top, portrait_bloom_right,
-        portrait_layout.top + portrait_layout.height));
+    assert(has_fill(portrait_bloom, kDisplayStageSelected, 77, 168, 114, 256));
     assert_canvas_bounds(portrait_bloom);
-    coffee_display_graph_layout_t landscape_layout = {};
-    assert(coffee_display_graph_layout_for_canvas(320, 240, true,
-                                                  &landscape_layout));
     M5Canvas landscape_bloom(320, 240);
     draw_task(landscape_bloom, command, &graph);
-    const int landscape_bloom_left = landscape_layout.left +
-        static_cast<int>((static_cast<uint64_t>(landscape_layout.width) *
-            10000U + 20000U) / 40000U);
-    const int landscape_bloom_right = landscape_layout.left +
-        static_cast<int>((static_cast<uint64_t>(landscape_layout.width) *
-            20000U + 20000U) / 40000U);
-    assert(has_fill(landscape_bloom, kDisplayStageSelected,
-        landscape_bloom_left, landscape_layout.top, landscape_bloom_right,
-        landscape_layout.top + landscape_layout.height));
+    assert(has_fill(landscape_bloom, kDisplayStageSelected, 104, 158, 160, 211));
     assert_canvas_bounds(landscape_bloom);
     command.payload.graph_args[4] = 0;
     M5Canvas no_bloom(320, 240);
