@@ -407,6 +407,16 @@ void ulTaskNotifyTake(bool, TickType_t timeout) {
 #ifndef REFERENCE
 static int32_t test_exchange(uint8_t op, coffee_pump_turn_t *turn) {
     switch (op) {
+    // This isolated trace supplies the same scripted prime grants and
+    // failures to both pump workers. The combined replay uses real leases.
+    case COFFEE_DIMMER_CLAIM:
+        return coffee_uart_startup_prime_claim(static_cast<uint32_t>(turn->timeout_us), &turn->generation);
+    case COFFEE_DIMMER_OWNED:
+        return coffee_uart_startup_prime_current(turn->generation);
+    case COFFEE_DIMMER_START:
+        return coffee_uart_startup_prime_start(turn->generation, static_cast<uint32_t>(turn->timeout_us));
+    case COFFEE_DIMMER_RELEASE:
+        return coffee_uart_startup_prime_release(turn->generation, true);
     case COFFEE_DIMMER_RESERVE: return flow_debug_capture_command_reserve(turn->shot_id);
     case COFFEE_DIMMER_DEBUG: flow_debug_capture_command(&turn->receipt, turn->shot_id); return 0;
     case COFFEE_DIMMER_CANCEL: flow_debug_capture_command_cancel(turn->shot_id); return 0;
