@@ -113,6 +113,7 @@ static void start() {
     replay_step(&touch, DELAY);
     assert(touch_milestones == 1); // No M5 sample until the panel opens.
     replay_start(&panel, display_entry, DELAY);
+    assert(panel_milestones == 3);
 }
 static void rotate_during_shot(const char *id) {
     const auto before = read(0);

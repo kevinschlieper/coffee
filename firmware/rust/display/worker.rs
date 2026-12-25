@@ -3,7 +3,7 @@
 mod buffers;
 mod orientation;
 use super::*;
-use crate::Context;
+use crate::{Context, startup_adapter::worker as checkpoint};
 use calendar::{Schedule, allows_sleep};
 use core::ptr::NonNull;
 use presentation_adapter::{clock, locked};
@@ -46,12 +46,7 @@ enum Fault {
     Canvas,
 }
 
-#[repr(C)]
-struct Failure {
-    stage: *const core::ffi::c_char,
-    detail: *const core::ffi::c_char,
-}
-
+#[forbid(unsafe_code)]
 #[inline(never)]
 fn abort(service: Driver, turn: &mut Exchange, fault: Fault) {
     let (stage, detail, count_error) = match fault {
@@ -71,17 +66,12 @@ fn abort(service: Driver, turn: &mut Exchange, fault: Fault) {
             true,
         ),
     };
-    let mut failure = Failure {
-        stage: stage.as_ptr(),
-        detail: detail.as_ptr(),
-    };
     if count_error {
         locked(|state| state.counters.canvas_error());
     }
+    checkpoint(stage, c"display", c"degraded", Some(detail));
     turn.operation = Operation::Abort;
-    // No workspace remains live. Lend the diagnostic only
-    // for the final service call, which deletes this worker on target.
-    service.invoke(core::ptr::from_mut(&mut failure).cast(), turn);
+    service.invoke(core::ptr::null_mut(), turn);
 }
 
 #[derive(Default)]
@@ -137,6 +127,7 @@ impl<'a> Panel<'a> {
         use Operation::*;
         turn.audio.volume = settings::sound().0;
         turn.orientation.prepare();
+        checkpoint(c"display_task_enter", c"display", c"enter", None);
         turn.operation = Open;
         service.invoke(core::ptr::null_mut(), turn);
         if !turn.orientation.opened() {
@@ -162,8 +153,15 @@ impl<'a> Panel<'a> {
             abort(service, panel.turn, Fault::Canvas);
             return None;
         }
+        checkpoint(c"display_canvas_ready", c"display", c"ok", None);
         panel.perform(Speaker)?;
         panel.turn.audio.ready = panel.turn.result;
+        let (status, detail) = if panel.turn.audio.ready {
+            (c"ok", c"speaker initialization deferred until first cue")
+        } else {
+            (c"degraded", c"speaker unavailable")
+        };
+        checkpoint(c"shot_sound_ready", c"display", status, Some(detail));
         handoff::presented(true);
         capture_adapter::activate();
         panel.turn.input.awake = true;

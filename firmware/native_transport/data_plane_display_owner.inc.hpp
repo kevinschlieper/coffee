@@ -79,8 +79,6 @@ struct DisplayTaskState {
 static __attribute__((noinline)) DisplayTaskState *display_open(
     coffee_display_timing::Exchange &turn) {
     if (turn.operation == coffee_display_timing::Operation::Open) {
-        coffee_startup_diagnostics_worker(
-            "display_task_enter", "display", "enter", nullptr);
         M5.Display.setRotation(turn.orientation.requested);
         turn.orientation.width = M5.Display.width();
         turn.orientation.height = M5.Display.height();
@@ -98,23 +96,15 @@ static __attribute__((noinline)) DisplayTaskState *display_open(
 }
 
 static void display_speaker(coffee_display_timing::Exchange &turn) {
-    coffee_startup_diagnostics_worker(
-        "display_canvas_ready", "display", "ok", nullptr);
     auto speaker_config = M5.Speaker.config();
     speaker_config.sample_rate = coffee_shot_sounds::kOutputSampleRate;
     speaker_config.dma_buf_count = coffee_shot_sounds::kDmaBufferCount;
     speaker_config.dma_buf_len = coffee_shot_sounds::kDmaBufferLength;
     M5.Speaker.config(speaker_config);
-    const bool speaker_ready = turn.result = M5.Speaker.isEnabled();
-    coffee_startup_diagnostics_worker("shot_sound_ready", "display",
-        speaker_ready ? "ok" : "degraded",
-        speaker_ready ? "speaker initialization deferred until first cue" :
-                        "speaker unavailable");
+    turn.result = M5.Speaker.isEnabled();
 }
 
-extern "C" __attribute__((noinline)) void coffee_panel_abort(
-        const coffee_display_timing::Failure *failure) {
-    coffee_startup_diagnostics_worker(failure->stage, "display", "degraded", failure->detail);
+extern "C" __attribute__((noinline)) void coffee_panel_abort() {
     vTaskDelete(nullptr);
 }
 
@@ -128,10 +118,7 @@ extern "C" void *coffee_panel_service(void *workspace,
     if (!workspace) {
         if (turn->operation == Operation::Open || turn->operation == Operation::Workspace)
             return display_open(*turn);
-        return nullptr;
-    }
-    if (turn->operation == Operation::Abort) {
-        coffee_panel_abort(static_cast<const coffee_display_timing::Failure *>(workspace));
+        if (turn->operation == Operation::Abort) coffee_panel_abort();
         return nullptr;
     }
     auto *task = static_cast<DisplayTaskState *>(workspace);

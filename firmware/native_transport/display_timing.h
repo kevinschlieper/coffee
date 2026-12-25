@@ -43,9 +43,6 @@ struct alignas(8) Audio {
     uint8_t reserved[48];
 };
 static_assert(sizeof(Audio) == 48, "speaker exchange");
-struct Failure {
-    const char *stage, *detail;
-};
 struct Exchange {
     Input input;
     int64_t utc;

@@ -206,7 +206,7 @@ static TaskHandle_t xTaskGetCurrentTaskHandle() { return nullptr; }
 #include "display_wifi.h"
 static unsigned failure_mode, deleted;
 static const char *failure_stage;
-static void coffee_startup_diagnostics_worker(
+extern "C" void coffee_startup_diagnostics_worker(
     const char *stage, const char *, const char *status, const char *) {
     if (!strcmp(status, "degraded")) failure_stage = stage;
 }

@@ -26,36 +26,18 @@ pub(super) fn offer(item: &Item, depth: Option<&mut u32>) -> Option<bool> {
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 mod task {
-    use super::{Item, ptr};
+    use super::Item;
     use crate::recorder::telemetry::State;
-    use core::{
-        ffi::{CStr, c_char},
-        mem::MaybeUninit,
-    };
+    use core::{ffi::CStr, mem::MaybeUninit};
 
     unsafe extern "C" {
         fn coffee_telemetry_receive(item: *mut (), wait_ms: u32) -> bool;
-        fn coffee_startup_diagnostics_worker(
-            stage: *const c_char,
-            task: *const c_char,
-            status: *const c_char,
-            error: *const c_char,
-        );
-        fn coffee_telemetry_signal();
+        safe fn coffee_telemetry_signal();
     }
 
-    pub(in crate::recorder) fn milestone(stage: &CStr, status: &CStr) {
-        // SAFETY: diagnostics copy the strings synchronously before the
-        // startup supervisor is released to persist its checkpoint.
-        unsafe {
-            coffee_startup_diagnostics_worker(
-                stage.as_ptr(),
-                c"telemetry".as_ptr(),
-                status.as_ptr(),
-                ptr::null(),
-            );
-            coffee_telemetry_signal();
-        }
+    pub(in crate::recorder) fn milestone(stage: &'static CStr, status: &'static CStr) {
+        crate::startup_adapter::worker(stage, c"telemetry", status, None);
+        coffee_telemetry_signal();
     }
 
     pub(in crate::recorder) fn receive(slot: &mut MaybeUninit<Item>, wait: u32) -> Option<&Item> {
