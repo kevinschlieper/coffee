@@ -138,7 +138,10 @@ static unsigned boot_calls, published_workers, launches;
 static bool reserved[COFFEE_BOOT_TELEMETRY + 1];
 struct BootHeap { uint32_t free, largest; };
 extern "C" void coffee_start_heap(BootHeap *out) { *out = {}; }
-extern "C" const char *coffee_start_failure(const char *stage, const BootHeap *) { return stage; }
+extern "C" void coffee_startup_diagnostics_fail(const char *stage, const char *task, const char *detail) {
+    assert(!strcmp(stage,"data_plane_start_allocation_failed") && !strcmp(task,"main"));
+    assert(strstr(detail, "internal free") && strstr(detail,"largest"));
+}
 extern "C" bool coffee_startup_diagnostics_begin() { ++boot_calls; return true; }
 extern "C" void coffee_startup_diagnostics_started() { assert(!published_workers++); }
 extern "C" void coffee_startup_diagnostics_flush() {}

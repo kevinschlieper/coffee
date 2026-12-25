@@ -138,9 +138,10 @@ START_IO = {"coffee_start_" + op for op in (
     "initialize", "capture_lock", "ui_lock", "ring", "target",
     "reserve", "release", "bind", "unbind", "publish", "storage", "gate",
     "reader", "wait", "touch", "display", "pump", "pump_ready",
-    "heap", "failure",
+    "heap",
 )} | {"coffee_data_plane_control_owner_wake_init",
      "coffee_display_capture_lock", "coffee_display_capture_unlock",
+     "coffee_startup_diagnostics_fail",
      "coffee_startup_diagnostics_begin", "coffee_startup_diagnostics_flush",
      "coffee_startup_diagnostics_started", "coffee_startup_diagnostics_checkpoint"}
 DIRECT_IMPORTS = {
@@ -395,7 +396,7 @@ ROOTS = OTA_COMMON | {
     "coffee_ota_watchdog_start", "coffee_watch_task", "coffee_watch_elapsed",
     "coffee_ota_watchdog_trial_active", "coffee_usb_ota_poc_test_hold_if_requested",
     "coffee_body_task",
-    "coffee_data_plane_start", "coffee_data_plane_started",
+    "coffee_data_plane_start", "coffee_data_plane_started", "coffee_data_plane_start_error",
     "coffee_boot_take_brew", "coffee_boot_bind_locked",
     "coffee_data_plane_resource_submit",
     "coffee_machine_attach", "coffee_machine_detach",

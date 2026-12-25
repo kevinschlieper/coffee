@@ -173,7 +173,6 @@ void pump_strength_notify_worker() {
     if (task != nullptr) xTaskNotifyGive(task);
 }
 
-char s_data_plane_start_error[144] = {};
 coffee_data_plane_status_t s_status = {};
 coffee_machine_snapshot_t s_snapshot = {};
 // Bulk event records live in PSRAM; s_lock remains internal for synchronization.
@@ -257,14 +256,8 @@ extern "C" void coffee_start_heap(InternalHeapSample *out) {
     *out = internal_heap_sample();
 }
 
-extern "C" const char *coffee_start_failure(const char *stage, const InternalHeapSample *before) {
-    record_data_plane_start_allocation_failure(stage, *before, internal_heap_sample());
-    return s_data_plane_start_error;
-}
-
 extern "C" void coffee_start_initialize() {
     portENTER_CRITICAL(&s_lock);
-    s_data_plane_start_error[0] = '\0';
     coffee_drive_init(&s_pump, &s_pump_link_status);
     portEXIT_CRITICAL(&s_lock);
 }

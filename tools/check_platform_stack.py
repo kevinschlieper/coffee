@@ -104,7 +104,7 @@ LAUNCHERS = {f"coffee_start_{operation}": f"coffee_{worker}_task" for operation,
     ("storage", "storage"), ("reader", "telemetry"), ("touch", "touch"),
     ("display", "display"), ("pump", "pump"),
 )}
-CLIENTS = {"coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
+CLIENTS = {"coffee_data_plane_start_error", "coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
            "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
            "coffee_uart_copy_current_stop_input",
            "coffee_data_plane_control_owner_wait", "coffee_data_plane_control_owner_wake",
@@ -504,6 +504,7 @@ def verify(rust):
     for name, required in (
             (PREPARE_ROWS, {"coffee_slot_lock", "coffee_slot_alloc", "coffee_slot_free"}),
             (ROLLBACK_ROWS, {"coffee_slot_lock", "coffee_slot_free"}),
+            ("coffee_data_plane_start_error", {"coffee_slot_lock"}),
             ("coffee_data_plane_resource_submit", {"coffee_slot_lock"}),
             ("coffee_data_plane_flow_debug_capture_status", {"coffee_slot_lock"}),
             ("coffee_data_plane_control_owner_wait", {"coffee_wake_ready", "coffee_wake_take"}),

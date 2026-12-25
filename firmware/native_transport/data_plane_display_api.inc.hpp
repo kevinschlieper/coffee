@@ -21,14 +21,6 @@ extern "C" void coffee_data_plane_display_profile(coffee_display_profile_t *prof
     portEXIT_CRITICAL(&s_lock);
 }
 
-extern "C" void coffee_data_plane_start_error(char *buffer,
-                                                size_t capacity) {
-    if (buffer == nullptr || capacity == 0) return;
-    portENTER_CRITICAL(&s_lock);
-    coffee_text_copy(buffer, capacity, s_data_plane_start_error);
-    portEXIT_CRITICAL(&s_lock);
-}
-
 extern "C" bool coffee_data_plane_display_ui_wake(
     const char *expected_runtime, uint8_t seconds) {
     const uint64_t now = now_us();

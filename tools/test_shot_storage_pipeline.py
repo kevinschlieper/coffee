@@ -5014,7 +5014,7 @@ static bool idle_manual_handoff_case(bool replay = false) {
         const auto initial_status = storage_status();
         assert(initial_status.touch_input_available);
         assert(initial_status.storage_errors == 2 &&
-               !strcmp(initial_status.storage_error, "storage task"));
+               strstr(initial_status.storage_error, "allocation failed at storage task"));
         assert(isnan(s_snapshot.temperature_c) && isnan(s_snapshot.sensor_temperature_c));
         assert(s_snapshot.sample_age_ms == UINT32_MAX && s_snapshot.steam_mode_known &&
                !s_snapshot.steam_mode && s_snapshot.steam_mode_source == COFFEE_STEAM_MODE_SOURCE_ASSUMED_BREW);

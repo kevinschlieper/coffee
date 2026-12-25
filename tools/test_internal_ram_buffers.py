@@ -231,6 +231,8 @@ def run_startup(test, *, milestones=False):
     constants = "\n".join(line for line in source.splitlines()
                           if line.startswith("constexpr size_t k") and
                           ("QueueDepth =" in line or "kShotJobJsonBytes =" in line))
+    raise_error = extract_function(read_native_source(NATIVE / "coffee_uart.c"),
+                                   "static void coffee_uart_raise_data_plane_start_error(")
     mode = "#define EXERCISE_MILESTONES 1\n" if milestones else ""
     harness = mode + r'''
 #include "data_plane.h"
@@ -247,12 +249,13 @@ def run_startup(test, *, milestones=False):
 #include <cstdlib>
 #include <new>
 #include <map>
+#include <cstdio>
 
 #define DRAM_ATTR
 constexpr int MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2;
 struct StaticQueue_t { size_t length, size; uint8_t *items; };
 using QueueHandle_t = StaticQueue_t *;
-struct InternalHeapSample {};
+struct InternalHeapSample { uint32_t free, largest; };
 static const char *failure;
 static int attempt, fail_at, live_queues;
 static std::map<void *, size_t> allocations;
@@ -320,11 +323,36 @@ extern "C" void coffee_slot_free(uint8_t *row) {
     assert(!locked && rows && (row == history[0] || row == history[1]));
     --rows;
 }
-extern "C" void coffee_start_heap(InternalHeapSample *out) { *out = {}; }
-extern "C" const char *coffee_start_failure(const char *stage, const InternalHeapSample *) {
+static InternalHeapSample last_heap, previous_heap;
+extern "C" void coffee_start_heap(InternalHeapSample *out) {
     assert(!locked);
-    failure = stage;
-    return stage;
+    previous_heap = last_heap;
+    last_heap = {last_heap.free + 5031U, last_heap.largest + 1827U};
+    *out = last_heap;
+}
+static char failed_stage[144], raised[144];
+#define MP_ERROR_TEXT(text) text
+#define mp_raise_msg(type, text) snprintf(raised, sizeof(raised), "%s", text)
+#define mp_raise_msg_varg(type, format, text) snprintf(raised, sizeof(raised), format, text)
+''' + raise_error + r'''
+extern "C" void coffee_startup_diagnostics_fail(const char *stage, const char *task, const char *text) {
+    assert(!locked && !strcmp(stage, "data_plane_start_allocation_failed") && !strcmp(task, "main"));
+    const char prefix[] = "native data-plane allocation failed at ";
+    char expected[96];
+    snprintf(expected, sizeof(expected), "; internal free %u->%u, largest %u->%u",
+             previous_heap.free, last_heap.free, previous_heap.largest, last_heap.largest);
+    const char *end = strstr(text, expected);
+    assert(end && !strncmp(text,prefix,sizeof(prefix)-1));
+    const auto length = end - (text + sizeof(prefix)-1);
+    assert(length > 0 && length < (long)sizeof(failed_stage));
+    memcpy(failed_stage, text+sizeof(prefix)-1, length);
+    failed_stage[length] = 0;
+    failure = failed_stage;
+    char shortened[8];
+    coffee_data_plane_start_error(shortened,sizeof(shortened));
+    assert(!strcmp(shortened,"native "));
+    coffee_uart_raise_data_plane_start_error();
+    assert(!strcmp(text,raised));
 }
 extern "C" bool coffee_startup_diagnostics_begin() {
     assert(!locked && !started);
@@ -425,6 +453,8 @@ int main() {
 #ifdef EXERCISE_MILESTONES
     assert(!start(Fault::Capture) && !strcmp(failure, "display capture mutex"));
     assert(!start(Fault::Wake) && !failure);
+    coffee_uart_raise_data_plane_start_error();
+    assert(!strcmp(raised,"native data-plane worker allocation failed"));
     assert(!start(Fault::Ring) && !strcmp(failure, "machine event PSRAM ring"));
     assert(!target_reads && !bound);
     assert(start());

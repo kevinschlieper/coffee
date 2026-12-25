@@ -6,6 +6,51 @@ use crate::{boot_adapter as io, storage::resources};
 use core::ffi::CStr;
 use io::{Brew, Telemetry};
 
+// Build the boot diagnostic before taking the snapshot lock. The VM
+// and storage error stream receive detached copies of the same text.
+pub(super) fn detail(stage: &CStr, before: &io::Heap, after: &io::Heap) -> [u8; 144] {
+    struct Line<'a>(&'a mut [u8], usize);
+    impl Line<'_> {
+        fn append(&mut self, text: &[u8]) {
+            if let Some(tail) = self.0.get_mut(self.1..) {
+                let n = text.len().min(tail.len().saturating_sub(1));
+                if let (Some(to), Some(from)) = (tail.get_mut(..n), text.get(..n)) {
+                    to.copy_from_slice(from);
+                    self.1 += n;
+                }
+            }
+        }
+        fn number(&mut self, mut value: u32) {
+            let mut digits = [0; 10];
+            let mut n = 0;
+            for digit in digits.iter_mut().rev() {
+                *digit = b'0' + (value % 10) as u8;
+                n += 1;
+                value /= 10;
+                if value == 0 {
+                    break;
+                }
+            }
+            if let Some(number) = digits.get(10 - n..) {
+                self.append(number)
+            }
+        }
+    }
+    let mut bytes = [0; 144];
+    let mut out = Line(&mut bytes, 0);
+    out.append(b"native data-plane allocation failed at ");
+    out.append(stage.to_bytes());
+    out.append(b"; internal free ");
+    out.number(before.free);
+    out.append(b"->");
+    out.number(after.free);
+    out.append(b", largest ");
+    out.number(before.largest);
+    out.append(b"->");
+    out.number(after.largest);
+    bytes
+}
+
 enum Phase {
     Fresh,
     Gate(Brew, Telemetry),
@@ -51,6 +96,7 @@ impl Startup {
         if cold {
             io::begin();
         }
+        io::clear_failure();
         io::initialize();
         if !self.capture {
             entering(c"display_capture_mutex_enter");

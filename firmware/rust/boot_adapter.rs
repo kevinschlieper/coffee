@@ -51,8 +51,8 @@ extern "C" fn coffee_boot_take_brew() -> *mut c_void {
 #[repr(C)]
 #[derive(Default)]
 pub(super) struct Heap {
-    free: u32,
-    largest: u32,
+    pub free: u32,
+    pub largest: u32,
 }
 
 type Handle = NonNull<c_void>;
@@ -70,7 +70,12 @@ unsafe extern "C" {
     #[link_name = "coffee_startup_diagnostics_flush"]
     pub(super) safe fn flush();
     fn coffee_start_heap(out: &mut Heap);
-    fn coffee_start_failure(stage: *const c_char, before: &Heap) -> *const c_char;
+    fn coffee_startup_diagnostics_fail(
+        stage: *const c_char,
+        task: *const c_char,
+        error: *const c_char,
+    );
+    fn coffee_slot_lock(enter: bool);
     #[link_name = "coffee_start_initialize"]
     pub(super) safe fn initialize();
     #[link_name = "coffee_start_capture_lock"]
@@ -137,17 +142,65 @@ pub(super) fn sample() -> Heap {
     before
 }
 
-pub(super) fn failure(stage: &'static CStr, before: Heap) {
+struct Diagnostic(UnsafeCell<[u8; 144]>);
+// SAFETY: every access holds the same data-plane lock. No pointer to
+// this storage is ever handed to the workspace or to a diagnostic sink.
+unsafe impl Sync for Diagnostic {}
+static DETAIL: Diagnostic = Diagnostic(UnsafeCell::new([0; 144]));
+
+fn publish_detail(bytes: &[u8; 144]) {
     unsafe {
-        coffee_start_failure(stage.as_ptr(), &before);
+        coffee_slot_lock(true);
+        *DETAIL.0.get() = *bytes;
+        coffee_slot_lock(false);
     }
 }
 
+pub(super) fn clear_failure() {
+    publish_detail(&[0; 144])
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_data_plane_start_error(buffer: *mut u8, capacity: usize) {
+    if buffer.is_null() || capacity == 0 {
+        return;
+    }
+    // SAFETY: caller provides writable storage for capacity bytes.
+    // Always terminate, even when the caller supplied a one-byte buffer.
+    let len = capacity.min(144);
+    unsafe {
+        coffee_slot_lock(true);
+        ptr::copy_nonoverlapping(DETAIL.0.get().cast::<u8>(), buffer, len);
+        coffee_slot_lock(false);
+        buffer.add(len - 1).write(0);
+    }
+}
+
+#[inline(never)]
+fn report_failure(stage: &'static CStr, before: Heap, task: bool) {
+    let line = crate::boot::detail(stage, &before, &sample());
+    publish_detail(&line);
+    // SAFETY: both sinks copy the terminated text before returning.
+    let text =
+        CStr::from_bytes_until_nul(&line).unwrap_or(c"native data-plane worker allocation failed");
+    unsafe {
+        coffee_startup_diagnostics_fail(
+            c"data_plane_start_allocation_failed".as_ptr(),
+            c"main".as_ptr(),
+            text.as_ptr(),
+        )
+    };
+    if task {
+        crate::storage::health::error(text);
+    }
+}
+
+pub(super) fn failure(stage: &'static CStr, before: Heap) {
+    report_failure(stage, before, false);
+}
+
 pub(super) fn task_failure(stage: &'static CStr, before: Heap) {
-    // SAFETY: only this attaching caller writes the terminated diagnostic.
-    // The health owner takes its own bounded copy before we return.
-    let text = unsafe { CStr::from_ptr(coffee_start_failure(stage.as_ptr(), &before)) };
-    crate::storage::health::error(text);
+    report_failure(stage, before, true);
 }
 
 pub(super) fn pump() -> Pump {
