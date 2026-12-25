@@ -2247,7 +2247,10 @@ int main() {
                 "-Werror", "-pthread", "-I", str(CORE_DIR),
                 "-I", str(Path(__file__).parent / "native_transport"), "-x", "c++",
                 str(path),
-                "-x", "none", *rust_link_args(feature="scale-host"), "-o", str(binary)],
+                # This witness drives scale publication and the wake latch.
+                # Unrelated NimBLE callback drivers are linked by the radio replay.
+                "-x", "none", *rust_link_args(feature="scale-host", discard_unused=True),
+                "-o", str(binary)],
                 text=True, capture_output=True, check=False)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], text=True,
