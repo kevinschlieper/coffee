@@ -1,5 +1,6 @@
 // Deterministic FreeRTOS port for the integrated machine replay. Each
 // blocking wait on a command receipt gives the actual brew task one turn.
+#include "replay_task.h"
 #include "brew_runtime_host_port.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -33,7 +34,24 @@ BaseType_t xTaskCreatePinnedToCore(void (*entry)(void *), const char *name,
 }
 TickType_t xTaskGetTickCount(void) { return esp_timer_get_time() / 1000; }
 void vTaskDelayUntil(TickType_t *wake, TickType_t ticks) { *wake += ticks; }
+static replay_task_t brew;
+static bool started;
+enum { PERIOD = 1 };
+static void run_brew(void) { worker(NULL); }
+bool coffee_brew_test_resume(void) { return replay_park(&brew, PERIOD); }
+void replay_brew_period(void) {
+    assert(worker);
+    if (!started) {
+        started = true;
+        replay_start(&brew, run_brew, PERIOD);
+    } else {
+        replay_step(&brew, PERIOD);
+    }
+}
+void replay_brew_end(void) {
+    if (started) replay_stop(&brew);
+}
 void vTaskDelay(TickType_t ticks) {
-    assert(worker && taken && ticks);
-    worker(NULL);
+    assert(taken && ticks);
+    replay_brew_period();
 }

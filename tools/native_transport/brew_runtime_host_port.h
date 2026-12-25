@@ -33,6 +33,7 @@ BaseType_t xTaskCreatePinnedToCore(void (*entry)(void *), const char *name,
     TaskHandle_t *task, int core_id);
 TickType_t xTaskGetTickCount(void);
 void vTaskDelayUntil(TickType_t *wake, TickType_t ticks);
+bool coffee_brew_test_resume(void);
 void vTaskDelay(TickType_t ticks);
 SemaphoreHandle_t xSemaphoreCreateMutex(void);
 void vSemaphoreDelete(SemaphoreHandle_t mutex);

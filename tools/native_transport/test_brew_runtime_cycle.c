@@ -240,7 +240,8 @@ bool coffee_ble_output_stop_snapshot(coffee_ble_output_stop_snapshot_t *snapshot
 }
 
 static int s_pump_context;
-void *coffee_data_plane_take_brew_scratch(void) { return &s_pump_context; }
+void *coffee_boot_take_brew(void) { return &s_pump_context; }
+bool coffee_brew_test_resume(void) { return false; }
 
 bool coffee_data_plane_brew_pump_decision_step(void *scratch,
     const coffee_brew_runtime_snapshot_t *snapshot,

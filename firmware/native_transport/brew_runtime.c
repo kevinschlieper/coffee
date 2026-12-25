@@ -35,11 +35,7 @@ void coffee_mail_leave(void) { portEXIT_CRITICAL(&s_identity_mux); }
 
 void *coffee_brew_take(TickType_t *wake) {
     *wake = xTaskGetTickCount();
-#ifdef COFFEE_BREW_RUNTIME_HOST_TEST
-    return coffee_data_plane_take_brew_scratch();
-#else
     return coffee_boot_take_brew();
-#endif
 }
 
 uint64_t coffee_brew_tick(void) {
@@ -49,7 +45,7 @@ uint64_t coffee_brew_tick(void) {
 bool coffee_brew_wait(TickType_t *wake) {
     vTaskDelayUntil(wake, pdMS_TO_TICKS(BREW_TASK_PERIOD_MS));
 #ifdef COFFEE_BREW_RUNTIME_HOST_TEST
-    return false;
+    return coffee_brew_test_resume();
 #else
     return true;
 #endif

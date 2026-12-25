@@ -131,7 +131,6 @@ extern "C" int coffee_host_fsync(int fd) {return fsync(fd);}
 // The scheduler parks unrelated tasks. Each platform reservation names
 // stable storage, with failed task creation returning it for retry.
 extern "C" bool replay_storage_available();
-extern "C" void *coffee_boot_take_brew();
 extern BrewPumpDecisionScratch *s_brew_pump_decision;
 static FakeQueue startup_events;
 static unsigned boot_calls, published_workers, launches;

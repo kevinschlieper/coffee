@@ -2206,13 +2206,6 @@ static coffee_shot_loss_t pending_loss() {
 }
 static bool has_loss() { return pending_loss().revision != 0; }
 extern "C" int64_t esp_timer_get_time(void) { return now_us(); }
-extern "C" void *coffee_data_plane_take_brew_scratch(void) {
-    // The host schedules one brew turn per call. Retain the same token
-    // across turns, just as the real worker does across waits.
-    static void *token = coffee_boot_take_brew();
-    assert(token && token == s_brew_pump_decision);
-    return token;
-}
 
 static bool drain_shots(ShotStorage &owner, bool mounted) {
     return coffee_storage_test_drain(&owner, mounted);
@@ -4068,7 +4061,8 @@ static bool forward_preinfusion_frame(coffee_direction_t direction,
 }
 
 extern "C" void replay_receive(const uint8_t *,size_t,uint64_t);
-extern "C" void coffee_brew_task(void *);
+extern "C" void replay_brew_period(void);
+extern "C" void replay_brew_end(void);
 static coffee_machine_snapshot_t replay_snapshot() {
     coffee_machine_snapshot_t snapshot = {};
     assert(coffee_data_plane_snapshot(&snapshot));
@@ -4102,7 +4096,7 @@ static bool parse_gicar_cycle(TelemetryState *state, bool pressed, uint64_t at_u
         assert(coffee_uart_capture_cutoff() == cursor + 1 && inputs.count);
         drain_telemetry();
         assert(replay_snapshot().sample_rx_us == at_us);
-        coffee_brew_task(nullptr);
+        replay_brew_period();
         return true;
     }
     record.tx_fifo_enqueued = sizeof(frame);
@@ -6046,6 +6040,7 @@ static void run_telemetry() {
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--telemetry")) {
         run_telemetry();
+        replay_brew_end();
         replay_stop(&telemetry);
         replay_supervisor_end();
         return 0;
@@ -6054,6 +6049,7 @@ int main(int argc, char **argv) {
         observe_detach = !strcmp(argv[1], "--observe-detach");
         assert(coffee_target_profile(96.0f, false));
         assert(replay_machine_shot(argv[2]));
+        replay_brew_end();
         replay_stop(&telemetry);
         replay_supervisor_end();
         return 0;
@@ -6062,6 +6058,7 @@ int main(int argc, char **argv) {
         assert(coffee_target_profile(96.0f, false));
         replay_client_begin();
         assert(shot_query_owner_notification_case());
+        replay_brew_end();
         replay_stop(&telemetry);
         replay_supervisor_end();
         return 0;
