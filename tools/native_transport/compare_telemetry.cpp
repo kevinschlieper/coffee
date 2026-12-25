@@ -1,5 +1,8 @@
 // Compare the wire, calibration and history boundaries with the upstream
 // owners on captured traffic, damaged traffic and a deterministic soak.
+// Include the pinned reference codec before the shared telemetry records.
+// The Rust archive uses the production schema independently.
+#include "builtin_protocol.h"
 #include "data_plane.h"
 #include "brew_safety.h"
 #include <cassert>

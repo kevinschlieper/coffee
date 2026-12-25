@@ -202,7 +202,8 @@ def compare_recording(work, flags, archive):
     baseline.mkdir()
     source = upstream("shot_recorder.cpp")
     (baseline / "shot_recorder.cpp").write_text(source)
-    for name in ["shot_recorder.h", "brew_cup_metrics.hpp", *re.findall(r'#include "(.*?\.inc\.hpp)"', source)]:
+    for name in ["shot_recorder.h", "brew_cup_metrics.hpp", "builtin_protocol.h",
+                 "protocol_frame.h", *re.findall(r'#include "(.*?\.inc\.hpp)"', source)]:
         (baseline / name).write_text(upstream(name))
 
     def observe(directory, libraries):
@@ -427,8 +428,11 @@ def run():
         work = Path(tmp)
         flags = ["-O2", "-ffp-contract=off", "-I", ROOT / "firmware/native_transport"]
         # Keep the upstream C implementation paired with its own capture
-        # ring, control layout, scale startup ABI and recovery callbacks.
-        for name in ("transport_core.h", "control_core.h", "bookoo_scale.h",
+        # ring, wire codec, control layout, scale startup ABI and recovery
+        # callbacks. In particular its frame check must use the upstream
+        # implementation, independent of the Rust codec under test.
+        for name in ("builtin_protocol.h", "protocol_frame.h",
+                     "transport_core.h", "control_core.h", "bookoo_scale.h",
                      "bookoo_scale_lifecycle.h",
                      "usb_ota_poc.h"):
             (work / name).write_text(upstream(name))
@@ -467,7 +471,7 @@ def run():
         (work / "reference_subscription.inc").write_text(
             reference[reference.index("typedef bool (*coffee_machine_subscription_emit_fn)"):
                       reference.rindex("#endif")])
-        subprocess.run(["cc", "-std=c11", *flags, "-I", work,
+        subprocess.run(["cc", "-std=c11", "-I", work, *flags,
                         ROOT / "tools/native_transport/compare_subscription.c",
                         archive, "-lm", "-o", binary], check=True)
         subprocess.run([binary], check=True)

@@ -2,6 +2,9 @@
 // Both readers use the same detached source but keep independent baselines.
 #include <assert.h>
 #include <stdio.h>
+// The pinned decoder supplies the reference. The subscription under
+// test is compiled separately inside the Rust archive.
+#include "builtin_protocol.h"
 #include "machine_event_subscription.h"
 #include "reference_subscription.inc"
 
