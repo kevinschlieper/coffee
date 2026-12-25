@@ -33,7 +33,6 @@ uint8_t coffee_scale_candidates_locked(scale_candidate_t out[COFFEE_BLE_MAX_CAND
     uint32_t *generation);
 #endif
 enum { SCALE_REFUSED, SCALE_FULL, SCALE_QUEUED, SCALE_BUSY, SCALE_INVALID };
-bool coffee_scale_request_queue_ready(void);
 uint8_t coffee_scale_scan(void);
 uint8_t coffee_scale_select(uint8_t id, uint32_t generation, scale_candidate_t *out);
 #ifndef __XTENSA__

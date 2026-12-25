@@ -13,6 +13,8 @@ use core::{
     sync::atomic::{AtomicPtr, AtomicU32, Ordering},
 };
 
+pub(super) mod queues;
+
 type Handle = NonNull<c_void>;
 
 unsafe extern "C" {
@@ -20,7 +22,6 @@ unsafe extern "C" {
     fn coffee_scale_free_buffer(bytes: Handle);
     fn coffee_scale_create_queue(callback: bool, bytes: Handle) -> Option<Handle>;
     fn coffee_scale_delete_queue(callback: bool, queue: Handle);
-    fn coffee_scale_bind_queues(callback: Option<Handle>, request: Option<Handle>);
     fn coffee_scale_timer_create(out: &mut Option<Handle>) -> i32;
     fn coffee_scale_timer_arm(timer: Handle, us: u64) -> i32;
     fn coffee_scale_timer_stop(timer: Handle);
@@ -157,7 +158,7 @@ impl Ports {
     pub(super) fn open() -> Option<Self> {
         let callback = Queue::new(true)?;
         let request = Queue::new(false)?;
-        manager(|_| unsafe { coffee_scale_bind_queues(Some(callback.queue), Some(request.queue)) });
+        manager(|_| queues::publish(Some(callback.queue), Some(request.queue)));
         Some(Self {
             _callback: callback,
             _request: request,
@@ -168,7 +169,7 @@ impl Ports {
 impl Drop for Ports {
     fn drop(&mut self) {
         // Withdraw both handles before either queue or backing array drops.
-        manager(|_| unsafe { coffee_scale_bind_queues(None, None) });
+        manager(|_| queues::publish(None, None));
     }
 }
 

@@ -75,7 +75,8 @@ int32_t coffee_trace_terminate(uint16_t handle, uint8_t reason) {
     assert(!owner_mux && handle == 0x77 && reason == 19);
     return 17;
 }
-bool coffee_scale_send_callback(const callback_event_t *event) {
+bool coffee_scale_send_callback(void *queue, const callback_event_t *event) {
+    assert(queue == &signals);
     assert(!owner_mux && event->kind == EVENT_CONNECT);
     if (event->generation == 30)
         assert(read_trace().connected_at_us == now);
@@ -92,6 +93,7 @@ static void connected(struct ble_gap_event *event, uint32_t generation) {
 }
 
 int main(void) {
+    coffee_test_scale_queues(&signals, NULL);
     coffee_test_scale_enter();
     scale_connect();
     assert(coffee_scale_lifecycle_transition_locked(COFFEE_SCALE_CONNECTING,

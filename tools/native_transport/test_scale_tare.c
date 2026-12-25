@@ -22,7 +22,8 @@ static unsigned count;
 enum { pdTRUE = 1, ESP_ERR_INVALID_STATE = 80, BLE_HS_ETIMEOUT = 81,
        TARE_VERIFIED = COFFEE_SCALE_TARE_VERIFIED,
        TARE_TRANSPORT_COMPLETE = COFFEE_SCALE_TARE_TRANSPORT_COMPLETE };
-bool coffee_scale_send_request_locked(const owner_request_t *item) {
+bool coffee_scale_send_request_locked(void *queue, const owner_request_t *item) {
+    assert(queue == &queued);
     assert(locked && item->kind == COFFEE_RADIO_LINK_TARE && item->id != 0);
     if (full) return false;
     queued = *item;
@@ -136,6 +137,7 @@ static void deliver(uint64_t received, int result) {
 }
 
 int main(void) {
+    coffee_test_scale_queues(NULL, &queued);
     coffee_test_scale_enter();
     assert(admit(0, false) == TARE_OFFLINE);
     assert(coffee_scale_configure_locked(&connected_device));

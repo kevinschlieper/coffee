@@ -20,8 +20,3 @@ void coffee_scale_delete_queue(bool callback, void *queue) {
     StaticQueue_t *control = callback ? &callback_queue_control : &request_queue_control;
     memset(control, 0, sizeof(*control));
 }
-
-void coffee_scale_bind_queues(void *events, void *requests) {
-    callback_queue = events;
-    request_queue = requests;
-}

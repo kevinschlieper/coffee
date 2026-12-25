@@ -22,7 +22,8 @@ static uint32_t scan_generation;
 static bool taken;
 static unsigned deferred;
 static unsigned streams, requests, submitted, writes, timer_writes, attempts;
-bool coffee_scale_send_request_locked(const coffee_radio_request_t *item) {
+bool coffee_scale_send_request_locked(void *queue, const coffee_radio_request_t *item) {
+    assert(queue == &requests);
     assert(item->automatic && item->kind == COFFEE_RADIO_LINK_TARE && item->id);
     assert(owner_mux && scenario == TIMER_EXPIRED);
     ++attempts;
@@ -43,7 +44,6 @@ static void dial(void) {
     portEXIT_CRITICAL(&owner_mux);
 }
 
-bool coffee_scale_request_queue_ready(void) { assert(owner_mux); return true; }
 uint64_t coffee_scale_received_us(void) { assert(!owner_mux); return 11000; }
 static void start_writes(void) {
     portENTER_CRITICAL(&owner_mux);
@@ -435,6 +435,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
 }
 
 int main(void) {
+    coffee_test_scale_queues(NULL, &requests);
     coffee_radio_driver_t driver = { .startup = startup, .service = service,
         .gatt = { NULL, exchange, discover, characteristics, descriptors, subscribe, -1, clock_us } };
     for (scenario = EARLY; scenario <= INVALID_CALLBACK; ++scenario) {

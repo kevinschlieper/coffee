@@ -46,7 +46,6 @@ typedef struct {
     uint8_t *storage;
 } queue_t;
 static queue_t callbacks, requests;
-static queue_t *callback_queue, *request_queue;
 void *coffee_scale_buffer(bool callback) {
     return callback ? calloc(COFFEE_RADIO_CALLBACKS, sizeof(coffee_radio_link_t)) :
                       calloc(COFFEE_RADIO_REQUESTS, sizeof(coffee_radio_request_t));
@@ -63,10 +62,6 @@ void coffee_scale_delete_queue(bool callback, void *queue) {
     assert(queue == (callback ? &callbacks : &requests));
     memset(queue, 0, sizeof(queue_t));
 }
-void coffee_scale_bind_queues(void *events, void *items) {
-    callback_queue = events;
-    request_queue = items;
-}
 static bool send_item(queue_t *q, const void *item) {
     if (!q || q->used == q->depth) return false;
     memcpy(q->storage + q->used++ * q->width, item, q->width);
@@ -78,14 +73,25 @@ static int read_item(queue_t *q, void *item, bool take) {
     if (take) memmove(q->storage, q->storage + q->width, --q->used * q->width);
     return 1;
 }
-bool coffee_scale_request_queue_ready(void) { assert(held); return request_queue != NULL; }
-bool coffee_scale_send_request_locked(const coffee_radio_request_t *item) {
-    assert(held);
-    return send_item(request_queue, item);
+bool coffee_scale_send_request_locked(void *queue, const coffee_radio_request_t *item) {
+    assert(held && queue == &requests);
+    return send_item(queue, item);
 }
-bool coffee_scale_send_callback(const coffee_radio_link_t *event) {
-    assert(!held);
-    return send_item(callback_queue, event);
+bool coffee_scale_send_callback(void *queue, const coffee_radio_link_t *event) {
+    assert(!held && queue == &callbacks);
+    return send_item(queue, event);
+}
+bool coffee_scale_take_request(void *queue, bool peek, coffee_radio_request_t *out) {
+    assert(!held && queue == &requests);
+    return read_item(queue, out, !peek);
+}
+bool coffee_scale_take_callback(void *queue, coffee_radio_link_t *out) {
+    assert(!held && queue == &callbacks);
+    return read_item(queue, out, true);
+}
+int coffee_scale_queue_depth(void *queue) {
+    assert(!held && (queue == &callbacks || queue == &requests));
+    return ((queue_t *)queue)->used;
 }
 int32_t coffee_scale_timer_create(void **timer) { *timer = &armed; return 0; }
 int32_t coffee_scale_timer_arm(void *timer, uint64_t us) {
@@ -94,9 +100,23 @@ int32_t coffee_scale_timer_arm(void *timer, uint64_t us) {
     return 0;
 }
 void coffee_scale_timer_stop(void *timer) { assert(timer == &armed); armed = false; }
+static void radio_task(void);
+static bool preempt_creation;
+
+static void start_and_sync(void) {
+    replay_start(&manager, radio_task, WAIT);
+    assert(!signals && !callbacks.used);
+    coffee_scale_host_sync();
+    assert(signals == 1 && callbacks.used == 1);
+}
+
 void *coffee_scale_launch_manager(void) {
-    assert(!held && armed && !launched && callback_queue && request_queue);
+    assert(!held && armed && !launched && coffee_test_scale_queue(true) == &callbacks &&
+           coffee_test_scale_queue(false) == &requests);
     launched = true;
+    // A higher-priority manager can reach its first wait and receive
+    // HOST_SYNC before task creation returns its output handle.
+    if (preempt_creation) start_and_sync();
     return &manager;
 }
 
@@ -171,11 +191,6 @@ static int driver(uint8_t op, coffee_radio_turn_t *turn) {
         break;
     }
     case COFFEE_RADIO_CLOCK: turn->now_us = coffee_scale_received_us(); break;
-    case COFFEE_RADIO_REQUEST: return read_item(request_queue, &turn->request, false);
-    case COFFEE_RADIO_DEQUEUE: return read_item(request_queue, &turn->request, true);
-    case COFFEE_RADIO_CALLBACK: return read_item(callback_queue, &turn->link, true);
-    case COFFEE_RADIO_REARM: return callbacks.used + requests.used;
-    case COFFEE_RADIO_REARM_CALLBACKS: return callbacks.used;
     case COFFEE_RADIO_ADDRESS: turn->address_type = 0; break;
     case COFFEE_RADIO_SCAN: {
         assert(turn->filter_duplicates && turn->duration_ms > 0);
@@ -223,7 +238,7 @@ static void radio_task(void) {
     coffee_scale_task(&port);
 }
 
-void replay_scale_connect(const uint8_t *address) {
+void replay_scale_connect(const uint8_t *address, bool preempt) {
     coffee_ble_output_stop_snapshot_t view;
     if (!address) {
         reply((coffee_radio_link_t){ .kind = COFFEE_RADIO_LINK_DISCONNECT, .status = 19 });
@@ -234,11 +249,10 @@ void replay_scale_connect(const uint8_t *address) {
     }
     assert(!memcmp(address, peer, sizeof(peer)));
     assert(coffee_scale_configure(1, (const uint8_t *)"06:05:04:03:02:01") == SCALE_QUEUED);
+    preempt_creation = preempt;
     coffee_scale_start(17);
     assert(launched);
-    replay_start(&manager, radio_task, WAIT);
-    coffee_scale_host_sync();
-    assert(signals);
+    if (!preempt) start_and_sync();
     replay_step(&manager, WAIT);
     assert(coffee_ble_output_stop_snapshot(&view));
     assert(view.ready && view.selected && view.connected && view.connection_generation == 1);

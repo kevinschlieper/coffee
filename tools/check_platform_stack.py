@@ -176,8 +176,7 @@ _RADIO_LOCK = {"coffee_scale_lifecycle_enter", "coffee_scale_leave"}
 _RADIO_CLOCK = _RADIO_LOCK | {"coffee_scale_received_us"}
 _RADIO_WAKE = _RADIO_CLOCK | {"coffee_scale_signal_manager"}
 DIAGNOSTIC_IMPORTS = {
-    "coffee_scale_probe": _RADIO_LOCK | {"coffee_scale_request_queue_ready",
-        "coffee_scale_send_request_locked", "coffee_scale_signal_manager"},
+    "coffee_scale_probe": _RADIO_LOCK | {"coffee_scale_send_request_locked", "coffee_scale_signal_manager"},
     "coffee_scale_att_rx_diag_dispatch": _RADIO_LOCK,
     "coffee_scale_att_rx_diag_notify_pullup_failure": _RADIO_LOCK,
     "coffee_scale_ingress": _RADIO_LOCK,
@@ -1052,13 +1051,14 @@ def verify(rust):
             raise ValueError(f"missing radio host paths from {entry}: {sorted(missing)}")
     launch = reachable([roots["coffee_scale_start"]["address"]])
     required = {"coffee_scale_buffer", "coffee_scale_free_buffer",
-                "coffee_scale_create_queue", "coffee_scale_delete_queue", "coffee_scale_bind_queues",
+                "coffee_scale_create_queue", "coffee_scale_delete_queue",
                 "coffee_scale_timer_create", "coffee_scale_timer_arm", "coffee_scale_timer_stop",
                 "coffee_scale_launch_manager", "coffee_telemetry_offer", "coffee_scale_heap"}
     if missing := required - {graph[pc]["name"] for pc in launch}:
         raise ValueError(f"missing radio launch paths to {sorted(missing)}")
     manager = reachable([roots["coffee_scale_task"]["address"]])
-    required = {"coffee_scale_current_manager", "coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_send_request_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
+    required = {"coffee_scale_queue_depth", "coffee_scale_take_request", "coffee_scale_take_callback",
+                "coffee_scale_current_manager", "coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_send_request_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
                 "ble_gattc_write_flat", "ble_hs_hci_cmd_tx", "npl_freertos_sem_pend",
                 "xQueueReceive", "coffee::inbox::submit::scale_from"}
     if missing := required - {graph[pc]["name"] for pc in manager}:

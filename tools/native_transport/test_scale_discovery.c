@@ -10,13 +10,13 @@ typedef struct { uint8_t type, val[6]; } ble_addr_t;
 static int held;
 static unsigned signals, copies;
 static bool copy_ok;
-static bool queue_present, queue_accepts;
+static bool queue_accepts;
 static unsigned sends, recorded;
-bool coffee_scale_request_queue_ready(void) { assert(held == 1); return queue_present; }
 static uint8_t expected_probe;
 static uint32_t expected_id;
-bool coffee_scale_send_request_locked(const coffee_radio_request_t *item) {
-    assert(held == 1 && queue_present);
+bool coffee_scale_send_request_locked(void *queue, const coffee_radio_request_t *item) {
+    assert(queue == &sends);
+    assert(held == 1);
     if (expected_probe) {
         assert(item->kind == COFFEE_RADIO_LINK_PROBE && item->probe_kind == expected_probe);
         assert(item->id == expected_id);
@@ -54,7 +54,8 @@ void coffee_scale_signal_manager(void *task) {
 
 static bool accept_callback;
 static uint64_t callback_time;
-bool coffee_scale_send_callback(const coffee_radio_link_t *event) {
+bool coffee_scale_send_callback(void *queue, const coffee_radio_link_t *event) {
+    assert(queue == &copies);
     assert(!held);
     callback_time = event->received_us;
     return accept_callback;
@@ -160,7 +161,7 @@ static void manual_requests(void) {
     ble_addr_t peer = {0};
     unsigned before = signals;
     assert(coffee_scale_scan() == SCALE_REFUSED && !sends);
-    queue_present = true;
+    coffee_test_scale_queues(&copies, &sends);
     assert(coffee_scale_scan() == SCALE_FULL && sends == 1 && signals == before);
     queue_accepts = true;
     assert(coffee_scale_scan() == SCALE_QUEUED && sends == 2 && signals == before + 1);
@@ -283,14 +284,15 @@ static void probe(void) {
     uint16_t handle = 0, value = 0, descriptor = 0;
     coffee_scale_diag_probe_t view;
     reconnect();
-    queue_present = queue_accepts = true;
+    queue_accepts = true;
+    coffee_test_scale_queues(&copies, &sends);
     assert(coffee_scale_probe(mtu, &id) == SCALE_REFUSED);
     scale_connect_as(7, 2);
     coffee_scale_handles_locked(&(coffee_radio_handles_t){ .mtu = 247 });
-    queue_present = false;
+    coffee_test_scale_queues(&copies, NULL);
     assert(coffee_scale_probe(mtu, &id) == SCALE_REFUSED);
     assert(!sends && !signals);
-    queue_present = true;
+    coffee_test_scale_queues(&copies, &sends);
     expected_probe = mtu;
     expected_id = 1;
     assert(coffee_scale_probe(mtu, &id) == SCALE_QUEUED && id == 1);
@@ -482,6 +484,7 @@ static void recovery(void) {
 }
 
 int main(int argc, char **argv) {
+    coffee_test_scale_queues(&copies, NULL);
     coffee_test_scale_enter();
     if (argc == 2) {
         if (!strcmp(argv[1], "probe")) probe();

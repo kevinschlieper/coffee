@@ -51,12 +51,6 @@ int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn) {
         return ble_gattc_write_flat(turn->link.connection, turn->link.value,
             turn->payload, sizeof(turn->payload), tare_write_complete_callback,
             (void *)(uintptr_t)turn->link.generation);
-    case COFFEE_RADIO_REQUEST:
-        return request_queue && xQueuePeek(request_queue, &turn->request, 0) == pdTRUE;
-    case COFFEE_RADIO_DEQUEUE:
-        return request_queue && xQueueReceive(request_queue, &turn->request, 0) == pdTRUE;
-    case COFFEE_RADIO_CALLBACK:
-        return callback_queue && xQueueReceive(callback_queue, &turn->link, 0) == pdTRUE;
     case COFFEE_RADIO_ADDRESS: return ble_hs_id_infer_auto(0, &turn->address_type);
     case COFFEE_RADIO_SCAN: {
         struct ble_gap_disc_params parameters = { 0 };
@@ -83,10 +77,6 @@ int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn) {
         return ble_gattc_exchange_mtu(turn->link.connection, diagnostic_mtu_callback,
             (void *)(uintptr_t)turn->link.request_id);
 #endif
-    case COFFEE_RADIO_REARM:
-        return (int)(uxQueueMessagesWaiting(callback_queue) + uxQueueMessagesWaiting(request_queue));
-    case COFFEE_RADIO_REARM_CALLBACKS:
-        return (int)uxQueueMessagesWaiting(callback_queue);
     default: return -1;
     }
     return 0;

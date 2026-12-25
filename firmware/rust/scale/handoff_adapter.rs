@@ -156,16 +156,13 @@ pub(super) mod ingress {
     pub(in crate::scale) extern "C" fn coffee_scale_queue_callback(
         event: &mut crate::snapshots::RadioLink,
     ) {
-        unsafe extern "C" {
-            safe fn coffee_scale_send_callback(event: &crate::snapshots::RadioLink) -> bool;
-        }
         if event.received_us == 0 {
             event.received_us = coffee_scale_received_us();
         }
         if !crate::scale::manager::ingress(event) {
             return;
         }
-        if !coffee_scale_send_callback(event) {
+        if !crate::scale::start_adapter::queues::callback(event) {
             crate::scale::manager::missed(event);
         }
         crate::scale::start_adapter::signal();

@@ -152,6 +152,18 @@ fn wait_ms(now: u64, wake: u64) -> u32 {
 
 impl Manager<'_> {
     fn io(&mut self, op: u8) -> i32 {
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        {
+            use super::start_adapter::queues;
+            match op {
+                REQUEST | DEQUEUE => {
+                    return queues::request(op == REQUEST, &mut self.turn.request).into();
+                }
+                CALLBACK => return queues::event(&mut self.turn.link).into(),
+                REARM | REARM_CALLBACKS => return queues::depth(op == REARM),
+                _ => {}
+            }
+        }
         self.driver.service(op, self.turn)
     }
 

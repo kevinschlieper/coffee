@@ -8,14 +8,6 @@ use super::{
 };
 use core::mem::MaybeUninit;
 
-unsafe extern "C" {
-    #[link_name = "coffee_scale_request_queue_ready"]
-    pub(super) safe fn queue_ready() -> bool;
-    // The RTOS only copies the request. This call cannot wait or reenter Rust.
-    #[link_name = "coffee_scale_send_request_locked"]
-    pub(super) safe fn send(item: &crate::snapshots::RadioRequest) -> bool;
-}
-
 pub(super) fn radio<T>(f: impl FnOnce(&mut Owner, &mut Tare) -> T) -> T {
     access(|radio| f(&mut radio.lifecycle, &mut radio.tare))
 }

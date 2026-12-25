@@ -8,7 +8,7 @@ use super::{
         discovery::{Candidate, Peer},
     },
     lifecycle_adapter::manager,
-    start_adapter::{manager_ready, now, signal},
+    start_adapter::{now, queues, signal},
     tare::Admission,
     timer,
 };
@@ -83,7 +83,7 @@ pub(super) fn configure(kind: u8, text: &[u8; 17]) -> ResultCode {
 pub(super) fn discovery(candidate: Option<(u8, u32, &mut MaybeUninit<Candidate>)>) -> ResultCode {
     let mut selected = None;
     let result = manager(|owner| {
-        if !port::queue_ready() {
+        if !queues::ready() {
             return ResultCode::Refused;
         }
         if let Some((id, generation, out)) = candidate {
@@ -95,7 +95,7 @@ pub(super) fn discovery(candidate: Option<(u8, u32, &mut MaybeUninit<Candidate>)
         } else if !owner.reserve_scan() {
             return ResultCode::Refused;
         }
-        let queued = port::send(&RadioRequest::discovery());
+        let queued = queues::send(&RadioRequest::discovery());
         owner.submitted(queued);
         if queued {
             ResultCode::Queued
@@ -115,13 +115,13 @@ pub(super) fn discovery(candidate: Option<(u8, u32, &mut MaybeUninit<Candidate>)
 #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
 pub(super) fn probe(kind: u8, ticket: &mut u32) -> ResultCode {
     let result = port::radio(|owner, tare| {
-        let Some(id) = owner.probe_request(kind.into(), !tare.busy() && port::queue_ready()) else {
+        let Some(id) = owner.probe_request(kind.into(), !tare.busy() && queues::ready()) else {
             return ResultCode::Refused;
         };
         if id == 0 {
             return ResultCode::Busy;
         }
-        if !port::send(&RadioRequest::probe(kind, id)) {
+        if !queues::send(&RadioRequest::probe(kind, id)) {
             return ResultCode::Full;
         }
         owner.probe_commit(kind.into(), id);
@@ -138,7 +138,7 @@ pub(super) fn tare(ack: u32, automatic: bool, ticket: &mut u32) -> Admission {
     let started = now();
     let (result, view) = port::radio(|owner, tare| {
         tare.admit(owner, ack, started, automatic, |id| {
-            port::send(&RadioRequest::tare(id, automatic))
+            queues::send(&RadioRequest::tare(id, automatic))
         })
     });
     match result {
@@ -162,8 +162,7 @@ pub(super) fn tare(ack: u32, automatic: bool, ticket: &mut u32) -> Admission {
 pub(super) fn timer_event(event: &timer::Event, timeout: u64, invalid: i32) -> bool {
     let at = now();
     let accepted = port::timer(|lifecycle, timer, events| {
-        let online =
-            lifecycle.view.status.state != FAILED && port::queue_ready() && manager_ready();
+        let online = lifecycle.view.status.state != FAILED && queues::ready();
         timer::admit(timer, events, event, online, at, timeout, invalid)
     });
     if accepted {

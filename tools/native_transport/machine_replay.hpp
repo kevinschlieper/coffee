@@ -145,7 +145,7 @@ static bool replay_machine_shot(const char *dir) {
     issue(COFFEE_SHOT_REQUEST_RECIPE_SELECT, "\"pump_strength_percent\":75");
     assert(replay_recipe().revision == 1);
     const uint8_t peer[6] = {1,2,3,4,5,6};
-    replay_scale_connect(peer);
+    replay_scale_connect(peer, observe_detach);
     drain_telemetry();
     auto flush = [&]() {
         while (queue.count) {

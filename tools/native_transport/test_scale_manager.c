@@ -56,7 +56,8 @@ static int startup(uint8_t command, coffee_radio_turn_t *turn) {
     return 0;
 }
 
-bool coffee_scale_send_request_locked(const coffee_radio_request_t *item) {
+bool coffee_scale_send_request_locked(void *queue, const coffee_radio_request_t *item) {
+    assert(queue == &requests);
     assert(item->automatic && item->kind == COFFEE_RADIO_LINK_TARE && item->id);
     assert(false);
     return false;
@@ -252,6 +253,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
 }
 
 int main(void) {
+    coffee_test_scale_queues(NULL, &requests);
     coffee_radio_driver_t driver = { .startup = startup, .service = service };
     for (expire = 1; expire <= 5; ++expire) {
         parked = started = fences = 0;

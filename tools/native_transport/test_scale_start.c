@@ -18,7 +18,8 @@ typedef coffee_radio_link_t callback_event_t;
 typedef coffee_radio_request_t owner_request_t;
 typedef struct { bool live; } StaticQueue_t;
 static StaticQueue_t callback_queue_control, request_queue_control;
-static StaticQueue_t *callback_queue, *request_queue;
+#define callback_queue ((StaticQueue_t *)coffee_test_scale_queue(true))
+#define request_queue ((StaticQueue_t *)coffee_test_scale_queue(false))
 
 enum { NO_MEMORY = 257, TIMEOUT = 263, TIMER_ERROR = 265 };
 enum { ALLOC_EVENTS, CREATE_EVENTS, ALLOC_REQUESTS, CREATE_REQUESTS,

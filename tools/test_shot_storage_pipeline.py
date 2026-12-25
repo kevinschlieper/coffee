@@ -1985,7 +1985,7 @@ static void *heap_caps_calloc(size_t count, size_t size, uint32_t caps) {
 }
 extern "C" void replay_scale_sample(uint16_t weight, uint32_t sequence);
 extern "C" void replay_host_failure(bool exited);
-extern "C" void replay_scale_connect(const uint8_t *address);
+extern "C" void replay_scale_connect(const uint8_t *address, bool preempt = false);
 extern "C" bool coffee_test_timer_take(coffee_bookoo_timer_event_t *event);
 static uint32_t s_pump_worker_wakes;
 static coffee_control_core_t s_control_core = {};

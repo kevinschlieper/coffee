@@ -544,7 +544,9 @@ pub(super) fn timer_turn(turn: &mut crate::snapshots::RadioTurn, write: bool) ->
             &mut radio.tare,
             turn,
             write,
-            |id| super::client_adapter::send(&crate::snapshots::RadioRequest::tare(id, true)),
+            |id| {
+                super::start_adapter::queues::send(&crate::snapshots::RadioRequest::tare(id, true))
+            },
         )
     })
 }
