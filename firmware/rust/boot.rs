@@ -8,7 +8,7 @@ use io::{Brew, Telemetry};
 
 // Build the boot diagnostic before taking the snapshot lock. The VM
 // and storage error stream receive detached copies of the same text.
-pub(super) fn detail(stage: &CStr, before: &io::Heap, after: &io::Heap) -> [u8; 144] {
+pub(super) fn detail(stage: &CStr, before: &io::Heap, after: &io::Heap, bytes: &mut [u8; 144]) {
     struct Line<'a>(core::slice::IterMut<'a, u8>);
     impl Line<'_> {
         fn append(&mut self, text: &[u8]) {
@@ -32,9 +32,9 @@ pub(super) fn detail(stage: &CStr, before: &io::Heap, after: &io::Heap) -> [u8; 
             }
         }
     }
-    let mut bytes = [0; 144];
+    bytes.fill(0);
     // Reserve the terminator even if the longest stage fills the buffer.
-    let [body @ .., _] = &mut bytes;
+    let [body @ .., _] = bytes;
     let mut out = Line(body.iter_mut());
     out.append(b"native data-plane allocation failed at ");
     out.append(stage.to_bytes());
@@ -46,7 +46,6 @@ pub(super) fn detail(stage: &CStr, before: &io::Heap, after: &io::Heap) -> [u8; 
     out.number(before.largest);
     out.append(b"->");
     out.number(after.largest);
-    bytes
 }
 
 enum Phase {

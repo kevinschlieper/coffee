@@ -6,7 +6,7 @@ use core::{
     ffi::{CStr, c_char, c_void},
     mem,
     ptr::{self, NonNull},
-    sync::atomic::{AtomicPtr, AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering},
 };
 
 struct Slot(UnsafeCell<Startup>);
@@ -143,21 +143,19 @@ pub(super) fn sample() -> Heap {
 }
 
 struct Diagnostic(UnsafeCell<[u8; 144]>);
-// SAFETY: every access holds the same data-plane lock. No pointer to
-// this storage is ever handed to the workspace or to a diagnostic sink.
+// SAFETY: STARTING serializes writers. A writer first withdraws the
+// publication under the reader lock, draining any copy in progress.
+// Readers cannot take a reference while the writer formats the next error.
 unsafe impl Sync for Diagnostic {}
 static DETAIL: Diagnostic = Diagnostic(UnsafeCell::new([0; 144]));
-
-fn publish_detail(bytes: &[u8; 144]) {
-    unsafe {
-        coffee_slot_lock(true);
-        *DETAIL.0.get() = *bytes;
-        coffee_slot_lock(false);
-    }
-}
+static PUBLISHED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn clear_failure() {
-    publish_detail(&[0; 144])
+    unsafe {
+        coffee_slot_lock(true);
+        PUBLISHED.store(false, Ordering::Release);
+        coffee_slot_lock(false);
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -170,7 +168,11 @@ unsafe extern "C" fn coffee_data_plane_start_error(buffer: *mut u8, capacity: us
     let len = capacity.min(144);
     unsafe {
         coffee_slot_lock(true);
-        ptr::copy_nonoverlapping(DETAIL.0.get().cast::<u8>(), buffer, len);
+        if PUBLISHED.load(Ordering::Acquire) {
+            ptr::copy_nonoverlapping(DETAIL.0.get().cast::<u8>(), buffer, len);
+        } else {
+            buffer.write(0);
+        }
         coffee_slot_lock(false);
         buffer.add(len - 1).write(0);
     }
@@ -178,11 +180,16 @@ unsafe extern "C" fn coffee_data_plane_start_error(buffer: *mut u8, capacity: us
 
 #[inline(never)]
 fn report_failure(stage: &'static CStr, before: Heap, task: bool) {
-    let line = crate::boot::detail(stage, &before, &sample());
-    publish_detail(&line);
+    let after = sample();
+    clear_failure();
+    // SAFETY: the single attaching caller owns this unpublished slot.
+    // Once published, even the writer borrows the result immutably.
+    unsafe { crate::boot::detail(stage, &before, &after, &mut *DETAIL.0.get()) };
+    let line = unsafe { &*DETAIL.0.get() };
+    PUBLISHED.store(true, Ordering::Release);
     // SAFETY: both sinks copy the terminated text before returning.
     let text =
-        CStr::from_bytes_until_nul(&line).unwrap_or(c"native data-plane worker allocation failed");
+        CStr::from_bytes_until_nul(line).unwrap_or(c"native data-plane worker allocation failed");
     unsafe {
         coffee_startup_diagnostics_fail(
             c"data_plane_start_allocation_failed".as_ptr(),
