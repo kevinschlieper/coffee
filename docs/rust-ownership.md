@@ -812,6 +812,20 @@ requests](../firmware/rust/scale/gatt.rs) and their arguments. The
 driver calls with the production adapter in both build variants.
 The manager submits sensor events through a reusable inbox message.
 
+A single [radio record](../firmware/rust/scale/lifecycle_adapter.rs)
+holds the live link, [timer](../firmware/rust/scale/timer.rs), bounded
+event queue, tare result and startup memory readings. A diagnostic
+build adds receive counters, connection history and trace metadata to
+that record. Rust acquires the radio lock for the callbacks and each
+detached query. Sorting and Python allocation happen after release.
+The [trace test](../tools/native_transport/test_connection_trace.c)
+requests a page during the mbuf copy. It sees no packet until that
+slot is complete. A missing status cannot acknowledge a read.
+
+The [host callbacks](../firmware/rust/scale/handoff_adapter.rs) report
+sync, reset and terminal exit to Rust. The replay exercises both
+failure paths. A late sync cannot re-enable the detached scale.
+
 ## VM handoffs
 
 The [control binding](../firmware/native_transport/coffee_uart_control_binding.inc.h)
@@ -827,6 +841,13 @@ use a per-call native reply. The GIL protects the list of outstanding
 replies. Normal completion, a boxing exception and VM teardown each
 retire the corresponding storage. The [restart test](../tools/native_transport/test_vm_reply.c)
 interrupts the caller after native completion and before GIL reacquisition.
+The [brew mailbox](../firmware/rust/brew/runtime/mail_adapter.rs)
+detaches status and the last revocation under one lock. A command
+issued before a mid-frame reset retains the original pair. A query
+keeps its own VM allocation under the GIL so a reentrant read during
+boxing cannot change the outer result. The display and telemetry task
+read status directly into their own slots.
+
 Brew revocation carries no VM buffer. Layout publication keeps an
 exclusive native parser reservation until submission finishes. The
 binding copies exact byte strings directly into the reserved graph. A

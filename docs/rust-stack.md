@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 225 | 1,077 | 84 | 141 | 3,504 | 183 |
-| Bluetooth diagnostics | 246 | 1,107 | 95 | 151 | 3,533 | 193 |
+| Standard | 227 | 1,081 | 84 | 143 | 3,510 | 186 |
+| Bluetooth diagnostics | 247 | 1,110 | 88 | 159 | 3,545 | 202 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -786,24 +786,33 @@ means the operation is available only in the diagnostic image.
 | --- | ---: | ---: | ---: | ---: |
 | Start | 848 | 1,360 | 848 | 1,360 |
 | Startup timeout | 240 | 304 | 240 | 304 |
+| Host sync | 208 | 736 | 224 | 736 |
+| Host reset | 208 | 736 | 224 | 736 |
+| Host exit | 240 | 768 | 256 | 768 |
 | Notification | 224 | 336 | 224 | 336 |
 | Queue callback | 80 | 608 | 96 | 608 |
 | Configure | 688 | 1,200 | 688 | 1,200 |
 | Scan | 800 | 1,312 | 800 | 1,312 |
 | Select | 800 | 1,312 | 800 | 1,312 |
 | Tare | 736 | 1,248 | 736 | 1,248 |
-| Brew timer | 288 | 416 | 288 | 416 |
+| Brew timer | 272 | 416 | 272 | 416 |
 | Status | 304 | 416 | 304 | 416 |
 | Stop sample | 64 | 176 | 64 | 176 |
 | Probe | — | — | 80 | 592 |
 | Connection birth | — | — | 64 | 176 |
 | Link event | — | — | 128 | 912 |
-| Trace arm | — | — | 64 | 368 |
+| Link history | — | — | 112 | 208 |
+| ATT dispatch | — | — | 32 | 144 |
+| Notify buffer failure | — | — | 32 | 144 |
+| Notification ingress | — | — | 32 | 144 |
+| Descriptor readback | — | — | 112 | 176 |
+| Trace arm | — | — | 80 | 384 |
 | Trace stop | — | — | 48 | 288 |
 | Trace status | — | — | 48 | 144 |
-| Packet capture | — | — | 112 | 192 |
+| Read trace page | — | — | 48 | 144 |
+| Packet capture | — | — | 128 | 192 |
 | Packet finish | — | — | 64 | 144 |
-| Receive fault | — | — | 112 | 192 |
+| Receive fault | — | — | 128 | 192 |
 | Trace timeout | — | — | 64 | 960 |
 
 The checker requires the entire [diagnostic entry set](../tools/check_rust_stack.py)
@@ -1226,22 +1235,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225162935` was built from `f1b2110dd4b59ec94c13717dca4e32ea9974a283`.
+Firmware `20261225165852` was built from `fbddbfcc36541b27c45bb01a69264d750e50fa52`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `200610c56e456d578989d0df07c615223f299b93fd71b4eb5f538c17975b63c6` |
-| `stack-checks/result.json` | `dbb89cf43c89e8b827463bb4933bdf938c8672b8333fcb227d3c775f76695c21` |
-| `recovery.elf` | `317923f21b5dcd15989de12824d63611df387386ff2f435df35468035fae92f7` |
-| `stack-checks/recovery/result.json` | `1afb705df2392d64b0831c770d037d3a689515f6def88027a1490b40373a633b` |
+| `micropython.elf` | `cbca8dcd33e34817bc222f7486cd51580a1454db330e146624554c04a89a12f5` |
+| `stack-checks/result.json` | `7d13fb0f5ae6f3fa5fb790d7d9b94ffdda11f52cb7126c3a9e90a206ced18483` |
+| `recovery.elf` | `5e6eb6698275375e2d5579bb826dcd4e843b4bcb232569dea5c91cafb7d4f769` |
+| `stack-checks/recovery/result.json` | `efb3354614683cfb07df3662c584b211ca0b61e87bc98c14419af1ba2664cc63` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225162927` was built from `ddd0a86c6133e9076e27c3116ef709c1f512e7e8`.
+Firmware `20261225165831` was built from `1214f2ec3e26239cebc18bca78fb0fd644f87beb`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `0e2490422f651349f9f21f269972302b95528c68d41cf7170ce676dfc33812b4` |
-| `stack-checks/result.json` | `de255b0aaf6b20260b484d869b50284689df98fbc282adb50f5e573755f0954b` |
-| `recovery.elf` | `0bfab1576f6416fb95f2f7fb0bbd44bfcef0eea062f5c54e2924c6c04c501dac` |
-| `stack-checks/recovery/result.json` | `353548d65ba129b32660120a8f53699bac5e50682f59f1d0379e3ddfb19e39c1` |
+| `micropython.elf` | `6ee77fbc83103e0777b94db4e46468ef065129ce5007b374c293c1b4256d4967` |
+| `stack-checks/result.json` | `00c5e1d128024178920c147a5a8a62e1c47106bd033cdc56bd030c54b690499a` |
+| `recovery.elf` | `a50cad18df8010d3e7c883b6abce1ca5f7fd4463110b8d357d9979b538829261` |
+| `stack-checks/recovery/result.json` | `d3ad87a24c784e03dced47ecdfa1cca8400a063eb8a7f6e98082d7c7c1df3132` |
