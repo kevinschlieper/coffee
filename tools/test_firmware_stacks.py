@@ -391,25 +391,29 @@ class FirmwareReceiptTests(unittest.TestCase):
             raw[branch:branch + 3] = saved
             copy.write_bytes(raw)
 
-            # A diagnostic build exposed the same ambiguity one
-            # byte into L8UI in rcUpdateRate. Replace the whole load by
-            # the forbidden call, preserving the following branch.
-            start, size = owner.by_name["rcUpdateRate"]
-            here = start + 0x112
-            body = platform.ble.radio.reference_body(
-                owner, start, size, "rcUpdateRate", 48, here + 1, "IDF log")
-            self.assertEqual(body[here][:2], (here + 3, "l8ui"))
-            self.assertEqual(body[here+3][1], "bnez")
-            slot = offset(here)
-            saved = raw[slot:slot + 3]
-            delta = owner.by_name["esp_log_set_vprintf"][0] - (here & ~3) - 4
-            self.assertTrue(-(1 << 19) <= delta < (1 << 19) and not delta % 4)
-            raw[slot:slot + 3] = (0x25 | (((delta // 4) & 0x3FFFF) << 6)).to_bytes(3, "little")
-            copy.write_bytes(raw)
-            with self.assertRaisesRegex(ValueError, "unexpected IDF log reference to esp_log_set_vprintf"):
-                platform.ble.radio.bind_log(owner, platform.ble)
-            raw[slot:slot + 3] = saved
-            copy.write_bytes(raw)
+            # A relocated CALL8 pattern overlapped L8UI on the diagnostic
+            # image and EXTUI on the standard one. A call replacing either
+            # whole instruction must still fail the IDF logger inventory.
+            for name, frame, relative, byte, op, following in (
+                ("rcUpdateRate", 48, 0x112, 1, "l8ui", "bnez"),
+                ("ppTxFragmentProc", 160, 0x476, 2, "extui", "srli"),
+            ):
+                start, size = owner.by_name[name]
+                here = start + relative
+                body = platform.ble.radio.reference_body(
+                    owner, start, size, name, frame, here + byte, "IDF log")
+                self.assertEqual(body[here][:2], (here + 3, op))
+                self.assertEqual(body[here + 3][1], following)
+                slot = offset(here)
+                saved = raw[slot:slot + 3]
+                delta = owner.by_name["esp_log_set_vprintf"][0] - (here & ~3) - 4
+                self.assertTrue(-(1 << 19) <= delta < (1 << 19) and not delta % 4)
+                raw[slot:slot + 3] = (0x25 | (((delta // 4) & 0x3FFFF) << 6)).to_bytes(3, "little")
+                copy.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, "unexpected IDF log reference to esp_log_set_vprintf"):
+                    platform.ble.radio.bind_log(owner, platform.ble)
+                raw[slot:slot + 3] = saved
+                copy.write_bytes(raw)
 
             # Insert another reachable load of the same TLS setter.
             # The allocated pointer inventory alone cannot detect this.

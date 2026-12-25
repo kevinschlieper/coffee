@@ -226,50 +226,51 @@ def verify_tls_sites(p):
     _verify_sites(p, words, expected, "TLS")
 
 
-class _FormatterSwitch:
-    """Decode newlib's format-character dispatch for instruction boundaries only."""
+class _GuardedTable:
+    """Decode a bounded JX for instruction boundaries only."""
 
-    def __init__(self, owner):
+    def __init__(self, owner, index, base, bound, count, label):
+        self.label = label
         self.owner = owner
         self.site = None
+        self.index, self.base, self.bound, self.count = index, base, bound, count
 
     def terminal(self, op, args, at_end):
         return False
 
     def decode_switch(self, code, site):
-        # The unsigned index covers ASCII space through z inclusive.
         # Decode the entire table before excluding any apparent reference.
-        if self.site is not None or code[site][2] != ["a8"]:
-            raise ValueError("unexpected formatter dispatch")
+        if self.site is not None or code[site][2] != [self.index]:
+            raise ValueError(f"unexpected {self.label} dispatch")
         _, op, args = code.get(site - 8, (None, None, []))
-        if (op != "l32r" or args[0] != "a9"
-                or code.get(site - 5, ())[1:] != ("addx4", ["a8", "a8", "a9"])
-                or code.get(site - 2, ())[1:] != ("l32i.n", ["a8", "a8", "0"])):
-            raise ValueError("unverified formatter table load")
+        if (op != "l32r" or args[0] != self.base
+                or code.get(site - 5, ())[1:] != ("addx4", [self.index, self.index, self.base])
+                or code.get(site - 2, ())[1:] != ("l32i.n", [self.index, self.index, "0"])):
+            raise ValueError(f"unverified {self.label} load")
         table = self.owner._word(self.owner.elf, int(args[1].split()[0], 16))
-        size = 91 * 4
+        size = self.count * 4
         if table % 4 or not 0x3c000000 <= table <= 0x3e000000 - size:
-            raise ValueError("invalid formatter table")
+            raise ValueError(f"invalid {self.label} table")
         self.site = site
         self.targets = set(self.owner.words(self.owner.elf, table, size))
         return self.targets
 
     def verify(self, code, start):
         if self.site is None:
-            raise ValueError("missing formatter dispatch")
+            raise ValueError(f"missing {self.label} dispatch")
         guard, load = self.site - 14, self.site - 8
         _, op, args = code.get(guard, (None, None, []))
-        if (op != "bgeu" or args[:2] != ["a10", "a8"]
+        if (op != "bgeu" or args[:2] != [self.bound, self.index]
                 or int(args[-1].split()[0], 16) != load
                 or code.get(guard + 3, (None, None))[1] != "j"):
-            raise ValueError("unverified formatter index guard")
+            raise ValueError(f"unverified {self.label} index guard")
 
         # No direct branch or switch case may bypass the comparison,
         # reload the target with a different index or skip the load.
         predecessors = {pc: set() for pc in code}
         for pc, (end, op, args) in code.items():
             if op in ("loop", "loopnez"):
-                raise ValueError("unexpected formatter hardware loop")
+                raise ValueError(f"unexpected {self.label} hardware loop")
             if op in xt.BRANCHES or op == "j":
                 predecessors[int(args[-1].split()[0], 16)].add(pc)
             if op == "jx":
@@ -280,7 +281,7 @@ class _FormatterSwitch:
         for pc, source in ((load, guard), (load + 3, load), (load + 6, load + 3),
                            (self.site, load + 6)):
             if predecessors[pc] != {source}:
-                raise ValueError("formatter dispatch bypasses index guard")
+                raise ValueError(f"{self.label} dispatch bypasses index guard")
 
         # Parsing width or precision digits can loop back to the guard.
         # Every incoming path must have established the same maximum,
@@ -292,15 +293,20 @@ class _FormatterSwitch:
                 continue
             seen.add(pc)
             if pc == start or not predecessors[pc]:
-                raise ValueError("missing formatter index bound")
+                raise ValueError(f"missing {self.label} index bound")
             for prev in predecessors[pc]:
                 _, op, args = code[prev]
-                if (op, args) == ("movi.n", ["a10", "90"]):
+                if (op, args) == ("movi.n", [self.bound, str(self.count - 1)]):
                     continue
                 if not (op in xt.BRANCHES | xt.STORES | {"j", "jx"}
-                        or op in xt.WRITES and args[0] != "a10"):
-                    raise ValueError("unverified formatter index bound")
+                        or op in xt.WRITES and args[0] != self.bound):
+                    raise ValueError(f"unverified {self.label} index bound")
                 pending.append(prev)
+
+
+def _formatter_switch(owner):
+    # Format characters from ASCII space through z.
+    return _GuardedTable(owner, "a8", "a9", "a10", 91, "formatter")
 
 
 def reference_body(p, start, size, name, frame, pc, context, decoded=None):
@@ -323,7 +329,9 @@ def reference_body(p, start, size, name, frame, pc, context, decoded=None):
         code = decoded[name]
     else:
         block = p._blocks(p.elf, start + size)
-        switch = _FormatterSwitch(p) if name == "_vfprintf_r" else None
+        switch = _formatter_switch(p) if name == "_vfprintf_r" else None
+        if name == "ppTxFragmentProc" and context == "IDF log":
+            switch = _GuardedTable(p, "a2", "a5", "a5", 10, "fragment")
         code = xt.decode(block(start), start, size, frame, disassemble_at=block,
                          platform=switch)
         if switch:
@@ -392,6 +400,12 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
             # CALL8 after relocation. Decode from the verified ENTRY
             # below. A call at an instruction boundary remains an error.
             frame = 48
+        elif (frames is None and context == "IDF log" and target == "esp_log_set_vprintf"
+              and (name, size) == ("ppTxFragmentProc", 1926)):
+            # In the standard image the end of EXTUI and the following
+            # SRLI can resemble CALL8. The pinned blob lacks CFI. Require
+            # its real ENTRY and a complete decode, as for rcUpdateRate.
+            frame = 160
         elif frames is None and (name, size) == ("ieee80211_encap_esfbuf", 1104):
             # This vendor object has no unwind record. A BBCI operand
             # followed by L32R can look like a direct call to vprintf_null.
@@ -584,7 +598,7 @@ def verify_formatter_recursion(p):
         start, size = p.by_name[name]
         frame, = p.frames[start]
         block = p._blocks(p.elf, start + size)
-        switch = _FormatterSwitch(p) if name == "_vfprintf_r" else None
+        switch = _formatter_switch(p) if name == "_vfprintf_r" else None
         code = xt.decode(block(start), start, size, frame, disassemble_at=block,
                          platform=switch)
         if switch:
