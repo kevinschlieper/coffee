@@ -56,20 +56,7 @@ uint64_t coffee_usb_clock_ms(void) {
     return (uint64_t)esp_timer_get_time() / 1000U;
 }
 
-static bool coffee_usb_copy_poc_id(mp_obj_t value, char output[65]) {
-    size_t length = 0;
-    const char *text = mp_obj_str_get_data(value, &length);
-    if (length != 64U) return false;
-    for (size_t i = 0; i < length; ++i) {
-        const char c = text[i];
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
-            return false;
-        }
-    }
-    memcpy(output, text, length);
-    output[length] = '\0';
-    return true;
-}
+#include "coffee_vm_identity.h"
 
 bool coffee_usb_cdc_connected(void) {
 #if MICROPY_HW_USB_CDC
@@ -135,8 +122,8 @@ static mp_obj_t coffee_usb_ota_poc_receive(size_t n_args,
     mp_int_t size = mp_obj_get_int(args[1]);
     char sha256[65], release_id[65];
     if (size <= 0 || size > COFFEE_USB_OTA_POC_MAIN_MAX_BYTES ||
-        !coffee_usb_copy_poc_id(args[2], sha256) ||
-        !coffee_usb_copy_poc_id(args[3], release_id) ||
+        !coffee_vm_update_id(args[2], sha256, false) ||
+        !coffee_vm_update_id(args[3], release_id, false) ||
         (args[4] != mp_const_true && args[4] != mp_const_false)) {
         mp_raise_ValueError(MP_ERROR_TEXT("invalid USB OTA POC image metadata"));
     }

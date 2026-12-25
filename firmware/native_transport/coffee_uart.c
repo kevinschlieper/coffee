@@ -101,37 +101,7 @@ static void dict_store(mp_obj_t dict, qstr key, mp_obj_t value);
 static mp_uint_t control_integer(mp_obj_t object, mp_uint_t minimum,
                                 mp_uint_t maximum, const char *message);
 
-static bool profile_revision_is_hex(const char *value, size_t length) {
-    if (length != 64) {
-        return false;
-    }
-    for (size_t i = 0; i < length; i++) {
-        char c = value[i];
-        if (!((c >= '0' && c <= '9') ||
-              (c >= 'a' && c <= 'f') ||
-              (c >= 'A' && c <= 'F'))) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static void copy_text_arg(char *destination, size_t destination_size,
-                          mp_obj_t object, bool is_revision) {
-    size_t length;
-    const char *value = mp_obj_str_get_data(object, &length);
-    if (length == 0 || length >= destination_size ||
-        (is_revision && !profile_revision_is_hex(value, length))) {
-        mp_raise_ValueError(MP_ERROR_TEXT("invalid transport identity"));
-    }
-    for (size_t i = 0; i < length; i++) {
-        if ((unsigned char)value[i] < 0x21 || (unsigned char)value[i] > 0x7e) {
-            mp_raise_ValueError(MP_ERROR_TEXT("invalid transport identity"));
-        }
-    }
-    memcpy(destination, value, length);
-    memset(destination + length, 0, destination_size - length);
-}
+#include "coffee_vm_identity.h"
 
 // Only finite Python calls that release the GIL can overlap VM teardown.
 // Complete their native work before waiting to re-enter the interpreter.

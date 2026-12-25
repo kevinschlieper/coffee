@@ -14,6 +14,14 @@ static void dict_store_dynamic_key(mp_obj_t dict, const char *key, mp_obj_t valu
 static void dict_store(mp_obj_t dict, qstr key, mp_obj_t value) {
     mp_obj_dict_store(dict, MP_OBJ_NEW_QSTR(key), value);
 }
+#include "coffee_vm_identity.h"
+static mp_obj_t identity(mp_obj_t kind, mp_obj_t value) {
+    char field[65];
+    if (kind == mp_const_none) coffee_uart_copy_ota_id(value, field);
+    else copy_text_arg(field, sizeof(field), value, kind == mp_const_true);
+    return mp_obj_new_bytes((const uint8_t *)field, sizeof(field));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(identity_obj, identity);
 #include "coffee_uart_protocol_api.inc.h"
 #include "coffee_ble_configure.inc.h"
 
@@ -47,6 +55,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(observed_peer_obj, observed_peer);
 
 static const mp_rom_map_elem_t functions[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_coffee_vm_test) },
+    { MP_ROM_QSTR(MP_QSTR_identity), MP_ROM_PTR(&identity_obj) },
     { MP_ROM_QSTR(MP_QSTR_make), MP_ROM_PTR(&coffee_uart_protocol_make_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_validate), MP_ROM_PTR(&coffee_uart_protocol_validate_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_decode), MP_ROM_PTR(&coffee_uart_protocol_decode_frame_obj) },

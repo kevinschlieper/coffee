@@ -1,19 +1,3 @@
-static void coffee_uart_copy_ota_id(mp_obj_t object, char output[65]) {
-    size_t length = 0;
-    const char *value = mp_obj_str_get_data(object, &length);
-    if (length != 64) {
-        mp_raise_ValueError(MP_ERROR_TEXT("OTA identities must be 64 hex digits"));
-    }
-    for (size_t i = 0; i < length; ++i) {
-        if (!((value[i] >= '0' && value[i] <= '9') ||
-              (value[i] >= 'a' && value[i] <= 'f'))) {
-            mp_raise_ValueError(MP_ERROR_TEXT("OTA identities must be lowercase hex"));
-        }
-    }
-    memcpy(output, value, length);
-    output[length] = '\0';
-}
-
 static const char *ota_upload_state_name(uint8_t state) {
     switch (state) {
         case 0: return "idle";

@@ -73,6 +73,19 @@ class EmbeddedReleaseTests(unittest.TestCase):
 sys.path.insert(0, ".frozen")
 import coffee_release, release_assets
 import coffee_vm_test as native, gc
+# Confirm exact-width copies, including padding in a fixed native field.
+assert native.identity(False, "!~") == b"!~" + bytes(63)
+assert native.identity(True, "A9" * 32) == b"A9" * 32 + bytes(1)
+assert native.identity(None, b"fa" * 32) == b"fa" * 32 + bytes(1)
+for kind, bad in ((False, ""), (False, "x y"), (False, "x" * 65),
+                  (False, b"x" + bytes(1) + b"y"), (True, "f" * 63),
+                  (True, "g" * 64), (None, "F" * 64), (None, "a" * 65)):
+    try:
+        native.identity(kind, bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError((kind, bad))
 # A nonzero byte offset forces the buffer path to handle unaligned data.
 source = bytearray([255, 0, 8, 0, 255])
 frame = native.make("lcc_command", memoryview(source)[1:4])

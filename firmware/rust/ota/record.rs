@@ -38,9 +38,7 @@ const _: () = {
     assert!(offset_of!(Record, crc) == 353);
 };
 
-pub(super) fn hex(byte: u8) -> bool {
-    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
-}
+pub(super) use crate::client::lower_hex as hex;
 
 pub(super) fn valid_id(id: &Id) -> bool {
     id[64] == 0 && id[..64].iter().copied().all(hex)
