@@ -58,9 +58,6 @@ extern "C" void coffee_touch_sample(coffee_touch_event_t *event) {
     event->was_clicked = detail.wasClicked();
 }
 
-extern "C" void coffee_panel_sound_locked(
-    const coffee_brew_runtime_snapshot_t *, uint8_t, coffee_display_timing::Audio *);
-
 #include "display_render.hpp"
 
 // Only the display task receives this PSRAM allocation. The driver
@@ -154,13 +151,7 @@ extern "C" void *coffee_panel_service(void *workspace,
         display_speaker(*turn);
         break;
     case Operation::Delay:
-        vTaskDelayUntil(&task->last_frame, pdMS_TO_TICKS(200));
-        break;
-    case Operation::SoundSample:
-        portENTER_CRITICAL(&s_lock);
-        coffee_panel_sound_locked(&render_state->input, render_state->frame.view, &turn->audio);
-        portEXIT_CRITICAL(&s_lock);
-        turn->audio.now = now_us();
+        vTaskDelayUntil(&task->last_frame, pdMS_TO_TICKS(turn->period_ms));
         break;
     case Operation::Playing:
         turn->result = M5.Speaker.isPlaying();
@@ -245,6 +236,5 @@ extern "C" void *coffee_panel_service(void *workspace,
     return task;
 }
 
-static const coffee_display_timing::Driver panel_driver = {coffee_panel_service};
 
 }  // namespace

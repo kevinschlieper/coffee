@@ -51,8 +51,7 @@ PUMP_CALLBACKS = {
     )
 }
 PUMP_CALLBACKS[xt.PRESSURE] = set(PUMP_TABLE[9:11])
-DISPATCH = {**PUMP_CALLBACKS,
-            "coffee::display::worker::invoke": {"coffee_panel_service"}}
+DISPATCH = PUMP_CALLBACKS
 # A review read and write share one binding. The two direct callers
 # translate their own errors. All other calls retain the common helper.
 SHOT_SUBMIT = "coffee_data_plane_shot_submit"
@@ -1051,14 +1050,14 @@ def verify(rust):
                 "coffee_display_capture_alloc",
                 "coffee_display_capture_rgb", xt.DISPLAY_GEOMETRY,
                 panel.OPEN, "coffee_panel_abort", "coffee_panel_service", "coffee_display_wifi", "esp_wifi_sta_get_ap_info",
-                "coffee_panel_sound_locked", "coffee_slot_lock", "coffee_slot_clock",
+                "coffee::display::sound::observe", "coffee_slot_lock", "coffee_slot_clock",
                 "coffee_display_capture_lock", "coffee_display_capture_unlock",
                 "coffee::display::rotation_adapter::open",
                 "coffee_touch_signal",
                 "coffee_rotation_begin_locked", "coffee_rotation_complete_locked",
                 "coffee_display_querying_here", "coffee_display_utc", "coffee_display_next",
                 "coffee_display_model_init", "coffee_display_wall",
-                "coffee_panel_sound_locked", "coffee_display_refresh", "coffee_data_plane_snapshot",
+                "coffee_display_refresh", "coffee_data_plane_snapshot",
                 "coffee::brew::observation_adapter::read::brew_runtime_snapshot", "coffee_brew_runtime_status",
                 "coffee_data_plane_pump_strength_status", "coffee_data_plane_pressure_status",
                 "coffee_ble_output_stop_snapshot",

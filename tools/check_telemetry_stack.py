@@ -305,11 +305,7 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
     touch = "coffee_touch_task"
     if application[symbol(touch)[0]][1] != 0:
         raise ValueError("unexpected touch task argument")
-    panel = "coffee_panel_service"
-    display = "coffee_display_task"
-    table = _select_symbol(symbols, "panel driver", lambda n: n.endswith("::panel_driver"))
-    _verify_callbacks(objdump, elf, table, [symbol(panel)[0]])
-    if application[symbol(display)[0]][1] != table[0]:
+    if application[symbol("coffee_display_task")[0]][1] != 0:
         raise ValueError("unexpected display task argument")
     port = _select_symbol(symbols, "pump driver", lambda n: n.endswith("::s_port_driver"))
     if application[symbol("coffee_pump_task")[0]][1] != port[0]:

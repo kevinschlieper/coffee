@@ -152,7 +152,7 @@ int main() {
         service_start = source.index('extern "C" bool coffee_display_capture_lock(')
         service_end = source.index('\nextern "C" uint32_t coffee_touch_ticks(', service_start)
         service_code = source[service_start:service_end]
-        task_start = source.index('extern "C" void coffee_panel_sound_locked(')
+        task_start = source.index('#include "display_render.hpp"')
         task_end = source.index("\n}  // namespace", task_start)
         task_code = source[task_start:task_end]
         apply_code = extract_function(source, "void display_ui_apply(")
@@ -413,6 +413,7 @@ extern "C" uint64_t coffee_slot_clock() {
 TickType_t xTaskGetTickCount() { return g_tick; }
 void vTaskDelete(void *task) { assert(!task); ++deleted; throw StopLoop(); }
 void vTaskDelayUntil(TickType_t *last, TickType_t interval) {
+    assert(interval == 200);
     static uint64_t simulated_start_us = 0;
     ++g_delay_calls;
     if (g_inject_sound) {
@@ -740,7 +741,7 @@ service_code + r'''
 // End a simulated run inside the adapter. No C++ exception crosses Rust.
 static void *simulated_panel(void *workspace, coffee_display_timing::Exchange *turn) {
     try {
-        return panel_driver.service(workspace, turn);
+        return coffee_panel_service(workspace, turn);
     } catch (const StopLoop &) {
         return nullptr;
     }
@@ -748,6 +749,7 @@ static void *simulated_panel(void *workspace, coffee_display_timing::Exchange *t
 extern "C" void coffee_test_panel_invalidate();
 extern "C" void coffee_test_panel_status(coffee_data_plane_status_t *);
 static coffee_data_plane_status_t panel_before;
+static const coffee_display_timing::Driver panel_driver = {coffee_panel_service};
 static void run_panel() {
     coffee_test_panel_status(&panel_before);
     coffee_display_timing::Driver port = {simulated_panel};
@@ -764,6 +766,7 @@ struct Sound {
     void sample(const coffee_brew_runtime_snapshot_t &runtime, uint8_t view) {
         task.render.input = runtime;
         task.render.frame.view = view;
+        turn.projection = static_cast<coffee_display_projection_t *>(&task.render);
         active = coffee_test_audio(owner, &task, &panel_driver, &turn, 80);
     }
     void sample() {

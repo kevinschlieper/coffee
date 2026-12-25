@@ -33,15 +33,14 @@ struct Input {
 extern "C" void coffee_panel_inputs_locked(Input *, uint64_t now);
 #endif
 enum class Operation : uint8_t {
-    Open, Delay, SoundSample, Playing, Volume, StopSpeaker, StartSpeaker, Play, LockUi, Configure, Allocate,
+    Open, Delay, Playing, Volume, StopSpeaker, StartSpeaker, Play, LockUi, Configure, Allocate,
     Restore, Clear, UnlockUi, PushBlank, Inputs,
     Clock, Present, Capture, Sleep, Wake, Rebase, Button,
     Workspace, Release, Speaker, Abort
 };
-// Only the platform clock is supplied outside the Rust observation owner.
+// Rust owns the speaker state across calls. No C field is interpreted.
 struct alignas(8) Audio {
-    uint64_t now;
-    uint8_t reserved[40];
+    uint8_t reserved[48];
 };
 static_assert(sizeof(Audio) == 48, "speaker exchange");
 struct Failure {
@@ -53,6 +52,7 @@ struct Exchange {
     Operation operation;
     bool result;
     uint8_t speaker_value;
+    uint16_t period_ms;
     Audio audio;
     struct {
         uint32_t generation;
@@ -65,11 +65,11 @@ struct Exchange {
 };
 static_assert(sizeof(Exchange) == (sizeof(void *) == 4 ? 152 : 176) && offsetof(Exchange, orientation) == 104 &&
     offsetof(Exchange, operation) == 48, "panel exchange");
+extern "C" void coffee_display_task(void *);
+#ifndef ESP_PLATFORM
 struct Driver {
     void *(*service)(void *, Exchange *);
 };
-extern "C" void coffee_display_task(void *);
-#ifndef ESP_PLATFORM
 extern "C" bool coffee_display_ui_stale(bool available);
 extern "C" bool coffee_test_rotation(void *, const Driver *);
 class DisplayOwner {

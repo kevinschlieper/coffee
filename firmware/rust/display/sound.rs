@@ -1,7 +1,6 @@
 //! The display owner observes machine modes even when the panel sleeps.
 //! Consume events while muted so unmuting never replays old audio.
-use super::model::{BREW, LAST_SHOT_TIMER, SHOT_TIMER};
-use crate::snapshots::Snapshot;
+use super::model::{LAST_SHOT_TIMER, SHOT_TIMER};
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 #[repr(u8)]
@@ -38,11 +37,12 @@ pub(super) struct Audio {
 
 const _: () = assert!(size_of::<Audio>() == 48);
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_panel_sound_locked(runtime: &Snapshot, view: u8, audio: &mut Audio) {
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+#[inline(never)]
+pub(super) fn observe(runtime: &crate::snapshots::Snapshot, view: u8, audio: &mut Audio) {
     // SAFETY: the display worker owns the output and holds the
     // publication lock for the duration of this detached sample.
-    unsafe {
+    super::presentation_adapter::with_lock(|| unsafe {
         crate::machine_adapter::locked(|state| {
             let observation = state.readings.sound(&state.status.shot_live);
             let machine = &state.snapshot;
@@ -55,9 +55,10 @@ unsafe extern "C" fn coffee_panel_sound_locked(runtime: &Snapshot, view: u8, aud
             audio.steam = machine.steam_mode != 0;
             audio.source = machine.steam_mode_source;
         })
-    };
+    });
+    audio.now = super::presentation_adapter::clock();
     let request = &runtime.native_request;
-    audio.admission = if view == BREW && request.valid != 0 {
+    audio.admission = if view == super::model::BREW && request.valid != 0 {
         request.admission_us
     } else {
         0

@@ -271,7 +271,7 @@ extern "C" void *coffee_start_touch() {
 
 extern "C" bool coffee_start_display() {
     return xTaskCreate(coffee_display_timing::coffee_display_task, "coffee_display", 4096,
-                       const_cast<coffee_display_timing::Driver *>(&panel_driver),
+                       nullptr,
                        tskIDLE_PRIORITY + 2, &s_display_task) == pdPASS;
 }
 

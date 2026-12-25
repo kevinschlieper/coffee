@@ -2,11 +2,47 @@
 //! the detached projection, layout or canvas outlives its panel borrow.
 use super::{Panel, canvas, compose_adapter, mailbox_adapter, projection_adapter};
 
+impl super::Driver {
+    pub(super) fn invoke(
+        self,
+        workspace: crate::Context,
+        turn: &mut super::Exchange,
+    ) -> crate::Context {
+        #[cfg(not(target_arch = "xtensa"))]
+        return (self.service)(workspace, turn);
+
+        #[cfg(target_arch = "xtensa")]
+        {
+            unsafe extern "C" {
+                fn coffee_panel_service(
+                    workspace: crate::Context,
+                    turn: &mut super::Exchange,
+                ) -> crate::Context;
+            }
+            // SAFETY: Panel owns the workspace and lends it synchronously.
+            // Startup uses a null workspace, abort lends a Failure instead.
+            unsafe { coffee_panel_service(workspace, turn) }
+        }
+    }
+}
+
 impl Panel<'_> {
     // Allocate lends the worker independent, initialized PSRAM buffers.
     // No reference crosses a service call or outlives the panel workspace.
     pub(super) fn projection(&mut self) -> Option<&mut crate::snapshots::DisplayProjection> {
         unsafe { self.turn.projection.as_mut() }
+    }
+
+    pub(super) fn sample_sound(&mut self) -> Option<()> {
+        // SAFETY: projection belongs to this task. The audio exchange
+        // does not overlap its detached snapshot.
+        let projection = unsafe { self.turn.projection.as_ref()? };
+        super::sound::observe(
+            &projection.input,
+            projection.frame.view,
+            &mut self.turn.audio,
+        );
+        Some(())
     }
 
     pub(super) fn refresh(&mut self) -> Option<()> {

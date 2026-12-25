@@ -151,6 +151,7 @@ START_IO = {"coffee_start_" + op for op in (
 DIRECT_IMPORTS = {
     *START_IO,
     *DISPLAY_CAPTURE_IO, *DISPLAY_LAYOUT_IO,
+    "coffee_panel_service",
     "coffee_touch_signal", "coffee_touch_ticks", "coffee_touch_delay",
     "coffee_touch_pause", "coffee_touch_sample",
     *UART_BOOT_IO,
@@ -240,11 +241,10 @@ DIRECT_IMPORTS = {
 # Only these single-purpose C ABI thunks may dispatch an argument as code.
 # Every one must call precisely the pointer received in a2. The call graph
 # ends at the external callback, whose separate budget includes all reentry.
-CALLBACKS = {"coffee::display::worker::invoke"}
-CALLBACKS.update("coffee::pump::port::" + name for name in (
+CALLBACKS = {"coffee::pump::port::" + name for name in (
     "create", "attach", "release", "read", "write", "probe",
     "clock", "serial", "power", "selection", "exchange",
-))
+)}
 # The BLE diagnostic configuration links probe operations on demand.
 DIAGNOSTICS = {
     "coffee_scale_att_rx_diag_bucket",
@@ -334,7 +334,6 @@ ROOTS = OTA_COMMON | {
     "coffee_data_plane_pump_flow_learning_commit", "coffee_data_plane_steam_water_ready",
     "coffee_data_plane_preinfusion_stop_failed",
     "coffee_data_plane_selected_recipe", "coffee_data_plane_live_recipe",
-    "coffee_panel_sound_locked",
     "coffee_data_plane_snapshot", "coffee_data_plane_stop_learning_completion",
     "coffee_drive_start_locked", "coffee_drive_ready_locked",
     "coffee_data_plane_display_ui_wake",
