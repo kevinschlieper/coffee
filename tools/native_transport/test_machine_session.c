@@ -44,6 +44,56 @@ static coffee_brew_command_result_t reset_result = COFFEE_BREW_RESULT_OK;
 #endif
 static void state_lock(void) { assert(!locked); locked = true; }
 static void state_unlock(void) { assert(locked); locked = false; }
+// Exercise native sample ownership across the same VM handoff as the
+// in-flight UART frame. Only PSRAM, task IDs and CPU counters are fake.
+static uint32_t cpu_tasks[COFFEE_PROFILE_TASK_CAPACITY];
+static unsigned cpu_allocations, cpu_samples;
+void *coffee_cpu_allocate(uint32_t capacity) {
+    assert(!locked && capacity == COFFEE_PROFILE_TASK_CAPACITY);
+    return ++cpu_allocations == 1 ? NULL : cpu_tasks;
+}
+bool coffee_cpu_collect(void *rows, uint32_t capacity, coffee_cpu_report_t *report) {
+    assert(!locked && rows == cpu_tasks && capacity == COFFEE_PROFILE_TASK_CAPACITY);
+    report->sampled_at_us = UINT64_C(0x100000123);
+    report->counter_valid = true;
+    report->generation = ++cpu_samples;
+    report->task_count = cpu_samples == 1 ? capacity + 1 : 3;
+    cpu_tasks[0] = 100;
+    cpu_tasks[1] = 0;
+    cpu_tasks[2] = 300;
+    return cpu_samples != 1;
+}
+uint32_t coffee_cpu_task_number(const void *rows, uint32_t index) {
+    assert(!locked && rows == cpu_tasks && index < 3 && cpu_samples > 1);
+    return cpu_tasks[index];
+}
+
+static void profile_before_detach(const char *id) {
+    coffee_cpu_report_t sample = {0}, busy = {0};
+    assert(!coffee_cpu_role(0, 100) && !coffee_cpu_role(COFFEE_PROFILE_ROLE_COUNT + 1, 100));
+    assert(coffee_cpu_role(COFFEE_PROFILE_ROLE_WORKSPACE, 100));
+    assert(coffee_cpu_role(COFFEE_PROFILE_ROLE_CONTROL, 0));
+    assert(!coffee_cpu_snapshot(&sample) && !sample.busy && !sample.complete);
+    assert(coffee_cpu_snapshot(&sample) == cpu_tasks && !sample.complete &&
+           sample.task_count > COFFEE_PROFILE_TASK_CAPACITY);
+    coffee_cpu_release();
+    assert(coffee_cpu_snapshot(&sample) == cpu_tasks && sample.complete);
+    assert(sample.task_count == 3 && sample.roles[0] == COFFEE_PROFILE_ROLE_WORKSPACE &&
+           sample.roles[1] == COFFEE_PROFILE_ROLE_CONTROL && !sample.roles[2] &&
+           sample.generation == 2 && sample.counter_valid &&
+           sample.sampled_at_us == UINT64_C(0x100000123) && !strcmp(sample.runtime_id, id));
+    assert(coffee_cpu_role(COFFEE_PROFILE_ROLE_WORKSPACE, 300));
+    assert(!coffee_cpu_snapshot(&busy) && busy.busy && cpu_samples == 2);
+    assert(!sample.roles[2]);
+    // Interrupt boxing. VM teardown must retire the loan and role IDs.
+}
+static void profile_after_attach(const char *id) {
+    coffee_cpu_report_t sample = {0};
+    assert(coffee_cpu_snapshot(&sample) == cpu_tasks && sample.complete);
+    assert(!strcmp(sample.runtime_id, id) && cpu_allocations == 2 && cpu_samples == 3);
+    assert(!sample.roles[0] && !sample.roles[1] && !sample.roles[2]);
+    coffee_cpu_release();
+}
 static bool history_locked;
 void coffee_history_lock(bool enter) {
     assert(!locked && history_locked != enter);
@@ -318,6 +368,7 @@ static void change_client(void) {
     const uint32_t armed = pending.armed, epoch = pending.epoch;
     coffee_brew_status_t status;
 #endif
+    profile_before_detach(first);
     assert(coffee_identity_matches_locked(first));
     assert(coffee_machine_detach());
     assert(!coffee_identity_matches_locked(first));
@@ -348,6 +399,7 @@ static void change_client(void) {
 #endif
     // The new client may attach before the remaining stock bytes arrive.
     assert(coffee_machine_attach(second, profile) == MACHINE_ATTACHED);
+    profile_after_attach(second);
     assert(coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
     coffee_command_submitted(returning, true, &failed);
     assert(failed.id == returning && !failed.state);

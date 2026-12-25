@@ -51,6 +51,10 @@ mod clock;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 mod clock_adapter;
 mod control;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+mod cpu;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+mod cpu_adapter;
 mod id_adapter;
 mod job_adapter;
 mod jobs;

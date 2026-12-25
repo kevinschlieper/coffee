@@ -77,12 +77,6 @@ extern bool coffee_data_plane_job(uint32_t job_id, coffee_data_job_t *job);
     COFFEE_PORT_REVISION "+mpy-78ff170de9e32c79db6e64d3e33d2bd60002bdcd" \
     "+idf-b774170ff46c393eeb5e495ea37936038d3f4f4f"
 #define COFFEE_CAPTURE_SCHEMA_REVISION 3
-#define COFFEE_PROFILE_TASK_CAPACITY 64
-#define COFFEE_PROFILE_ROLE_BREW_STORAGE 1
-#define COFFEE_PROFILE_ROLE_DISPLAY_UI 2
-#define COFFEE_PROFILE_ROLE_WORKSPACE 3
-#define COFFEE_PROFILE_ROLE_CONTROL 4
-#define COFFEE_PROFILE_ROLE_COUNT 4
 #define COFFEE_EVENT_WORKERS_START (1U << 0)
 #define COFFEE_EVENT_WORKERS_STOP (1U << 1)
 #define COFFEE_EVENT_OWNER_STOP (1U << 2)
@@ -121,20 +115,6 @@ static coffee_uart_state_t coffee_uart = {
     .state_mux = portMUX_INITIALIZER_UNLOCKED,
     .capture_mux = portMUX_INITIALIZER_UNLOCKED,
 };
-
-#if ( configUSE_TRACE_FACILITY == 1 ) && \
-    ( configGENERATE_RUN_TIME_STATS == 1 )
-typedef struct {
-    UBaseType_t task_id;
-    uint8_t role_id;
-} coffee_profile_role_binding_t;
-
-static portMUX_TYPE s_profile_guard = portMUX_INITIALIZER_UNLOCKED;
-static bool s_profile_busy = false;
-static TaskCpuStatus_t *s_profile_rows = NULL;
-static uint8_t s_profile_role_by_row[COFFEE_PROFILE_TASK_CAPACITY];
-static coffee_profile_role_binding_t s_profile_roles[COFFEE_PROFILE_ROLE_COUNT];
-#endif
 
 static bool reset_run_counters(void);
 static const char *control_action_name(uint8_t action);

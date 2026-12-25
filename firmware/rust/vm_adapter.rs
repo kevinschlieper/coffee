@@ -92,6 +92,8 @@ unsafe extern "C" fn coffee_machine_detach() -> bool {
         return false;
     }
     unsafe {
+        #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+        crate::cpu_adapter::reset();
         let mut current = REPLIES.0.get().replace(None);
         while let Some(node) = current {
             current = (*node.as_ptr()).next;

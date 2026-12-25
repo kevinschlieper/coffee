@@ -108,6 +108,7 @@ const RECORDS: &[(&str, &str)] = &[
     ("shot_loss", "ShotLoss"),
     ("uart_transfer", "UartTransfer"),
     ("rx_to_tx_histogram", "Latency"),
+    ("cpu_report", "CpuReport"),
     ("uart_traffic", "UartTraffic"),
     ("shot_scale_metrics", "Metrics"),
     ("thermal_reading", "ThermalReading"),
@@ -782,6 +783,12 @@ fn main() {
         )
         .unwrap();
     }
+    writeln!(
+        out,
+        "pub(crate) const CPU_ROLES: usize = {};",
+        sizes["COFFEE_PROFILE_ROLE_COUNT"]
+    )
+    .unwrap();
     fs::write(output.join("snapshots.rs"), out).unwrap();
 }
 

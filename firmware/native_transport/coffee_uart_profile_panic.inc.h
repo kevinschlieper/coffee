@@ -1,20 +1,25 @@
 #if ( configUSE_TRACE_FACILITY == 1 ) && \
     ( configGENERATE_RUN_TIME_STATS == 1 )
-static bool coffee_profile_try_acquire(void) {
-    bool acquired = false;
-    portENTER_CRITICAL(&s_profile_guard);
-    if (!s_profile_busy) {
-        s_profile_busy = true;
-        acquired = true;
-    }
-    portEXIT_CRITICAL(&s_profile_guard);
-    return acquired;
+void *coffee_cpu_allocate(uint32_t capacity) {
+    return heap_caps_malloc(sizeof(TaskCpuStatus_t) * capacity,
+                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
-static void coffee_profile_release(void) {
-    portENTER_CRITICAL(&s_profile_guard);
-    s_profile_busy = false;
-    portEXIT_CRITICAL(&s_profile_guard);
+bool coffee_cpu_collect(void *rows, uint32_t capacity, coffee_cpu_report_t *report) {
+    UBaseType_t count = 0, generation = 0;
+    configRUN_TIME_COUNTER_TYPE sampled = 0;
+    BaseType_t valid = pdFALSE;
+    BaseType_t ok = xTaskGetSystemCpuSnapshot(rows, capacity, &count, &generation,
+                                              &sampled, &valid);
+    report->task_count = count;
+    report->generation = generation;
+    report->sampled_at_us = sampled;
+    report->counter_valid = valid == pdTRUE;
+    return ok == pdTRUE;
+}
+
+uint32_t coffee_cpu_task_number(const void *rows, uint32_t index) {
+    return ((const TaskCpuStatus_t *)rows)[index].xTaskNumber;
 }
 
 static size_t coffee_profile_name_length(const char *name, size_t capacity) {
@@ -53,89 +58,42 @@ static mp_obj_t coffee_uart_profile_role(mp_obj_t role_object) {
     }
     size_t role_length = 0;
     const char *role_name = mp_obj_str_get_data(role_object, &role_length);
-    uint8_t role_id = 0;
-    if (role_length == sizeof("brew_storage") - 1 &&
-        memcmp(role_name, "brew_storage", role_length) == 0) {
-        role_id = COFFEE_PROFILE_ROLE_BREW_STORAGE;
-    } else if (role_length == sizeof("display_ui") - 1 &&
-               memcmp(role_name, "display_ui", role_length) == 0) {
-        role_id = COFFEE_PROFILE_ROLE_DISPLAY_UI;
-    } else if (role_length == sizeof("workspace") - 1 &&
-               memcmp(role_name, "workspace", role_length) == 0) {
-        role_id = COFFEE_PROFILE_ROLE_WORKSPACE;
-    } else if (role_length == sizeof("control") - 1 &&
-               memcmp(role_name, "control", role_length) == 0) {
-        role_id = COFFEE_PROFILE_ROLE_CONTROL;
-    } else {
-        mp_raise_ValueError(MP_ERROR_TEXT("unknown profile worker role"));
+    for (uint8_t role = 1; role <= COFFEE_PROFILE_ROLE_COUNT; ++role) {
+        const char *name = coffee_profile_role_name(role);
+        if (name && strlen(name) == role_length && !memcmp(name, role_name, role_length)) {
+            TaskStatus_t current = {0};
+            vTaskGetInfo(NULL, &current, pdFALSE, eInvalid);
+            if (coffee_cpu_role(role, current.xTaskNumber)) return mp_const_none;
+            break;
+        }
     }
-
-    TaskStatus_t current_task = {0};
-    vTaskGetInfo(NULL, &current_task, pdFALSE, eInvalid);
-    portENTER_CRITICAL(&s_profile_guard);
-    s_profile_roles[role_id - 1U].task_id = current_task.xTaskNumber;
-    s_profile_roles[role_id - 1U].role_id = role_id;
-    portEXIT_CRITICAL(&s_profile_guard);
-    return mp_const_none;
+    mp_raise_ValueError(MP_ERROR_TEXT("unknown profile worker role"));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(coffee_uart_profile_role_obj,
                                  coffee_uart_profile_role);
 
-static mp_obj_t coffee_uart_profile_busy_result(void) {
-    mp_obj_t result = mp_obj_new_dict(0);
-    dict_store(result, MP_QSTR_ok, mp_const_false);
-    dict_store(result, MP_QSTR_busy, mp_const_true);
-    return result;
-}
-
 static mp_obj_t coffee_uart_profile_snapshot(void) {
-    if (!coffee_profile_try_acquire()) {
-        return coffee_uart_profile_busy_result();
+    coffee_cpu_report_t report = {0};
+    const TaskCpuStatus_t *rows = coffee_cpu_snapshot(&report);
+    if (!rows) {
+        mp_obj_t result = mp_obj_new_dict(0);
+        dict_store(result, MP_QSTR_ok, mp_const_false);
+        dict_store(result, MP_QSTR_busy, report.busy ? mp_const_true : mp_const_false);
+        if (!report.busy) dict_store(result, MP_QSTR_error,
+            mp_obj_new_str("scratch_unavailable", 19));
+        return result;
     }
 
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
         mp_obj_t result = mp_obj_new_dict(0);
-        if (s_profile_rows == NULL) {
-            s_profile_rows = heap_caps_malloc(
-                sizeof(*s_profile_rows) * COFFEE_PROFILE_TASK_CAPACITY,
-                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        }
-        if (s_profile_rows == NULL) {
-            dict_store(result, MP_QSTR_ok, mp_const_false);
-            dict_store(result, MP_QSTR_busy, mp_const_false);
-            dict_store(result, MP_QSTR_error,
-                mp_obj_new_str("scratch_unavailable", 19));
-            nlr_pop();
-            coffee_profile_release();
-            return result;
-        }
-
-        char runtime_id[65];
-        state_lock();
-        coffee_client_snapshot(runtime_id);
-        state_unlock();
-        runtime_id[sizeof(runtime_id) - 1] = '\0';
-
-        UBaseType_t task_count = 0;
-        UBaseType_t task_list_generation = 0;
-        configRUN_TIME_COUNTER_TYPE sample_time = 0;
-        BaseType_t counter_valid = pdFALSE;
-        const uint64_t snapshot_started_us =
-            (uint64_t)esp_timer_get_time();
-        const BaseType_t snapshot_ok = xTaskGetSystemCpuSnapshot(
-            s_profile_rows, COFFEE_PROFILE_TASK_CAPACITY, &task_count,
-            &task_list_generation, &sample_time, &counter_valid);
-        const uint64_t snapshot_finished_us =
-            (uint64_t)esp_timer_get_time();
-
         dict_store(result, MP_QSTR_busy, mp_const_false);
         dict_store(result, MP_QSTR_runtime_id,
-            mp_obj_new_str(runtime_id, strlen(runtime_id)));
+            mp_obj_new_str(report.runtime_id, strlen(report.runtime_id)));
         dict_store(result, MP_QSTR_capacity,
             mp_obj_new_int(COFFEE_PROFILE_TASK_CAPACITY));
         dict_store(result, MP_QSTR_task_list_generation,
-            mp_obj_new_int_from_uint(task_list_generation));
+            mp_obj_new_int_from_uint(report.generation));
         dict_store(result, MP_QSTR_task_list_generation_bits,
             mp_obj_new_int(8U * sizeof(UBaseType_t)));
         dict_store(result, MP_QSTR_task_id_bits,
@@ -148,43 +106,28 @@ static mp_obj_t coffee_uart_profile_snapshot(void) {
         dict_store(result, MP_QSTR_core_count,
             mp_obj_new_int(configNUMBER_OF_CORES));
         dict_store(result, MP_QSTR_counter_valid,
-            counter_valid == pdTRUE ? mp_const_true : mp_const_false);
+            report.counter_valid ? mp_const_true : mp_const_false);
         dict_store(result, MP_QSTR_snapshot_us,
-            mp_obj_new_int_from_ull(snapshot_finished_us -
-                                    snapshot_started_us));
+            mp_obj_new_int_from_ull(report.snapshot_us));
 
-        if (snapshot_ok != pdTRUE) {
+        if (!report.complete) {
             dict_store(result, MP_QSTR_ok, mp_const_false);
             dict_store(result, MP_QSTR_error,
                 mp_obj_new_str("capacity_exceeded", 17));
             dict_store(result, MP_QSTR_required_task_count,
-                mp_obj_new_int_from_uint(task_count));
+                mp_obj_new_int_from_uint(report.task_count));
             nlr_pop();
-            coffee_profile_release();
+            coffee_cpu_release();
             return result;
         }
 
-        portENTER_CRITICAL(&s_profile_guard);
-        for (UBaseType_t i = 0; i < task_count; ++i) {
-            s_profile_role_by_row[i] = 0;
-            for (size_t role = 0; role < COFFEE_PROFILE_ROLE_COUNT; ++role) {
-                if (s_profile_roles[role].role_id != 0 &&
-                    s_profile_roles[role].task_id ==
-                        s_profile_rows[i].xTaskNumber) {
-                    s_profile_role_by_row[i] = s_profile_roles[role].role_id;
-                    break;
-                }
-            }
-        }
-        portEXIT_CRITICAL(&s_profile_guard);
-
         mp_obj_t tasks = mp_obj_new_list(0, NULL);
-        for (UBaseType_t i = 0; i < task_count; ++i) {
-            TaskCpuStatus_t *row = &s_profile_rows[i];
+        for (uint32_t i = 0; i < report.task_count; ++i) {
+            const TaskCpuStatus_t *row = &rows[i];
             const size_t name_length = coffee_profile_name_length(
                 row->pcTaskName, sizeof(row->pcTaskName));
             const char *role_name =
-                coffee_profile_role_name(s_profile_role_by_row[i]);
+                coffee_profile_role_name(report.roles[i]);
             mp_obj_t task = mp_obj_new_dict(0);
             dict_store(task, MP_QSTR_id,
                 mp_obj_new_int_from_uint(row->xTaskNumber));
@@ -209,20 +152,20 @@ static mp_obj_t coffee_uart_profile_snapshot(void) {
         }
         dict_store(result, MP_QSTR_ok, mp_const_true);
         dict_store(result, MP_QSTR_task_count,
-            mp_obj_new_int_from_uint(task_count));
+            mp_obj_new_int_from_uint(report.task_count));
         dict_store(result, MP_QSTR_sampled_at_us,
-            mp_obj_new_int_from_ull((unsigned long long)sample_time));
+            mp_obj_new_int_from_ull((unsigned long long)report.sampled_at_us));
         dict_store(result, MP_QSTR_tasks, tasks);
         const uint64_t native_total_us =
-            (uint64_t)esp_timer_get_time() - snapshot_started_us;
+            (uint64_t)esp_timer_get_time() - report.started_us;
         dict_store(result, MP_QSTR_native_total_us,
             mp_obj_new_int_from_ull(native_total_us));
         nlr_pop();
-        coffee_profile_release();
+        coffee_cpu_release();
         return result;
     }
     mp_obj_t exception = nlr.ret_val;
-    coffee_profile_release();
+    coffee_cpu_release();
     nlr_jump(exception);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(coffee_uart_profile_snapshot_obj,
