@@ -1,7 +1,7 @@
 //! One NVS authority for the main and recovery images. Only absence
 //! of the namespace or key before a read permits journal fallback.
 #![forbid(unsafe_code)]
-use super::{Authority, coffee_usb_ota_poc_record_valid, nvs_adapter::Namespace};
+use super::{Authority, nvs_adapter::Namespace, record_adapter::coffee_usb_ota_poc_record_valid};
 #[cfg(any(
     feature = "watch-host",
     feature = "boot-host",
