@@ -65,7 +65,7 @@ impl Owner {
         true
     }
 
-    pub(super) fn telemetry(
+    pub(crate) fn telemetry(
         &self,
         recipes: &Recipes,
         live: &Live,

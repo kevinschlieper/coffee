@@ -1,9 +1,9 @@
 //! The live pump, calibration, delayed fit and command generation are
-//! one publication. The C lock adapter supplies storage, never its fields.
+//! one publication. Only the Rust machine owner supplies storage.
 use super::*;
 use crate::{
     pump::{Model, learn::Fit},
-    snapshots::{DriveEffects, DriveRun, DriveStop, DriveTelemetry, Live, PumpStatus, Signals},
+    snapshots::{DriveEffects, DriveStop, PumpStatus, Signals},
 };
 
 #[repr(C)]
@@ -25,9 +25,13 @@ pub(crate) struct Owner {
 const _: () = assert!(size_of::<Owner>() == 1288 && align_of::<Owner>() <= 8);
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_drive_start_locked(owner: &mut Owner) {
+unsafe extern "C" fn coffee_drive_start_locked() {
     // SAFETY: initialization runs under the publication lock.
-    unsafe { port::readings::with_link(|link| owner.initialize(link)) }
+    unsafe {
+        crate::machine_adapter::locked(|state| {
+            port::readings::with_link(|link| state.pump.initialize(link))
+        })
+    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -37,10 +41,28 @@ extern "C" fn coffee_drive_init(owner: &mut Owner, link: &mut crate::snapshots::
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_drive_ready_locked(created: bool) -> bool {
+    unsafe { crate::machine_adapter::locked(|state| state.pump.worker_created(created)) }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
 extern "C" fn coffee_drive_worker_created(owner: &mut Owner, created: bool) -> bool {
     owner.worker_created(created)
 }
 
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_drive_idle_locked(input: &Signals, now: u64) -> bool {
+    unsafe {
+        crate::machine_adapter::locked(|state| {
+            state
+                .pump
+                .observe_idle(input, state.status.shot_live.phase, now)
+        })
+    }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_drive_observe_idle(
     owner: &mut Owner,
@@ -85,11 +107,6 @@ impl Owner {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_state(owner: &Owner) -> &State {
-    &owner.drive
-}
-
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 pub(super) unsafe fn status_locked(owner: &Owner, out: &mut MaybeUninit<PumpStatus>) {
     coffee_drive_status(owner, out);
@@ -112,8 +129,7 @@ extern "C" fn coffee_drive_status(owner: &Owner, dest: &mut MaybeUninit<PumpStat
     out.flow_learning_completed_revision = owner.revision;
 }
 
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_drive_command(
+pub(super) fn command(
     owner: &mut Owner,
     command: u8,
     request: &Request,
@@ -207,14 +223,24 @@ extern "C" fn coffee_drive_receipt(
     receipts::coffee_pump_receipt(&mut owner.drive, op, turn, idle)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_telemetry(
-    owner: &Owner,
-    recipes: &crate::brew::recipes::Recipes,
-    live: &Live,
-    signals: &Signals,
-    run: &DriveRun,
-    out: &mut DriveTelemetry,
-) {
-    owner.telemetry(recipes, live, signals, run, out);
+impl Owner {
+    pub(crate) fn steam(&mut self, active: u8) -> bool {
+        command(
+            self,
+            op::STEAM,
+            &Request {
+                active,
+                ..Request::EMPTY
+            },
+            None,
+        )
+    }
+
+    pub(crate) fn project(&self, out: &mut crate::snapshots::Snapshot) {
+        projection::brew(&self.drive, out)
+    }
+
+    pub(crate) fn inlet(&self, out: &mut MaybeUninit<crate::snapshots::Inlet>) {
+        projection::coffee_pump_view(&self.drive, None, None, None, Some(out), None)
+    }
 }

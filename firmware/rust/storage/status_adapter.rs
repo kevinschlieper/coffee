@@ -1,10 +1,7 @@
 //! A caller-owned snapshot. Sample the queue drivers before and after the
 //! data-plane critical section. No reference is kept after returning.
 use super::{health_adapter, log_adapter, resource_adapter};
-use crate::{
-    brew::recipes::Recipes, display, inbox_adapter, snapshots::DataPlaneStatus,
-    transport::capture::history,
-};
+use crate::{display, inbox_adapter, snapshots::DataPlaneStatus, transport::capture::history};
 use core::mem::MaybeUninit;
 
 unsafe extern "C" {
@@ -12,7 +9,6 @@ unsafe extern "C" {
     safe fn coffee_slot_clock() -> u64;
     safe fn coffee_status_shots() -> u32;
     safe fn coffee_status_telemetry() -> u32;
-    fn coffee_status_copy_locked(out: &mut MaybeUninit<DataPlaneStatus>) -> *const Recipes;
 }
 
 #[unsafe(no_mangle)]
@@ -22,20 +18,20 @@ extern "C" fn coffee_data_plane_status(out: Option<&mut MaybeUninit<DataPlaneSta
     };
     let history = history::snapshot();
     let shots = coffee_status_shots();
-    // SAFETY: the driver copies all fields into the caller's slot and
-    // returns the permanent recipe book. Its reference and every owner
-    // borrow end before the data-plane lock is released. The queue
-    // drivers, history lock and clock are outside this section.
+    // SAFETY: every owner is borrowed under the same lock. Only detached
+    // fields reach the caller. Queue drivers and the clock run outside it.
     let status = unsafe {
         coffee_slot_lock(true);
-        let book = &*coffee_status_copy_locked(out);
-        let status = out.assume_init_mut();
+        let status = crate::machine_adapter::locked(|state| {
+            let status = out.write(state.status);
+            let request = &state.recipes.status().request;
+            status.native_request_valid = request.valid;
+            status.native_request_requested_monotonic_us = request.requested_us;
+            status.native_request_shot_id = request.shot_id;
+            status
+        });
         display::panel_status_locked(status);
         status.touch_events_overwritten = display::overwritten_locked();
-        let request = &book.status().request;
-        status.native_request_valid = request.valid;
-        status.native_request_requested_monotonic_us = request.requested_us;
-        status.native_request_shot_id = request.shot_id;
         resource_adapter::snapshot_locked(status);
         health_adapter::snapshot_locked(status);
         inbox_adapter::snapshot_locked(status);

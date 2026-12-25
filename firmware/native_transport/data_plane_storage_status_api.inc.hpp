@@ -7,10 +7,3 @@ extern "C" uint32_t coffee_status_telemetry() {
     auto queue = __atomic_load_n(&s_telemetry_queue, __ATOMIC_ACQUIRE);
     return queue ? uxQueueMessagesWaiting(queue) : 0;
 }
-
-// The book lives for the full boot. The caller only reads it under s_lock.
-extern "C" const ShotRecipes *coffee_status_copy_locked(
-        coffee_data_plane_status_t *out) {
-    *out = s_status;
-    return &s_recipes;
-}

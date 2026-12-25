@@ -1,10 +1,7 @@
 //! The display owner observes machine modes even when the panel sleeps.
 //! Consume events while muted so unmuting never replays old audio.
 use super::model::{BREW, LAST_SHOT_TIMER, SHOT_TIMER};
-use crate::{
-    brew::observations::Observations,
-    snapshots::{Live, MachineSnapshot, Snapshot},
-};
+use crate::snapshots::Snapshot;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 #[repr(u8)]
@@ -42,23 +39,23 @@ pub(super) struct Audio {
 const _: () = assert!(size_of::<Audio>() == 48);
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_panel_sound_locked(
-    observations: &Observations,
-    live: &Live,
-    machine: &MachineSnapshot,
-    runtime: &Snapshot,
-    view: u8,
-    audio: &mut Audio,
-) {
-    let observation = observations.sound(live);
-    audio.timer = machine.timer_state;
-    audio.received = machine.sample_rx_us;
-    audio.known = observation.known;
-    audio.epoch = observation.lifecycle_epoch;
-    audio.extraction = observation.normal_brew_start_us;
-    audio.steam_known = machine.steam_mode_known != 0;
-    audio.steam = machine.steam_mode != 0;
-    audio.source = machine.steam_mode_source;
+unsafe extern "C" fn coffee_panel_sound_locked(runtime: &Snapshot, view: u8, audio: &mut Audio) {
+    // SAFETY: the display worker owns the output and holds the
+    // publication lock for the duration of this detached sample.
+    unsafe {
+        crate::machine_adapter::locked(|state| {
+            let observation = state.readings.sound(&state.status.shot_live);
+            let machine = &state.snapshot;
+            audio.timer = machine.timer_state;
+            audio.received = machine.sample_rx_us;
+            audio.known = observation.known;
+            audio.epoch = observation.lifecycle_epoch;
+            audio.extraction = observation.normal_brew_start_us;
+            audio.steam_known = machine.steam_mode_known != 0;
+            audio.steam = machine.steam_mode != 0;
+            audio.source = machine.steam_mode_source;
+        })
+    };
     let request = &runtime.native_request;
     audio.admission = if view == BREW && request.valid != 0 {
         request.admission_us

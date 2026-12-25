@@ -39,7 +39,6 @@ typedef struct {
 
 #ifdef __cplusplus
 extern "C" {
-const ShotRecipes *coffee_display_recipes_locked(uint64_t *live_start);
 #ifndef ESP_PLATFORM
 bool coffee_display_unchanged(const coffee_display_projection_t *);
 void coffee_display_remember(coffee_display_projection_t *);

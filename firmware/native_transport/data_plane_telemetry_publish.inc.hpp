@@ -16,12 +16,8 @@ void publish_machine_snapshot(TelemetryState *state, uint64_t now,
     auto &brew_input = state->brew_input;
     coffee_telemetry_publish(&state->cycle, &brew_input, &state->meter.view(), &snapshot, now);
     portENTER_CRITICAL(&s_lock);
-    snapshot.shot_history_revision = s_snapshot.shot_history_revision;
-    s_snapshot = snapshot;
-    s_brew_observations.publish_telemetry_input_locked(brew_input, state->cycle->powered_at_us);
-    coffee_drive_request_t steam = {};
-    steam.active = snapshot.steam_mode;
-    const bool reset_pump_target = coffee_drive_command(&s_pump, COFFEE_DRIVE_STEAM, &steam);
+    const bool reset_pump_target = coffee_commit_snapshot_locked(
+        &snapshot, &brew_input, state->cycle->powered_at_us);
     portEXIT_CRITICAL(&s_lock);
     if (reset_pump_target) {
         coffee_uart_startup_prime_cancel();

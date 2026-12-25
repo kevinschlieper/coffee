@@ -34,13 +34,14 @@ fn locked<T>(f: impl FnOnce(&mut Corrections) -> T) -> T {
     result
 }
 
+pub(crate) unsafe fn learning_locked() -> Learning {
+    unsafe { held(|s| s.thermal) }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_learning_read_locked(out: &mut MaybeUninit<Learning>) {
-    unsafe {
-        held(|s| {
-            out.write(s.thermal);
-        })
-    }
+    out.write(unsafe { learning_locked() });
 }
 
 #[cfg(any(feature = "machine-host", target_arch = "xtensa"))]

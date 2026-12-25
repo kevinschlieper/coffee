@@ -35,7 +35,7 @@ pub(super) fn select_interface(mode: u8, idle_generation: u32) -> bool {
         let (pump, _, shot, _) = access.parts();
         if shot.phase != LIVE_IDLE
             || pump.worker_created == 0
-            || !owner::coffee_drive_command(pump, op::QUEUE_INTERFACE, &request, None)
+            || !owner::command(pump, op::QUEUE_INTERFACE, &request, None)
         {
             return false;
         }
@@ -79,7 +79,7 @@ pub(super) fn failed(shot_id: Id, revision: u32) {
         revision,
         ..Request::EMPTY
     };
-    owner::coffee_drive_command(Access::enter().parts().0, op::STOP_FAILED, &request, None);
+    owner::command(Access::enter().parts().0, op::STOP_FAILED, &request, None);
 }
 
 pub(super) fn manual(shot_id: Id, revision: u32, percent: Option<u32>) -> bool {
@@ -96,7 +96,7 @@ pub(super) fn manual(shot_id: Id, revision: u32, percent: Option<u32>) -> bool {
         ..Request::EMPTY
     };
     let mut effects = DriveEffects::EMPTY;
-    let accepted = owner::coffee_drive_command(
+    let accepted = owner::command(
         Access::enter().parts().0,
         command,
         &request,
@@ -163,7 +163,7 @@ pub(crate) fn release() {
         let mut access = Access::enter();
         let (pump, recipes, _, _) = access.parts();
         recipes.finish_request();
-        owner::coffee_drive_command(pump, op::RELEASE, &Request::EMPTY, None)
+        owner::command(pump, op::RELEASE, &Request::EMPTY, None)
     };
     if wake {
         notify();
@@ -176,7 +176,7 @@ pub(crate) fn flush(active: bool) -> bool {
         active: active.into(),
         ..Request::EMPTY
     };
-    let wake = owner::coffee_drive_command(Access::enter().parts().0, op::FLUSH, &request, None);
+    let wake = owner::command(Access::enter().parts().0, op::FLUSH, &request, None);
     if wake {
         notify();
     }

@@ -34,7 +34,7 @@ static bool locked;
 #ifdef REFERENCE
 static coffee_pump_strength_state_t s_pump_strength;
 #else
-static PumpOwner s_pump;
+#include "machine_fixture.hpp"
 static auto &s_pump_strength = s_pump.state;
 #endif
 static coffee_pump_link_status_t s_pump_link_status;
@@ -119,14 +119,10 @@ struct Observations {
     BrewObservationPumpGate pump_gate_locked(unsigned) const { return {sample(), false}; }
 } s_brew_observations;
 #else
-extern "C" void coffee_brew_enter(coffee_brew_access_t *access) {
-    static ShotRecipes recipes;
-    static BrewObservationOwner observations;
-    static coffee_shot_live_summary_t live;
+extern "C" void coffee_brew_enter() {
     portENTER_CRITICAL(nullptr);
-    observations.publish_telemetry_input_locked(sample(), 0);
-    live.phase = s_pump_strength.shot_active ? COFFEE_SHOT_LIVE_MACHINE : COFFEE_SHOT_LIVE_IDLE;
-    *access = {&s_pump, &recipes, &live, &observations};
+    s_brew_observations.publish_telemetry_input_locked(sample(), 0);
+    s_status.shot_live.phase = s_pump_strength.shot_active ? COFFEE_SHOT_LIVE_MACHINE : COFFEE_SHOT_LIVE_IDLE;
 }
 
 extern "C" void coffee_brew_leave() { portEXIT_CRITICAL(nullptr); }

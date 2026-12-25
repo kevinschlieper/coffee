@@ -34,7 +34,7 @@ class StorageFailureDiagnosticTests(unittest.TestCase):
         sqlite_dir = stage(SQLITE_STAGE)
         source = read_native_source("data_plane.cpp")
         drivers = "\n".join((
-            extract_function(source, 'extern "C" void coffee_failure_shots('),
+            extract_function(source, 'extern "C" uint32_t coffee_status_shots('),
             extract_function(source, 'extern "C" bool coffee_failure_volume('),
         ))
         harness = r'''#include "data_plane.h"
@@ -55,7 +55,7 @@ typedef FakeQueue *QueueHandle_t;
 static int s_lock;
 #define portENTER_CRITICAL(lock) assert(++*(lock) == 1)
 #define portEXIT_CRITICAL(lock) assert(--*(lock) == 0)
-coffee_data_plane_status_t s_status = {};
+#include "../../tools/native_transport/machine_fixture.hpp"
 extern "C" void coffee_test_storage_failure(void *, int);
 #include "shot_storage.hpp"
 ShotStorage storage = {};

@@ -141,8 +141,6 @@ struct TelemetryInput {
 QueueHandle_t s_telemetry_queue = nullptr;
 QueueHandle_t s_shot_event_queue = nullptr;
 QueueHandle_t s_shot_job_queue = nullptr;
-ShotRecipes s_recipes;
-PumpOwner s_pump;
 QueueHandle_t s_log_queue = nullptr;
 QueueHandle_t s_ota_queue = nullptr;
 TaskHandle_t s_pump_strength_task = nullptr;
@@ -171,8 +169,6 @@ void pump_strength_notify_worker() {
     if (task != nullptr) xTaskNotifyGive(task);
 }
 
-coffee_data_plane_status_t s_status = {};
-coffee_machine_snapshot_t s_snapshot = {};
 // Bulk event records live in PSRAM; s_lock remains internal for synchronization.
 // Opaque crypto driver context for the storage worker.
 mbedtls_sha256_context s_usb_ota_poc_receive_hash = {};
@@ -211,7 +207,6 @@ InternalHeapSample internal_heap_sample() {
 
 #include "data_plane_display_temperature_profile.inc.hpp"
 #include "data_plane_telemetry_state.inc.hpp"
-#include "data_plane_brew_pump_observations.inc.hpp"
 #include "data_plane_telemetry_shot_lifecycle.inc.hpp"
 #include "data_plane_telemetry_cleaning_state.inc.hpp"
 #include "data_plane_telemetry_handoffs.inc.hpp"
@@ -254,7 +249,7 @@ extern "C" void coffee_start_heap(InternalHeapSample *out) {
 
 extern "C" void coffee_start_initialize() {
     portENTER_CRITICAL(&s_lock);
-    coffee_drive_start_locked(&s_pump);
+    coffee_drive_start_locked();
     portEXIT_CRITICAL(&s_lock);
 }
 
@@ -283,8 +278,7 @@ extern "C" void coffee_start_bind(void *events, void *jobs, void *logs, void *ot
     s_log_queue = static_cast<QueueHandle_t>(logs);
     s_ota_queue = static_cast<QueueHandle_t>(ota);
     portENTER_CRITICAL(&s_lock);
-    coffee_boot_bind_locked(&s_snapshot, &s_status, &s_brew_observations,
-                            &s_pump, &s_recipes, kShotEventQueueDepth, now_us());
+    coffee_boot_bind_locked(kShotEventQueueDepth, now_us());
     portEXIT_CRITICAL(&s_lock);
 }
 
@@ -349,7 +343,7 @@ extern "C" void *coffee_start_pump() {
 extern "C" bool coffee_start_pump_ready(void *task) {
     portENTER_CRITICAL(&s_lock);
     s_pump_strength_task = static_cast<TaskHandle_t>(task);
-    const bool wake = coffee_drive_worker_created(&s_pump, task != nullptr);
+    const bool wake = coffee_drive_ready_locked(task != nullptr);
     portEXIT_CRITICAL(&s_lock);
     return wake;
 }
@@ -371,7 +365,7 @@ extern "C" void coffee_wake_give(void) {
 
 extern "C" uint8_t coffee_wake_phase(void) {
     portENTER_CRITICAL(&s_lock);
-    const uint8_t phase = s_status.shot_live.phase;
+    const uint8_t phase = coffee_live_phase_locked();
     portEXIT_CRITICAL(&s_lock);
     return phase;
 }

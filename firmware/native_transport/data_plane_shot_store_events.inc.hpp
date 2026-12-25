@@ -1,10 +1,3 @@
-// Both fields are copied under the data-plane lock. The storage owner
-// wakes the UI after the lock is released.
-extern "C" void coffee_storage_history(uint32_t revision) {
-    s_status.shot_history_revision = revision;
-    s_snapshot.shot_history_revision = revision;
-}
-
 extern "C" const char *coffee_storage_detail(const coffee_shot_store_t *store) {
     return store->error;
 }

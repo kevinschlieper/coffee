@@ -81,8 +81,7 @@ extern "C" int coffee_touch_service(uint8_t command, coffee_touch_turn_t *turn) 
 
 const coffee_touch_driver_t touch_driver = {coffee_touch_service};
 
-extern "C" void coffee_panel_sound_locked(const BrewObservationOwner *,
-    const coffee_shot_live_summary_t *, const coffee_machine_snapshot_t *,
+extern "C" void coffee_panel_sound_locked(
     const coffee_brew_runtime_snapshot_t *, uint8_t, coffee_display_timing::Audio *);
 
 #include "display_render.hpp"
@@ -182,8 +181,7 @@ extern "C" void *coffee_panel_service(void *workspace,
         break;
     case Operation::SoundSample:
         portENTER_CRITICAL(&s_lock);
-        coffee_panel_sound_locked(&s_brew_observations, &s_status.shot_live, &s_snapshot,
-                                  &render_state->input, render_state->frame.view, &turn->audio);
+        coffee_panel_sound_locked(&render_state->input, render_state->frame.view, &turn->audio);
         portEXIT_CRITICAL(&s_lock);
         turn->audio.now = now_us();
         break;

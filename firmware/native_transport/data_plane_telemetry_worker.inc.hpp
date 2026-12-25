@@ -50,8 +50,7 @@ void pump_strength_startup_gate_notify(TelemetryState *state) {
     if (state == nullptr) return;
     const uint64_t at_us = now_us();
     portENTER_CRITICAL(&s_lock);
-    const bool became_safe = coffee_drive_observe_idle(
-        &s_pump, &state->brew_input, s_status.shot_live.phase, at_us);
+    const bool became_safe = coffee_drive_idle_locked(&state->brew_input, at_us);
     portEXIT_CRITICAL(&s_lock);
     if (became_safe) pump_strength_notify_worker();
 }

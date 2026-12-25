@@ -59,7 +59,7 @@ static const int NVS_READONLY = 0;
 static std::mutex s_lock;
 #define portENTER_CRITICAL(mux) ((mux)->lock())
 #define portEXIT_CRITICAL(mux) ((mux)->unlock())
-coffee_machine_snapshot_t s_snapshot = {};
+#include "../../tools/native_transport/machine_fixture.hpp"
 bool s_started = false;
 #define coffee_data_plane_started() s_started
 extern "C" const char *coffee_target_restore();

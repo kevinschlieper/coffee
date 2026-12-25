@@ -17,13 +17,8 @@ void publish_shot_live_status(TelemetryState *state) {
 
     portENTER_CRITICAL(&s_lock);
     coffee_pressure_read_locked(&pressure);
-    auto run = s_brew_observations.drive_run_locked();
-    run.observing = state->cycle->run.run_active;
-    run.observed_generation = state->cycle->run.run_generation;
-    run.observed_epoch = state->cycle->run.lifecycle_epoch;
-    run.native_timer = state->cycle->native_shot_timer_owned;
-    run.at = captured_us;
-    coffee_drive_telemetry(&s_pump, &s_recipes, &shot_live, &state->brew_input, &run, &pump);
+    coffee_drive_project_locked(&state->cycle, &shot_live, &state->brew_input,
+                                captured_us, &pump);
     portEXIT_CRITICAL(&s_lock);
 
     coffee_pressure_status_refresh(&pressure, captured_us);
@@ -35,34 +30,12 @@ void publish_shot_live_status(TelemetryState *state) {
         &state->brew_input, &shot_live, &pump, &scale_sample);
 
     portENTER_CRITICAL(&s_lock);
-    BrewObservationPublicationChanges changes =
-        s_brew_observations.publish_live_state_locked(s_status,
-            state->brew_input,
-            shot_live, captured_us, pressure, scale_sample,
-            machine_stop_observed, pump.stop, pump.complete);
-    s_status.scale_pending_capacity = COFFEE_SHOT_PENDING_SCALE_EVENTS;
-    s_status.scale_pending_depth = backlog.scale_depth;
-    s_status.scale_pending_high_water = backlog.scale_high_water;
-    s_status.scale_pending_dropped = backlog.scale_dropped;
-    s_status.pressure_pending_capacity = COFFEE_SHOT_PENDING_PRESSURE_EVENTS;
-    s_status.pressure_pending_depth = backlog.pressure_depth;
-    s_status.pressure_pending_high_water = backlog.pressure_high_water;
-    s_status.pressure_pending_dropped = backlog.pressure_dropped;
-    if (prepared_ok) {
-        s_brew_observations.publish_stop_input_locked(&prepared,
-            state->cycle->run.run_generation,
-            state->cycle->run.lifecycle_epoch, scale_publication_us, &changes);
-    }
-    if (state->brew_input.timer_state == COFFEE_MACHINE_TIMER_CLEANING ||
-        (!pump.shot_active && shot_live.phase != COFFEE_SHOT_LIVE_MACHINE)) {
-        coffee_recipes_update(&s_recipes, COFFEE_BOOK_CLEAR_LIVE);
-    }
+    const bool wake = coffee_commit_live_locked(&state->brew_input, &shot_live,
+        captured_us, &pressure, &scale_sample, machine_stop_observed,
+        &pump, &backlog, prepared_ok ? &prepared : nullptr, &observed,
+        scale_publication_us);
     portEXIT_CRITICAL(&s_lock);
-    if (changes.observation_changed ||
-        (changes.scale_changed &&
-         (shot_live.phase == COFFEE_SHOT_LIVE_MACHINE ||
-          shot_live.phase == COFFEE_SHOT_LIVE_TAIL)))
-        coffee_data_plane_control_owner_wake();
+    if (wake) coffee_data_plane_control_owner_wake();
 
     coffee_cycle_timer(&state->bookoo_timer_phase, &state->cycle,
                        &shot_live, &pump, captured_us);

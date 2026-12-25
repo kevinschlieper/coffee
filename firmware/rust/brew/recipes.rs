@@ -12,6 +12,8 @@ use crate::snapshots::{PumpDecision, RecipeEvent};
 use crate::snapshots::{Recipe, RecipeSlot, RecipeStatus, Request, Snapshot};
 
 include!(concat!(env!("OUT_DIR"), "/recipe_commands.rs"));
+#[cfg(not(target_arch = "xtensa"))]
+pub(crate) const FIXTURE_BYTES: usize = STORAGE_BYTES;
 pub(super) type Id = [u8; ID_BYTES];
 
 #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
@@ -234,6 +236,7 @@ impl Recipes {
         &self.selected.recipe
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
     pub(crate) fn finish_request(&mut self) {
         self.status.request.valid = 0;
     }
@@ -428,18 +431,11 @@ impl Recipes {
         &self.selected.recipe
     }
 
-    pub(super) fn update(&mut self, op: u8) -> bool {
-        match op {
-            FINISH => self.finish_request(),
-            CLEAR_LIVE => {
-                if self.status.live_valid != 0 {
-                    self.status.live_valid = 0;
-                    self.live.recipe = Recipe::EMPTY;
-                }
-            }
-            _ => return false,
+    pub(super) fn clear_live(&mut self) {
+        if self.status.live_valid != 0 {
+            self.status.live_valid = 0;
+            self.live.recipe = Recipe::EMPTY;
         }
-        true
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "record-host"))]

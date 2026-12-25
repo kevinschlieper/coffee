@@ -7,22 +7,45 @@
 
 #include <string.h>
 
+#include "recorder_commands.h"
 #include "pump_commands.h"
 
-struct PumpOwner;
-class ShotRecipes;
-extern "C" void coffee_drive_telemetry(const PumpOwner *, const ShotRecipes *,
-    const coffee_shot_live_summary_t *, const coffee_brew_input_t *,
-    const coffee_drive_run_t *, coffee_drive_telemetry_t *);
-
-using BrewObservationPublicationChanges = coffee_observation_changes_t;
 using BrewObservationStopRun = coffee_observation_run_t;
+extern "C" {
+void coffee_boot_bind_locked(uint32_t capacity, uint64_t now);
+bool coffee_observe_prepare(coffee_stop_input_snapshot_t *, const BrewObservationStopRun *,
+    const coffee_brew_input_t *, const coffee_shot_live_summary_t *,
+    const coffee_drive_telemetry_t *, const coffee_shot_stop_scale_sample_t *);
+void coffee_signals_locked(coffee_brew_input_t *);
+void coffee_machine_locked(coffee_machine_snapshot_t *);
+void coffee_brew_snapshot_locked(coffee_brew_runtime_snapshot_t *);
+void coffee_request_locked(coffee_brew_request_snapshot_t *);
+bool coffee_observation_changed(uint32_t);
+uint8_t coffee_live_phase_locked();
+void coffee_run_begin_locked(uint32_t, uint64_t, uint32_t);
+bool coffee_run_invalidate_locked(uint32_t);
+void coffee_run_copy_locked(coffee_observation_run_t *);
+bool coffee_stop_copy_locked(uint32_t, coffee_stop_input_snapshot_t *);
+bool coffee_completion_locked(uint32_t, coffee_shot_completed_summary_t *);
+bool coffee_drive_idle_locked(const coffee_brew_input_t *, uint64_t);
+void coffee_drive_project_locked(const CoffeeCycle *, const coffee_shot_live_summary_t *,
+    const coffee_brew_input_t *, uint64_t, coffee_drive_telemetry_t *);
+bool coffee_commit_live_locked(const coffee_brew_input_t *, const coffee_shot_live_summary_t *,
+    uint64_t, const coffee_pressure_status_t *, const coffee_shot_stop_scale_sample_t *,
+    bool, const coffee_drive_telemetry_t *, const coffee_shot_backlog_t *,
+    coffee_stop_input_snapshot_t *, const coffee_observation_run_t *, uint64_t);
+bool coffee_commit_snapshot_locked(coffee_machine_snapshot_t *, const coffee_brew_input_t *, uint64_t);
+void coffee_thermal_input_locked(coffee_drive_inlet_t *, coffee_thermal_reading_t *);
+}
+
+#ifndef ESP_PLATFORM
+// Only isolated host traces initialize individual observations.
+struct PumpOwner;
+using BrewObservationPublicationChanges = coffee_observation_changes_t;
 
 struct BrewObservationOwner;
 extern "C" {
 bool coffee_drive_observe_idle(PumpOwner *, const coffee_brew_input_t *, uint8_t, uint64_t);
-void coffee_boot_bind_locked(coffee_machine_snapshot_t *, coffee_data_plane_status_t *,
-    BrewObservationOwner *, PumpOwner *, ShotRecipes *, uint32_t capacity, uint64_t now);
 void coffee_observe_input(BrewObservationOwner *, const coffee_brew_input_t *, uint64_t);
 void coffee_observe_signals(const BrewObservationOwner *, coffee_brew_input_t *);
 void coffee_observe_projection(const BrewObservationOwner *, const coffee_shot_live_summary_t *,
@@ -35,29 +58,18 @@ void coffee_observe_live(BrewObservationOwner *, coffee_shot_live_summary_t *,
 uint32_t coffee_observe_begin(BrewObservationOwner *, uint32_t, uint64_t, uint32_t);
 uint32_t coffee_observe_invalidate(BrewObservationOwner *, uint32_t);
 void coffee_observe_run(const BrewObservationOwner *, BrewObservationStopRun *);
-bool coffee_observe_prepare(coffee_stop_input_snapshot_t *, const BrewObservationStopRun *,
-    const coffee_brew_input_t *, const coffee_shot_live_summary_t *,
-    const coffee_drive_telemetry_t *, const coffee_shot_stop_scale_sample_t *);
 void coffee_observe_publish(BrewObservationOwner *, coffee_stop_input_snapshot_t *,
     uint32_t, uint32_t, uint64_t, BrewObservationPublicationChanges *);
 bool coffee_observe_stop(const BrewObservationOwner *, uint32_t, coffee_stop_input_snapshot_t *);
 bool coffee_observe_flow(const BrewObservationOwner *, uint64_t, int32_t *, uint64_t *);
 }
 
-// All access to the Rust publication requires s_lock. Its backing ends
-// before the atomic epoch hint read by telemetry outside the lock.
 struct BrewObservationOwner {
 private:
     [[maybe_unused]] alignas(8) uint8_t bytes[sizeof(coffee_brew_input_t) +
         sizeof(coffee_brew_pump_measurements_t) + sizeof(coffee_stop_input_cache_t) + sizeof(uint64_t)] = {};
-    uint32_t stop_input_epoch_hint = 0U;
 
 public:
-#ifdef ESP_PLATFORM
-    BrewObservationOwner() = default;
-    BrewObservationOwner(const BrewObservationOwner &) = delete;
-    BrewObservationOwner &operator=(const BrewObservationOwner &) = delete;
-#endif
     void reset_brew_input_locked() { coffee_observe_input(this, nullptr, 0); }
 
     void publish_telemetry_input_locked(const coffee_brew_input_t &input, uint64_t powered_at_us) {
@@ -106,13 +118,11 @@ public:
     }
 
     void begin_stop_input_run_locked(uint32_t generation, uint64_t at, uint32_t cutoff) {
-        const auto epoch = coffee_observe_begin(this, generation, at, cutoff);
-        __atomic_store_n(&stop_input_epoch_hint, epoch, __ATOMIC_RELEASE);
+        (void)coffee_observe_begin(this, generation, at, cutoff);
     }
 
     bool invalidate_stop_input_run_locked(uint32_t generation) {
         const auto epoch = coffee_observe_invalidate(this, generation);
-        if (epoch) __atomic_store_n(&stop_input_epoch_hint, epoch, __ATOMIC_RELEASE);
         return epoch != 0;
     }
 
@@ -121,7 +131,7 @@ public:
     }
 
     bool stop_input_epoch_changed(uint32_t epoch) const {
-        return __atomic_load_n(&stop_input_epoch_hint, __ATOMIC_ACQUIRE) != epoch;
+        return coffee_observation_changed(epoch);
     }
 
     BrewObservationStopRun stop_input_run_locked() const {
@@ -134,4 +144,5 @@ public:
         return coffee_observe_flow(this, now, flow, at);
     }
 };
+#endif
 #endif

@@ -802,14 +802,15 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 bool coffee_identity_matches_locked(const char *expected);
-void coffee_identity_copy_locked(char runtime[COFFEE_SHOT_RUNTIME_BYTES]);
 bool coffee_wake_request_locked(const char *expected, uint8_t seconds,
     uint64_t now, bool started);
 #ifndef ESP_PLATFORM
 void coffee_panel_power(bool awake);
 bool coffee_wake_take_locked(uint64_t *deadline);
 #endif
+#ifndef ESP_PLATFORM
 void coffee_learning_read_locked(coffee_temperature_learning_runtime_status_t *);
+#endif
 }
 #endif
 
@@ -1037,7 +1038,7 @@ bool coffee_data_plane_pump_flow_learning_commit(const char *shot_id,
 // Caller holds the data-plane lock. Both target outputs are optional.
 // The return value indicates a brew profile installed by the workspace.
 bool coffee_target_read(float *brew, float *steam);
-bool coffee_target_profile(float celsius, bool steam, float *steam_mirror);
+bool coffee_target_profile(float celsius, bool steam);
 uint32_t coffee_target_begin(float celsius, bool started, uint8_t **retired);
 
 bool coffee_data_plane_job(uint32_t job_id, coffee_data_job_t *job);

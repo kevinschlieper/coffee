@@ -32,7 +32,6 @@ DATA_PLANE_OWNER_FILES = {
     "telemetry": (
         "data_plane_display_temperature_profile.inc.hpp",
         "data_plane_telemetry_state.inc.hpp",
-        "data_plane_brew_pump_observations.inc.hpp",
         "data_plane_telemetry_shot_lifecycle.inc.hpp",
         "data_plane_telemetry_cleaning_state.inc.hpp",
         "data_plane_telemetry_cleaning_edges.inc.hpp",
@@ -52,7 +51,6 @@ DATA_PLANE_OWNER_FILES = {
     ),
     "brew": (
         "data_plane_telemetry_state.inc.hpp",
-        "data_plane_brew_pump_observations.inc.hpp",
         "data_plane_telemetry_shot_lifecycle.inc.hpp",
         "data_plane_telemetry_cleaning_state.inc.hpp",
         "data_plane_telemetry_handoffs.inc.hpp",
@@ -64,13 +62,11 @@ DATA_PLANE_OWNER_FILES = {
     ),
     "pump": (
         "data_plane_telemetry_state.inc.hpp",
-        "data_plane_brew_pump_observations.inc.hpp",
         "data_plane_pump_live_projection.inc.hpp",
         "data_plane_pump_owner.inc.hpp",
     ),
     "flow": (
         "data_plane_telemetry_state.inc.hpp",
-        "data_plane_brew_pump_observations.inc.hpp",
         "data_plane_telemetry_dispatch.inc.hpp",
         "data_plane_telemetry_queue_drops.inc.hpp",
         "data_plane_pump_live_projection.inc.hpp",

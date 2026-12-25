@@ -108,7 +108,7 @@ impl State {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub(super) extern "C" fn coffee_pump_view(
     s: &State,
     view: Option<&mut MaybeUninit<DriveView>>,
@@ -152,8 +152,7 @@ pub(super) extern "C" fn coffee_pump_view(
     }
 }
 
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_pump_project(s: &State, snapshot: &mut Snapshot) {
+pub(super) fn brew(s: &State, snapshot: &mut Snapshot) {
     if snapshot.pump_recipe.valid == 0 || snapshot.pump_recipe.profile_kind != 1 {
         s.project(&mut snapshot.pump_decision);
     }

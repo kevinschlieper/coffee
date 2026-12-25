@@ -43,7 +43,7 @@ extern "C" void coffee_uart_wake_stop(bool) {}
 '''
 
 
-def telemetry_test_prelude(observation_owner=False):
+def telemetry_test_prelude():
     headers = (
         '#include "data_plane.h"',
         '#include "brew_observations.hpp"',
@@ -71,24 +71,18 @@ void coffee_brew_runtime_status(coffee_brew_status_t *status) {
     *status = {};
 }
 int s_lock = 0;
-coffee_data_plane_status_t s_status = {};
-[[maybe_unused]] static PumpOwner s_pump;
+#include "../../tools/native_transport/machine_fixture.hpp"
 void pump_strength_notify_worker() {}
 extern "C" void coffee_uart_startup_prime_cancel() {}
-coffee_machine_snapshot_t s_snapshot = {};
 uint32_t s_display_generation = 0;
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-ShotRecipes s_recipes;
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) ((void)(lock))
 uint64_t now_us() { return 1000; }
 '''
-    observation_declaration = (
-        "BrewObservationOwner s_brew_observations = {};\n"
-        if observation_owner else "")
     return ("\n".join(headers) + "\nconstexpr uint32_t kFreshMs = COFFEE_TELEMETRY_FRESH_MS;\n"
-            + observation_declaration + declarations)
+            + declarations)
 
 
 def proxy_profile():
@@ -2018,8 +2012,7 @@ int s_lock = 0;
 int owner_mux = 0, pipeline_mux = 0;
 #define BLE_HS_ETIMEOUT 13
 #include "scale_session.h"
-coffee_data_plane_status_t s_status = {};
-BrewObservationOwner s_brew_observations = {};
+#include "../../tools/native_transport/machine_fixture.hpp"
 #include "display_rotation_state.hpp"
 #include "machine_event_psram.hpp"
 StaticSemaphore_t s_control_owner_wakeup_storage = {};
@@ -2448,7 +2441,7 @@ int main() {
             stop_helper_start)
         history_code = (source[state_start:state_end] +
             "\n" + source[stop_helper_start:stop_helper_end])
-        witness = telemetry_test_prelude(observation_owner=True) + history_code + '''
+        witness = telemetry_test_prelude() + history_code + '''
 int main() {
     TelemetryState timer_probe = {};
     coffee_shot_live_summary_t timer_live = {};
@@ -4487,9 +4480,7 @@ struct TelemetryBrewLifecycleInput {
     uint64_t at_us;
 };
 int s_lock = 0;
-coffee_data_plane_status_t s_status = {};
-BrewObservationOwner s_brew_observations = {};
-[[maybe_unused]] static PumpOwner s_pump;
+#include "../../tools/native_transport/machine_fixture.hpp"
 uint32_t cache_lock_entries = 0;
 ''' + STOP_INPUT_PORT + r'''
 void test_port_enter(int *) { ++cache_lock_entries; }
@@ -5524,8 +5515,7 @@ int main() {
         source = read_native_source("data_plane.cpp")
         state_start = source.index("struct TelemetryState {")
         state_end = source.index("\nvoid telemetry_cleaning_qualification_advance", state_start)
-        state_code = source[state_start:state_end].replace(
-            "static BrewObservationOwner s_brew_observations = {};", "")
+        state_code = source[state_start:state_end]
         publisher_start = source.index("void publish_shot_live_status(")
         publisher_end = source.index(
             "\nconstexpr int kPumpStrengthTaskStackBytes", publisher_start)
@@ -5564,12 +5554,9 @@ extern "C" bool coffee_ble_output_stop_snapshot(
     return true;
 }
 int s_lock = 0;
-coffee_data_plane_status_t s_status = {};
-BrewObservationOwner s_brew_observations = {};
+#include "../../tools/native_transport/machine_fixture.hpp"
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-ShotRecipes s_recipes;
-[[maybe_unused]] static PumpOwner s_pump;
 ''' + STOP_INPUT_PORT + r'''
 int hook_mode = 0;
 int hook_entries = 0;
@@ -5909,9 +5896,7 @@ int main() {
 #include <cstdint>
 ''' + STOP_INPUT_PORT + r'''
 int s_lock = 0;
-coffee_data_plane_status_t s_status = {};
-BrewObservationOwner s_brew_observations = {};
-[[maybe_unused]] static PumpOwner s_pump;
+#include "../../tools/native_transport/machine_fixture.hpp"
 bool lose_authority_during_read = false;
 extern "C" void coffee_data_plane_control_owner_wake(void) {}
 uint64_t now_us() {
@@ -6073,9 +6058,7 @@ int main() {
 #include <climits>
 void coffee_data_plane_control_owner_wake() {}
 int s_lock = 0;
-coffee_data_plane_status_t s_status = {};
-BrewObservationOwner s_brew_observations = {};
-coffee_machine_snapshot_t s_snapshot = {};
+#include "../../tools/native_transport/machine_fixture.hpp"
 bool publish_during_clock_read = false;
 bool interleave_run_invalidate = false;
 bool inside_run_invalidate = false;
@@ -6133,7 +6116,7 @@ int main() {
     assert(snapshot.timer_state == COFFEE_MACHINE_TIMER_WARMING);
     assert(s_snapshot.sensor_temperature_c == 99.0f);
 
-    assert(coffee_target_profile(142.5f, true, nullptr));
+    assert(coffee_target_profile(142.5f, true));
     s_snapshot.steam_mode_known = true;
     s_snapshot.steam_mode = true;
     s_snapshot.steam_mode_on_us = 800;
@@ -6145,7 +6128,7 @@ int main() {
     assert(steam_snapshot.display_offset_c == 0.0f);
     assert(steam_snapshot.steam_mode_on_us == 800);
     assert(steam_snapshot.timer_state == COFFEE_MACHINE_TIMER_READY);
-    assert(coffee_target_profile(140.0f, true, nullptr));
+    assert(coffee_target_profile(140.0f, true));
     assert(coffee_data_plane_snapshot(&steam_snapshot));
     assert(steam_snapshot.timer_state == COFFEE_MACHINE_TIMER_COOLING);
     s_snapshot.sample_rx_us = 0;
@@ -6835,7 +6818,7 @@ static portMUX_TYPE s_lock = 0;
 #define portEXIT_CRITICAL(lock) ((void)(lock))
 static bool s_started = true;
 extern "C" bool coffee_data_plane_started(void) { return s_started; }
-[[maybe_unused]] static PumpOwner s_pump;
+#include "../../tools/native_transport/machine_fixture.hpp"
 static void pump_strength_notify_worker() {}
 static uint64_t g_now = 100000;
 uint64_t now_us() { return g_now; }

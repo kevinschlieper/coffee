@@ -65,11 +65,8 @@ static const int pdTRUE = 1;
 static void *s_telemetry_queue = &queue;
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-ShotRecipes s_recipes;
+#include "../../tools/native_transport/machine_fixture.hpp"
 #include "brew_pump_decision.hpp"
-static PumpOwner s_pump;
-static coffee_data_plane_status_t s_status;
-static BrewObservationOwner s_brew_observations;
 struct RecorderEventQueue {
     coffee_shot_event_t events[512];
     uint16_t count;
@@ -149,7 +146,7 @@ static const coffee_shot_event_t &last_stop() {
 ''' + guard + "\n" + machine_stop + "\n" + \
     egress_gap + r'''
 int main(void) {
-    coffee_identity_bind_locked(nullptr,"runtime-test","profile-test","firmware-test",nullptr);
+    coffee_identity_bind_locked("runtime-test","profile-test","firmware-test",nullptr);
     strcpy(s_recipes.seed_selected().recipe.id, "recipe-at-request");
     s_recipes.seed_selected().recipe.revision = 7;
     s_recipes.seed_selected().recipe.target_temperature_c = 93.0f;
@@ -742,10 +739,7 @@ int main(void) {
 static int s_lock;
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-ShotRecipes s_recipes;
-[[maybe_unused]] static PumpOwner s_pump;
-coffee_data_plane_status_t s_status = {};
-BrewObservationOwner s_brew_observations = {};
+#include "../../tools/native_transport/machine_fixture.hpp"
 static coffee_brew_status_t s_runtime_status;
 #define portENTER_CRITICAL(lock) do { (void)(lock); } while (0)
 #define portEXIT_CRITICAL(lock) do { (void)(lock); } while (0)

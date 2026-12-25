@@ -568,15 +568,12 @@ static unsigned notifications = 0;
 static uint64_t fake_now_us = 2000000;
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-ShotRecipes s_recipes;
+#include "../../tools/native_transport/machine_fixture.hpp"
 #include "brew_pump_decision.hpp"
 #include "brew_observations.hpp"
 #include "coffee_text.h"
-static PumpOwner s_pump;
-static BrewObservationOwner s_brew_observations;
 static int queue_token = 0;
 QueueHandle_t s_shot_event_queue = &queue_token;
-coffee_data_plane_status_t s_status = {};
 coffee_shot_event_t queued_event = {};
 static unsigned queued_events = 0;
 #define pdTRUE 1
@@ -631,14 +628,14 @@ static void fill_boundary(char *destination, size_t capacity, char value) {
     destination[capacity - 1] = '\0';
 }
 static void set_short_metadata() {
-    coffee_identity_bind_locked(nullptr, "runtime-short", "profile-short", "firmware-short", nullptr);
+    coffee_identity_bind_locked("runtime-short", "profile-short", "firmware-short", nullptr);
 }
 static void reset_fixture() {
     s_recipes.seed_selected() = {};
     s_recipes.seed_requested() = {};
     s_recipes.seed_live() = {};
     s_recipes.seed_status() = {};
-    coffee_identity_bind_locked(nullptr, nullptr, nullptr, nullptr, nullptr);
+    coffee_identity_bind_locked(nullptr, nullptr, nullptr, nullptr);
     coffee_pump_strength_init(&s_pump.state);
     coffee_pump_strength_worker_available(&s_pump.state, true, nullptr);
     s_pump.stop = {};
@@ -693,7 +690,7 @@ int main() {
     fill_boundary(runtime, sizeof(runtime), 'r');
     fill_boundary(firmware, sizeof(firmware), 'f');
     fill_boundary(profile, sizeof(profile), 'p');
-    coffee_identity_bind_locked(nullptr, runtime, profile, firmware, nullptr);
+    coffee_identity_bind_locked(runtime, profile, firmware, nullptr);
     assert(!coffee_identity_matches_locked(runtime));
     coffee_shot_start_t selected = {};
     assert(coffee_record_start(1234567, &selected));
@@ -2452,16 +2449,13 @@ int main(int argc, char **argv) {
 #include <cstring>
 struct BrewPumpDecisionScratch;
 int s_lock = 0;
-coffee_data_plane_status_t s_status = {};
-BrewObservationOwner s_brew_observations = {};
-[[maybe_unused]] static PumpOwner s_pump;
+#include "../../tools/native_transport/machine_fixture.hpp"
 uint32_t control_owner_wake_calls = 0;
 extern "C" void coffee_data_plane_control_owner_wake(void) {
     ++control_owner_wake_calls;
 }
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-ShotRecipes s_recipes;
 uint64_t current_now_us = 0;
 uint64_t now_us() { return current_now_us; }
 unsigned pump_notifications = 0;

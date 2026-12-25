@@ -252,16 +252,13 @@ static void publish_frame(uint16_t color) {
     assert(coffee_data_plane_display_ui_submit_for_geometry(commands, 1, nullptr, 0));
     coffee_layout_parse_end();
 }
-static coffee_machine_snapshot_t s_snapshot = {};
+#include "../../tools/native_transport/machine_fixture.hpp"
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-ShotRecipes s_recipes;
 static coffee_pressure_status_t s_pressure_status = {};
 static coffee_pump_strength_status_t s_pump_strength_status = {};
 static time_t g_wall_time = 1765756800; // 01:00 Berlin in winter.
 static bool g_advance_to_morning = false;
-static BrewObservationOwner s_brew_observations = {};
-static coffee_data_plane_status_t s_status = {};
 static int *s_telemetry_queue = nullptr;
 enum { TELEMETRY_INPUT_CAPTURE = 1, TELEMETRY_INPUT_SCALE = 2 };
 struct TelemetryInput {
@@ -964,7 +961,7 @@ static void run_ota_overlay_capture_case(bool dual = false) {
 }
 
 int main() {
-    coffee_identity_bind_locked(nullptr, "runtime-wake", nullptr, nullptr, nullptr);
+    coffee_identity_bind_locked("runtime-wake", nullptr, nullptr, nullptr);
     // A replacement arrives while the panel driver is allocating its
     // sprite. Failure restores the old geometry without releasing touch
     // or erasing the newer request. The next frame must apply it.

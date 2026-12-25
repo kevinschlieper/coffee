@@ -1,13 +1,13 @@
 extern "C" bool coffee_data_plane_set_target_profile(float temperature_c) {
     portENTER_CRITICAL(&s_lock);
-    const bool ok = coffee_target_profile(temperature_c, false, nullptr);
+    const bool ok = coffee_target_profile(temperature_c, false);
     portEXIT_CRITICAL(&s_lock);
     return ok;
 }
 
 extern "C" bool coffee_data_plane_set_steam_target_profile(float temperature_c) {
     portENTER_CRITICAL(&s_lock);
-    const bool ok = coffee_target_profile(temperature_c, true, &s_snapshot.steam_target_temperature_c);
+    const bool ok = coffee_target_profile(temperature_c, true);
     portEXIT_CRITICAL(&s_lock);
     return ok;
 }

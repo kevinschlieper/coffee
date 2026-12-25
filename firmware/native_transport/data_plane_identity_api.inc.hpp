@@ -4,7 +4,7 @@ extern "C" void coffee_data_plane_set_identity(const char *runtime_id,
                                                  const char *transport_revision) {
     portENTER_CRITICAL(&s_lock);
     const bool notify_pump_worker = coffee_identity_bind_locked(
-        &s_pump, runtime_id,
+        runtime_id,
         profile_revision, firmware_revision, transport_revision);
     portEXIT_CRITICAL(&s_lock);
     if (notify_pump_worker) pump_strength_notify_worker();
@@ -29,7 +29,7 @@ extern "C" bool coffee_capture_send(const coffee_capture_record_t *record,
 extern "C" bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot) {
     if (snapshot == nullptr) return false;
     portENTER_CRITICAL(&s_lock);
-    *snapshot = s_snapshot;
+    coffee_machine_locked(snapshot);
     coffee_target_read(&snapshot->target_temperature_c, &snapshot->steam_target_temperature_c);
     coffee_rotation_machine_locked(snapshot);
     portEXIT_CRITICAL(&s_lock);
@@ -42,7 +42,7 @@ extern "C" void coffee_data_plane_stop_input_run_begin(
     uint32_t capture_sequence_cutoff) {
     if (run_generation == 0 || admission_us == 0) return;
     portENTER_CRITICAL(&s_lock);
-    s_brew_observations.begin_stop_input_run_locked(run_generation,
+    coffee_run_begin_locked(run_generation,
         admission_us, capture_sequence_cutoff);
     portEXIT_CRITICAL(&s_lock);
     coffee_data_plane_control_owner_wake();
@@ -52,7 +52,7 @@ extern "C" void coffee_data_plane_stop_input_run_invalidate(
     uint32_t run_generation) {
     portENTER_CRITICAL(&s_lock);
     const bool changed =
-        s_brew_observations.invalidate_stop_input_run_locked(run_generation);
+        coffee_run_invalidate_locked(run_generation);
     portEXIT_CRITICAL(&s_lock);
     if (changed) coffee_data_plane_control_owner_wake();
 }
@@ -61,7 +61,7 @@ extern "C" bool coffee_data_plane_stop_input_snapshot(
     uint32_t run_generation, coffee_stop_input_snapshot_t *snapshot) {
     if (snapshot == nullptr || run_generation == 0) return false;
     portENTER_CRITICAL(&s_lock);
-    const bool copied = s_brew_observations.copy_stop_input_locked(
+    const bool copied = coffee_stop_copy_locked(
         run_generation, snapshot);
     portEXIT_CRITICAL(&s_lock);
     if (!copied) return false;
@@ -73,16 +73,15 @@ extern "C" bool coffee_data_plane_stop_learning_completion(
     uint32_t expected_sequence, coffee_shot_completed_summary_t *summary) {
     if (summary == nullptr || expected_sequence == 0) return false;
     portENTER_CRITICAL(&s_lock);
-    s_brew_observations.copy_completed_summary_locked(s_status, summary);
+    const bool current = coffee_completion_locked(expected_sequence, summary);
     portEXIT_CRITICAL(&s_lock);
-    return summary->available != 0 &&
-        summary->sequence == expected_sequence;
+    return current;
 }
 
 extern "C" bool coffee_data_plane_brew_input(coffee_brew_input_t *input) {
     if (input == nullptr) return false;
     portENTER_CRITICAL(&s_lock);
-    s_brew_observations.copy_brew_input_locked(input);
+    coffee_signals_locked(input);
     portEXIT_CRITICAL(&s_lock);
     return true;
 }

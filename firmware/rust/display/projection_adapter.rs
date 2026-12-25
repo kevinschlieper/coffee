@@ -1,7 +1,6 @@
 //! Synchronous loans from the display task. The context is a fully
 //! initialized frame with a tagged page supplied by the UI binding.
 use super::observe;
-use crate::brew::recipes::Recipes;
 use crate::snapshots::{
     DisplayProjection, DisplayTransition, Frame, PlanPage, StageLabels, Statistics,
 };
@@ -19,7 +18,6 @@ unsafe extern "C" {
     safe fn coffee_data_plane_pressure_status(out: &mut PressureStatus) -> bool;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     safe fn coffee_ble_output_stop_snapshot(out: &mut crate::snapshots::Scale) -> bool;
-    fn coffee_display_recipes_locked(start: &mut u64) -> *const Recipes;
     safe fn coffee_display_wall() -> i64;
     fn coffee_display_wifi(network: *mut core::ffi::c_void) -> bool;
 }
@@ -42,13 +40,14 @@ pub(super) unsafe extern "C" fn coffee_display_refresh(
     coffee_ble_output_stop_snapshot(&mut state.scale);
     let mut turn = DisplayTransition::EMPTY;
     super::presentation_adapter::locked(|_| {
-        let mut start = 0;
-        // SAFETY: the single recipe book and display context are stable while
-        // the data-plane lock is held. Only detached values leave this scope.
+        // SAFETY: presentation holds the publication lock. No machine
+        // reference survives projection into the display's own frame.
         unsafe {
-            let book = &*coffee_display_recipes_locked(&mut start);
             (&*STATE.0.get()).context(&mut state.context);
-            book.display(start, state, &mut turn);
+            crate::machine_adapter::locked(|m| {
+                m.recipes
+                    .display(m.status.shot_live.start_monotonic_us, state, &mut turn);
+            });
         }
     });
     observe::refresh(

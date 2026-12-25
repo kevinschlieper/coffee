@@ -10,6 +10,7 @@ mod observation_adapter;
 pub(crate) mod observations;
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
 mod owner;
+mod publication;
 mod recipe_adapter;
 pub(crate) mod recipes;
 

@@ -268,9 +268,7 @@ struct TelemetryBrewLifecycleInput {
 
 static int s_lock;
 static constexpr uint32_t kFreshMs = 5000;
-static coffee_machine_snapshot_t s_snapshot = {};
-static BrewObservationOwner s_brew_observations = {};
-[[maybe_unused]] static PumpOwner s_pump;
+#include "../../tools/native_transport/machine_fixture.hpp"
 static coffee_ble_output_stop_snapshot_t g_ble_scale_snapshot = {};
 extern "C" bool coffee_ble_output_stop_snapshot(
         coffee_ble_output_stop_snapshot_t *snapshot) {
@@ -459,7 +457,7 @@ static void accept_injected(TelemetryState *state, bool pressed, uint64_t at) {
     process_telemetry_record(state, record);
 }
 int main() {
-    assert(coffee_target_profile(96.0f, false, nullptr));
+    assert(coffee_target_profile(96.0f, false));
     TelemetryState state = {};
     Events events = {};
     assert(coffee_test_start_events());
@@ -469,13 +467,13 @@ int main() {
     // ADC 704 is 101.12194 C before the ten-degree offset.
     assert(fabsf(s_snapshot.temperature_c - 91.12194f) < 0.0001f &&
            s_snapshot.timer_state == COFFEE_MACHINE_TIMER_WARMING);
-    assert(coffee_target_profile(93.0f, false, nullptr));
+    assert(coffee_target_profile(93.0f, false));
     publish_telemetry(&state, 1000200);
     assert(s_snapshot.timer_state == COFFEE_MACHINE_TIMER_READY);
-    assert(coffee_target_profile(88.0f, false, nullptr));
+    assert(coffee_target_profile(88.0f, false));
     publish_telemetry(&state, 1000300);
     assert(s_snapshot.timer_state == COFFEE_MACHINE_TIMER_COOLING);
-    assert(coffee_target_profile(96.0f, false, nullptr));
+    assert(coffee_target_profile(96.0f, false));
     uint8_t split_start[18];
     frame(1, 2000000, split_start);
     accept_mirrored_chunk(&state, split_start, 7, 2000000, 2000100);
@@ -1657,7 +1655,7 @@ static portMUX_TYPE s_lock;
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) ((void)(lock))
 #include "data_plane.h"
-[[maybe_unused]] static PumpOwner s_pump;
+#include "../../tools/native_transport/machine_fixture.hpp"
 static uint8_t pump_notifications;
 static void pump_strength_notify_worker() { ++pump_notifications; }
 ''' + set_identity + r'''
@@ -1749,7 +1747,6 @@ int main() {
             extract_function(source, 'extern "C" bool coffee_query_send('),
             '#include "data_plane_record_queue.inc.hpp"',
             '#include "data_plane_shot_store_events.inc.hpp"',
-            extract_function(source, 'extern "C" void coffee_failure_shots('),
             extract_function(source, 'extern "C" bool coffee_failure_volume('),
             '#include "data_plane_storage_status_api.inc.hpp"',
             '#define mkdir test_directory',
@@ -1828,13 +1825,10 @@ static void test_port_exit_critical(void);
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) do { (void)(lock); test_port_exit_critical(); } while (0)
 
-coffee_data_plane_status_t s_status = {};
-coffee_machine_snapshot_t s_snapshot = {};
-BrewObservationOwner s_brew_observations = {};
+#include "../../tools/native_transport/machine_fixture.hpp"
 static coffee_brew_input_t s_brew_input = {};
 static coffee_brew_pump_measurements_t s_brew_pump_measurements = {};
 coffee_pressure_status_t s_pressure_status = {};
-[[maybe_unused]] static PumpOwner s_pump;
 static bool configure_flow(bool enabled, uint16_t delay_ms, uint32_t expected) {
     auto settings = s_pump.state.flow_settings;
     settings.enabled = enabled;
@@ -1952,7 +1946,6 @@ static void test_port_exit_critical(void) {
 struct BrewPumpDecisionScratch;
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-ShotRecipes s_recipes;
 ''' + extract(source, "enum TelemetryInputKind : uint8_t {",
               "\nQueueHandle_t s_telemetry_queue") + r'''
 QueueHandle_t s_telemetry_queue = nullptr;
@@ -6332,7 +6325,7 @@ static bool flow_debug_storage_roundtrip_case() {
 
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--replay")) {
-        assert(coffee_target_profile(96.0f, false, nullptr));
+        assert(coffee_target_profile(96.0f, false));
         assert(idle_manual_handoff_case(true));
         assert(shot_query_owner_notification_case());
         return 0;
@@ -6386,7 +6379,7 @@ int main(int argc, char **argv) {
         coffee_shot_store_close(&storage.db);
         return 0;
     }
-    assert(coffee_target_profile(96.0f, false, nullptr));
+    assert(coffee_target_profile(96.0f, false));
     assert(native_preinfusion_flow_case());
     assert(flow_debug_storage_roundtrip_case());
     assert(idle_manual_handoff_case());

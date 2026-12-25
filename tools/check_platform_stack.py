@@ -532,7 +532,7 @@ def verify(rust):
             ("coffee_data_plane_control_owner_wake_for_scale",
              {"coffee_wake_phase", "coffee_wake_ready", "coffee_wake_give"}),
             ("coffee_data_plane_status", {"coffee_history_lock", "coffee_slot_lock", "coffee_slot_clock",
-                                         "coffee_status_shots", "coffee_status_telemetry", "coffee_status_copy_locked"}),
+                                         "coffee_status_shots", "coffee_status_telemetry"}),
             ("coffee_data_plane_log_files", {"coffee_slot_lock"}),
             ("coffee_data_plane_storage_failure_diagnostics", {"coffee_slot_lock"}),
             (REPORT_ERROR, {"coffee_slot_lock"}),
@@ -709,7 +709,7 @@ def verify(rust):
                 "coffee_storage_parts", "coffee_storage_receive", "coffee_storage_depth",
                 io.HEALTH + "operation", io.LOG_WRITER + "flush", io.HEALTH + "sample",
                 "coffee_storage_wait", "coffee_brew_enter", "coffee_brew_leave",
-                "coffee_storage_history", io.HEALTH + "database",
+                "coffee::recorder::queue_adapter::history", io.HEALTH + "database",
                 "coffee::storage::failures::database", "coffee_sqlite_vfs_copy_last_error",
                 "coffee_storage_read", "coffee_data_plane_control_owner_wake_ui",
                 "coffee_receive_execute", "coffee_update_mount",
@@ -734,7 +734,7 @@ def verify(rust):
         failure, = (pc for pc in callbacks
                     if graph[pc]["name"] == "coffee::storage::failures::" + kind)
         observed = {graph[pc]["name"] for pc in reachable([failure])}
-        required = {"coffee_slot_lock", "coffee_slot_clock", "coffee_failure_shots",
+        required = {"coffee_slot_lock", "coffee_slot_clock", "coffee_status_shots",
                     "coffee::transport::capture::history::snapshot", "coffee_history_lock", "coffee_failure_volume",
                     "esp_vfs_fat_info"}
         if kind == "database":
@@ -1010,7 +1010,7 @@ def verify(rust):
                 "coffee_rotation_begin_locked", "coffee_rotation_complete_locked",
                 "coffee_display_querying_here", "coffee_display_utc", "coffee_display_next",
                 "coffee_display_model_init", "coffee_display_wall",
-                "coffee_display_recipes_locked", "coffee_display_refresh", "coffee_data_plane_snapshot",
+                "coffee_panel_sound_locked", "coffee_display_refresh", "coffee_data_plane_snapshot",
                 "coffee_data_plane_brew_runtime_snapshot", "coffee_brew_runtime_status",
                 "coffee_data_plane_pump_strength_status", "coffee_data_plane_pressure_status",
                 "coffee_ble_output_stop_snapshot",
@@ -1130,7 +1130,8 @@ def verify(rust):
                 "coffee_cycle_scale", "coffee_cycle_pressure", "coffee_cycle_readiness", "coffee_cycle_profile",
                 "coffee_cycle_live", "coffee_cycle_progress", "coffee_cycle_drain", "coffee_cycle_recover", "coffee_cycle_steam",
                 "coffee_cycle_scale_drained", "coffee_cycle_pressure_drained", "coffee_event_space", "coffee_event_send",
-                "coffee_event_available", "coffee_event_publish", "coffee_event_drop",
+                "coffee_event_available", "coffee_drive_project_locked", "coffee_commit_live_locked",
+                "coffee_commit_snapshot_locked", "coffee_thermal_input_locked", "coffee_cycle_timer",
                 "coffee_record_random", "coffee_record_clock", "coffee_record_wall",
                 "xQueueGenericSend", "xQueueReceive"}
     if missing := required - linked:

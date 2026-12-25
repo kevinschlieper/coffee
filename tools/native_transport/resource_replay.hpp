@@ -147,7 +147,7 @@ extern "C" void coffee_startup_diagnostics_started() { assert(!published_workers
 extern "C" void coffee_startup_diagnostics_flush() {}
 extern "C" void coffee_start_initialize() {
     portENTER_CRITICAL(&s_lock);
-    coffee_drive_start_locked(&s_pump);
+    coffee_drive_start_locked();
     portEXIT_CRITICAL(&s_lock);
 }
 extern "C" bool coffee_start_capture_lock() { return true; }
@@ -201,8 +201,7 @@ extern "C" void coffee_start_bind(void *events, void *, void *, void *) {
     assert(events == &startup_events && !s_shot_event_queue && !pool_blocks);
     s_shot_event_queue = &startup_events;
     portENTER_CRITICAL(&s_lock);
-    coffee_boot_bind_locked(&s_snapshot, &s_status, &s_brew_observations,
-        &s_pump, &s_recipes, startup_events.capacity, now_us());
+    coffee_boot_bind_locked(startup_events.capacity, now_us());
     portEXIT_CRITICAL(&s_lock);
     check_pool = true;
 }
@@ -237,5 +236,5 @@ extern "C" void *coffee_start_touch() { static int task; return &task; }
 extern "C" bool coffee_start_display() { return true; }
 extern "C" void *coffee_start_pump() { return &s_pump; }
 extern "C" bool coffee_start_pump_ready(void *task) {
-    return coffee_drive_worker_created(&s_pump, task != nullptr);
+    return coffee_drive_ready_locked(task != nullptr);
 }

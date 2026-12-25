@@ -1,5 +1,7 @@
 //! Phase observation, bounded event delivery and single-flight Bookoo timer.
-use core::{ffi::c_char, mem::MaybeUninit};
+use core::ffi::c_char;
+#[cfg(not(target_arch = "xtensa"))]
+use core::mem::MaybeUninit;
 
 const SHOT_START: u8 = 1;
 const NORMAL_BREW: u8 = 2;

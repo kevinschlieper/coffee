@@ -35,7 +35,7 @@ impl Identity {
 
     pub(crate) fn bind(
         &mut self,
-        pump: Option<&mut Owner>,
+        pump: &mut Owner,
         learning: &mut Corrections,
         [runtime, profile, firmware, transport]: [&[u8]; 4],
     ) -> bool {
@@ -43,7 +43,7 @@ impl Identity {
         let notify = if changed {
             self.wake = None;
             learning.invalidate();
-            pump.is_some_and(Owner::detach)
+            pump.detach()
         } else {
             false
         };

@@ -9,11 +9,6 @@ struct DisplayRenderState : coffee_display_projection_t {
 
 extern "C" int64_t coffee_display_wall(void) { return time(nullptr); }
 
-extern "C" const ShotRecipes *coffee_display_recipes_locked(uint64_t *live_start) {
-    *live_start = s_status.shot_live.start_monotonic_us;
-    return &s_recipes;
-}
-
 #include "display_canvas.hpp"
 
 extern "C" void coffee_display_primitive(void *opaque, const coffee_display_ui_command_t *command) {

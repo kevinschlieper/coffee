@@ -146,18 +146,16 @@ extern "C" fn coffee_target_restore() -> *const core::ffi::c_char {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_target_profile(
-    temperature: f32,
-    steam: bool,
-    mirror: Option<&mut MaybeUninit<f32>>,
-) -> bool {
+unsafe extern "C" fn coffee_target_profile(temperature: f32, steam: bool) -> bool {
     unsafe {
         locked(|jobs| {
             if jobs.targets.set(temperature, steam).is_none() {
                 return false;
             }
-            if let Some(mirror) = mirror {
-                mirror.write(jobs.targets.snapshot().1);
+            if steam {
+                crate::machine_adapter::locked(|state| {
+                    state.snapshot.steam_target_temperature_c = jobs.targets.snapshot().1;
+                });
             }
             true
         })

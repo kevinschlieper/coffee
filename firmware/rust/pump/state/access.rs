@@ -1,5 +1,5 @@
-//! Synchronous data-plane guard. The port provides disjoint storage
-//! under s_lock. No borrow survives the guard or crosses a wait.
+//! Synchronous guard of the private machine publication. The platform
+//! supplies only the lock. No borrow survives the guard or crosses a wait.
 #[cfg(any(
     target_arch = "xtensa",
     feature = "pump-host",
@@ -7,24 +7,23 @@
 ))]
 use super::Id;
 use super::owner;
+use crate::machine_adapter::{self, Machine};
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
 use crate::snapshots::{Recipe, TraceEntry};
 use crate::{
     brew::{observations::Observations, recipes::Recipes},
     snapshots::Live,
 };
-use core::{mem::MaybeUninit, ptr::NonNull};
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+use core::mem::MaybeUninit;
+use core::ptr::NonNull;
 
-#[repr(C)]
-pub(crate) struct Access {
-    owner: NonNull<owner::Owner>,
-    recipes: NonNull<Recipes>,
-    live: NonNull<Live>,
-    observations: NonNull<Observations>,
-}
+// NonNull makes the guard task-local. Only the guard can create loans,
+// all of which are bounded by a borrow of the guard itself.
+pub(crate) struct Access(NonNull<Machine>);
 
 unsafe extern "C" {
-    fn coffee_brew_enter(out: &mut MaybeUninit<Access>);
+    fn coffee_brew_enter();
     fn coffee_brew_leave();
 }
 
@@ -44,7 +43,7 @@ unsafe extern "C" {
 impl Access {
     #[cfg(any(target_arch = "xtensa", feature = "event-host"))]
     pub(crate) fn drive(&self) -> &super::State {
-        unsafe { &self.owner.as_ref().drive }
+        unsafe { &self.0.as_ref().pump.drive }
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
@@ -55,42 +54,65 @@ impl Access {
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
     pub(super) fn pump_status(&self, out: &mut MaybeUninit<crate::snapshots::PumpStatus>) {
-        unsafe { owner::status_locked(self.owner.as_ref(), out) };
+        unsafe { owner::status_locked(&self.0.as_ref().pump, out) };
     }
 
     pub(crate) fn enter() -> Self {
-        let mut slot = MaybeUninit::uninit();
+        // SAFETY: the platform grants exclusive non-reentrant access.
+        // No driver can acquire another machine loan until Drop.
         unsafe {
-            coffee_brew_enter(&mut slot);
-            slot.assume_init()
+            coffee_brew_enter();
+            Self(machine_adapter::borrow())
         }
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "event-host"))]
+    pub(crate) fn counters(&mut self, high: u32, dropped: u32, generation: u32) {
+        let status = unsafe { &mut self.0.as_mut().status };
+        status.shot_queue_high_water = high;
+        status.shot_queue_dropped = dropped;
+        status.shot_loss_generation = generation;
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "event-host"))]
+    pub(crate) fn lost(&mut self, kind: u8, at: u64) {
+        let status = unsafe { &mut self.0.as_mut().status };
+        status.shot_queue_last_drop_event = kind;
+        status.shot_queue_last_drop_us = at;
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "delivery-host"))]
+    pub(crate) fn history(&mut self, revision: u32) {
+        let state = unsafe { self.0.as_mut() };
+        state.status.shot_history_revision = revision;
+        state.snapshot.shot_history_revision = revision;
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "record-host"))]
     pub(crate) fn record_parts(&mut self) -> (&mut Recipes, &mut crate::snapshots::DriveStop) {
         // The stop fence and recipe owner are disjoint, under the same lock.
-        unsafe { (self.recipes.as_mut(), &mut self.owner.as_mut().stop) }
+        let state = unsafe { self.0.as_mut() };
+        (&mut state.recipes, &mut state.pump.stop)
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "record-host"))]
     pub(crate) fn recipes(&mut self) -> &mut Recipes {
-        unsafe { self.recipes.as_mut() }
+        unsafe { &mut self.0.as_mut().recipes }
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
     pub(crate) fn shot_id(&self) -> Id {
-        unsafe { self.owner.as_ref().drive.shot_id }
+        unsafe { self.0.as_ref().pump.drive.shot_id }
     }
 
     pub(super) fn parts(&mut self) -> (&mut owner::Owner, &mut Recipes, &Live, &Observations) {
-        unsafe {
-            (
-                self.owner.as_mut(),
-                self.recipes.as_mut(),
-                self.live.as_ref(),
-                self.observations.as_ref(),
-            )
-        }
+        let state = unsafe { self.0.as_mut() };
+        (
+            &mut state.pump,
+            &mut state.recipes,
+            &state.status.shot_live,
+            &state.readings,
+        )
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
@@ -98,14 +120,14 @@ impl Access {
         unsafe {
             (
                 crate::identity_adapter::for_brew(self).runtime(),
-                self.recipes.as_ref().active_recipe(),
+                self.0.as_ref().recipes.active_recipe(),
             )
         }
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
     pub(super) fn busy(&self) -> bool {
-        unsafe { self.owner.as_ref().drive.shot_active != 0 }
+        unsafe { self.0.as_ref().pump.drive.shot_active != 0 }
     }
 }
 

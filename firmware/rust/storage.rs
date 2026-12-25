@@ -11,6 +11,7 @@ mod corrections_adapter;
 mod status_adapter;
 pub(crate) use corrections::Corrections;
 pub(crate) use corrections_adapter::held as with_corrections_locked;
+pub(crate) use corrections_adapter::learning_locked;
 #[cfg(any(target_arch = "xtensa", feature = "sqlite-host"))]
 mod database;
 #[cfg(any(target_arch = "xtensa", feature = "sqlite-host"))]

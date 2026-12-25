@@ -1,11 +1,4 @@
-extern "C" void coffee_brew_enter(coffee_brew_access_t *access) {
-    portENTER_CRITICAL(&s_lock);
-    access->owner = &s_pump;
-    access->recipes = &s_recipes;
-    access->live = &s_status.shot_live;
-    access->observations = &s_brew_observations;
-}
-
+extern "C" void coffee_brew_enter(void) { portENTER_CRITICAL(&s_lock); }
 extern "C" void coffee_brew_leave(void) { portEXIT_CRITICAL(&s_lock); }
 
 extern "C" void coffee_brew_trace(uint64_t at, const char *shot_id,
@@ -30,7 +23,7 @@ extern "C" void coffee_capture_free(void *pool) { heap_caps_free(pool); }
 extern "C" void coffee_data_plane_brew_request_snapshot(
     coffee_brew_request_snapshot_t *request) {
     portENTER_CRITICAL(&s_lock);
-    *request = s_recipes.status().request;
+    coffee_request_locked(request);
     portEXIT_CRITICAL(&s_lock);
 }
 
@@ -39,12 +32,7 @@ extern "C" bool coffee_data_plane_brew_runtime_snapshot(
     if (snapshot == nullptr) return false;
     memset(snapshot, 0, sizeof(*snapshot));
     portENTER_CRITICAL(&s_lock);
-    s_brew_observations.copy_runtime_projection_locked(s_status, snapshot);
-    static_assert(sizeof(snapshot->runtime_id) == 65, "runtime id width");
-    coffee_identity_copy_locked(snapshot->runtime_id);
-    coffee_learning_read_locked(&snapshot->temperature_learning);
-    coffee_recipes_project(&s_recipes, snapshot);
-    coffee_pump_project(coffee_drive_state(&s_pump), snapshot);
+    coffee_brew_snapshot_locked(snapshot);
     portEXIT_CRITICAL(&s_lock);
     return true;
 }

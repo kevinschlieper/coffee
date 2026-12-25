@@ -357,15 +357,15 @@ static inline bool coffee_pump_strength_flow_configure(
 }
 #endif
 
+extern "C" {
+void coffee_drive_start_locked(void);
+bool coffee_drive_ready_locked(bool);
+bool coffee_identity_bind_locked(const char *runtime,
+    const char *profile, const char *firmware, const char *transport);
+}
+
+#ifndef ESP_PLATFORM
 struct alignas(8) PumpOwner {
-#ifdef ESP_PLATFORM
-private:
-    uint8_t bytes[1288] = {};
-public:
-    PumpOwner() = default;
-    PumpOwner(const PumpOwner &) = delete;
-    PumpOwner &operator=(const PumpOwner &) = delete;
-#else
     // Native comparisons can seed specific receipts without a physical pump.
     coffee_pump_strength_state_t state = {};
     coffee_pump_flow_model_t model = {};
@@ -375,25 +375,13 @@ public:
     uint8_t initialized = 0, telemetry_ready = 0, worker_created = 0;
     uint32_t revision = UINT32_MAX, model_revision = 0, generation = 1;
     coffee_drive_stop_t stop = {};
-#endif
 };
 static_assert(sizeof(PumpOwner) == 1288, "pump owner layout");
 extern "C" {
-void coffee_drive_start_locked(PumpOwner *);
-#ifndef ESP_PLATFORM
 void coffee_drive_init(PumpOwner *, coffee_pump_link_status_t *);
-#endif
 bool coffee_drive_worker_created(PumpOwner *, bool);
-bool coffee_identity_bind_locked(PumpOwner *, const char *runtime,
-    const char *profile, const char *firmware, const char *transport);
-const coffee_pump_strength_state_t *coffee_drive_state(const PumpOwner *);
-#ifndef ESP_PLATFORM
 void coffee_drive_status(const PumpOwner *, coffee_pump_strength_status_t *);
-#endif
-bool coffee_drive_command(PumpOwner *, uint8_t, const coffee_drive_request_t *,
-    coffee_drive_effects_t * = nullptr);
-#ifndef ESP_PLATFORM
 int32_t coffee_drive_receipt(PumpOwner *, uint8_t, coffee_pump_turn_t *, bool = false);
-#endif
 }
+#endif
 #endif

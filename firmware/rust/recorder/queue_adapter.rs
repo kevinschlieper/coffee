@@ -8,8 +8,6 @@ use crate::{
 use core::{cell::UnsafeCell, mem::MaybeUninit};
 
 unsafe extern "C" {
-    fn coffee_event_publish(high: u32, dropped: u32, generation: u32);
-    fn coffee_event_drop(kind: u8, at: u64);
     pub(super) safe fn coffee_event_available() -> bool;
     pub(super) safe fn coffee_event_space() -> u32;
     pub(super) safe fn coffee_event_send(event: &ShotEvent, depth: &mut u32) -> bool;
@@ -30,10 +28,8 @@ fn locked<T>(f: impl FnOnce(&mut Ledger, &mut Access) -> T) -> T {
     f(unsafe { &mut *SHARED.0.get() }, &mut access)
 }
 
-fn publish(q: &Ledger) {
-    unsafe {
-        coffee_event_publish(q.high_water, q.dropped, q.generation());
-    }
+fn publish(q: &Ledger, access: &mut Access) {
+    access.counters(q.high_water, q.dropped, q.generation());
 }
 
 pub(super) fn prepare(event: &mut ShotEvent) -> bool {
@@ -41,20 +37,20 @@ pub(super) fn prepare(event: &mut ShotEvent) -> bool {
 }
 
 pub(super) fn receipt(event: &ShotEvent, depth: Option<u32>) {
-    locked(|q, _| {
+    locked(|q, access| {
         q.receipt(event, depth);
         if depth.is_none() {
-            unsafe { coffee_event_drop(event.kind, event.event_at_us) }
+            access.lost(event.kind, event.event_at_us);
         }
-        publish(q);
+        publish(q, access);
     });
 }
 
 #[inline(always)]
 pub(crate) fn latch(event: &ShotEvent, dropped: bool) -> u32 {
-    locked(|q, _| {
+    locked(|q, access| {
         let generation = q.latch(event, dropped);
-        publish(q);
+        publish(q, access);
         generation
     })
 }
@@ -76,11 +72,9 @@ pub(crate) fn acknowledge(generation: u32, revision: u32) -> bool {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "delivery-host"))]
+#[inline(never)]
 pub(crate) fn history() {
-    unsafe extern "C" {
-        fn coffee_storage_history(revision: u32);
-    }
-    locked(|q, _| unsafe { coffee_storage_history(q.advance_history()) });
+    locked(|q, access| access.history(q.advance_history()));
     crate::wake_adapter::ui();
 }
 
@@ -105,8 +99,8 @@ extern "C" fn coffee_event_emit(event: &mut ShotEvent) -> bool {
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_event_reset() {
-    locked(|q, _| {
+    locked(|q, access| {
         *q = Ledger::EMPTY;
-        publish(q);
+        publish(q, access);
     });
 }

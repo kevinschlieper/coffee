@@ -385,7 +385,7 @@ pub(super) struct Binding<'a> {
     _locked: (),
 }
 
-// SAFETY: only coffee_boot_bind_locked constructs a Binding, and the
+// SAFETY: only the startup adapter constructs a Binding, and the
 // caller holds the data-plane lock throughout. The shared owners below
 // are disjoint from the five exclusive loans and retain no references.
 impl Binding<'_> {
@@ -407,23 +407,21 @@ impl Binding<'_> {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_boot_bind_locked(
-    machine: &mut MachineSnapshot,
-    status: &mut DataPlaneStatus,
-    readings: &mut Observations,
-    pump: &mut Owner,
-    recipes: &mut Recipes,
-    capacity: u32,
-    now: u64,
-) {
+unsafe extern "C" fn coffee_boot_bind_locked(capacity: u32, now: u64) {
+    // All five records are withdrawn during binding. Boot holds s_lock
+    // and has not published the queue to any producer.
     unsafe { crate::display::reset_touch_locked() };
-    Binding {
-        machine,
-        status,
-        readings,
-        pump,
-        recipes,
-        _locked: (),
-    }
-    .bind(capacity, now);
+    unsafe {
+        crate::machine_adapter::locked(|state| {
+            Binding {
+                machine: &mut state.snapshot,
+                status: &mut state.status,
+                readings: &mut state.readings,
+                pump: &mut state.pump,
+                recipes: &mut state.recipes,
+                _locked: (),
+            }
+            .bind(capacity, now)
+        })
+    };
 }

@@ -1,10 +1,10 @@
-//! ABI for the single lock-protected recipe owner. The two const views are
-//! borrowed only while the caller holds the lock, until the next mutation.
+//! The production recorder only crosses into the RTOS to send an event.
+//! Standalone host fixtures can seed and inspect their private books.
+#[cfg(not(target_arch = "xtensa"))]
 use super::recipes::Recipes;
 use crate::snapshots::RecipeEvent;
 #[cfg(not(target_arch = "xtensa"))]
-use crate::snapshots::RecipeSlot;
-use crate::snapshots::{RecipeStatus, Snapshot};
+use crate::snapshots::{RecipeSlot, RecipeStatus};
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
@@ -12,6 +12,7 @@ extern "C" fn coffee_recipes_slot(owner: &Recipes, slot: u8) -> &RecipeSlot {
     owner.slot(slot)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_recipes_status(owner: &Recipes) -> &RecipeStatus {
     owner.status()
@@ -21,16 +22,6 @@ extern "C" fn coffee_recipes_status(owner: &Recipes) -> &RecipeStatus {
 #[unsafe(no_mangle)]
 extern "C" fn coffee_recipes_seed_request(owner: &mut Recipes, event: &mut RecipeEvent) -> bool {
     matches!(owner.offer(event, &[0; 64]), super::recipes::Offer::Send)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn coffee_recipes_update(owner: &mut Recipes, op: u8) -> bool {
-    owner.update(op)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn coffee_recipes_project(owner: &Recipes, out: &mut Snapshot) {
-    owner.project(out)
 }
 
 // Only host harnesses seed initial observations directly.

@@ -666,8 +666,7 @@ int main() {
 #include "coffee_text.h"
 static ShotStorage storage = {};
 coffee_shot_store_t &test_database() { return storage.db; }
-static coffee_data_plane_status_t s_status = {};
-static coffee_machine_snapshot_t s_snapshot = {};
+#include "../../tools/native_transport/machine_fixture.hpp"
 static uint32_t s_test_history_wakes = 0;
 static bool s_test_e2e_tail_open_seen = false;
 static bool s_test_e2e_tail_revision_seen = false;
@@ -678,9 +677,6 @@ static int s_lock = 0;
 #include "shot_recipes.hpp"
 #include "brew_pump_decision.hpp"
 #include "brew_observations.hpp"
-static ShotRecipes s_recipes;
-static PumpOwner s_pump;
-static BrewObservationOwner s_brew_observations;
 static void esp_fill_random(void *, size_t) { abort(); }
 static uint64_t now_us() { return 1000000; }
 static void *s_shot_event_queue = nullptr;
@@ -690,7 +686,7 @@ static uint32_t uxQueueMessagesWaiting(void *) { abort(); }
 static uint32_t uxQueueSpacesAvailable(void *) { abort(); }
 extern "C" uint64_t coffee_slot_clock() {return now_us();}
 extern "C" void coffee_uart_storage_queue_snapshot(uint32_t *, uint32_t *, uint32_t *) { abort(); }
-extern "C" void coffee_failure_shots(uint32_t *, uint32_t *, uint32_t *) { abort(); }
+extern "C" uint32_t coffee_status_shots() { abort(); }
 extern "C" bool coffee_failure_volume(uint64_t *, uint64_t *) { abort(); }
 void coffee_data_plane_control_owner_wake_ui() { ++s_test_history_wakes; }
 extern "C" void coffee_slot_lock(bool enter) {

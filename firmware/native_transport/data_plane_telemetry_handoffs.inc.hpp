@@ -45,11 +45,10 @@ void telemetry_stop_input_boundary(TelemetryState *state, bool run_active,
 }
 
 void telemetry_sync_stop_input_run(TelemetryState *state) {
-    if (!s_brew_observations.stop_input_epoch_changed(
-            state->cycle->run.lifecycle_epoch)) return;
+    if (!coffee_observation_changed(state->cycle->run.lifecycle_epoch)) return;
+    BrewObservationStopRun run;
     portENTER_CRITICAL(&s_lock);
-    const BrewObservationStopRun run =
-        s_brew_observations.stop_input_run_locked();
+    coffee_run_copy_locked(&run);
     portEXIT_CRITICAL(&s_lock);
     if (run.lifecycle_epoch == state->cycle->run.lifecycle_epoch) return;
     telemetry_stop_input_boundary(state, run.run_active, run.run_generation,

@@ -6,19 +6,6 @@
 #include "brew_profile.hpp"
 #include "brew_owner.h"
 
-extern "C" void coffee_pump_project(const coffee_pump_strength_state_t *,
-    coffee_brew_runtime_snapshot_t *);
-
-// A synchronous loan from coffee_brew_enter, valid only until coffee_brew_leave.
-class ShotRecipes;
-struct BrewObservationOwner;
-struct coffee_brew_access_t {
-    PumpOwner *owner;
-    ShotRecipes *recipes;
-    const coffee_shot_live_summary_t *live;
-    const BrewObservationOwner *observations;
-};
-
 #ifdef ESP_PLATFORM
 struct alignas(8) BrewPumpDecisionScratch {
     uint8_t bytes[8776];

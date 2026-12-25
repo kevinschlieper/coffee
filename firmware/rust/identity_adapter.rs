@@ -1,6 +1,6 @@
 //! The binding and the brew guard use the same data-plane lock.
 //! C strings are borrowed for one call. Only fixed-size copies persist.
-use crate::{identity::Identity, pump::state::Owner};
+use crate::identity::Identity;
 use core::{
     cell::UnsafeCell,
     ffi::{CStr, c_char},
@@ -34,7 +34,6 @@ unsafe fn bytes<'a>(ptr: *const c_char) -> &'a [u8] {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_identity_bind_locked(
-    pump: Option<&mut Owner>,
     runtime: *const c_char,
     profile: *const c_char,
     firmware: *const c_char,
@@ -50,14 +49,15 @@ unsafe extern "C" fn coffee_identity_bind_locked(
             bytes(transport),
         ];
         crate::storage::with_corrections_locked(|learning| {
-            (&mut *STATE.0.get()).bind(pump, learning, input)
+            crate::machine_adapter::locked(|state| {
+                (&mut *STATE.0.get()).bind(&mut state.pump, learning, input)
+            })
         })
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_identity_copy_locked(out: &mut [u8; 65]) {
-    *out = unsafe { *(&*STATE.0.get()).runtime() };
+pub(crate) unsafe fn runtime_locked() -> [u8; 65] {
+    unsafe { *(&*STATE.0.get()).runtime() }
 }
 
 #[unsafe(no_mangle)]
