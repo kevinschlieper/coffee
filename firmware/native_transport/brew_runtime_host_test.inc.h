@@ -1,12 +1,11 @@
 // Only the serialized host fixture can inspect the model between turns.
-extern void coffee_brew_host_reset(void);
+extern void coffee_brew_host_reset(void *task, void *mutex);
 extern thermal_model_state_t *coffee_brew_host_model(void);
 extern uint32_t coffee_brew_host_projections(void);
 
 void coffee_brew_runtime_host_test_init(void) {
-    coffee_brew_host_reset();
-    s_task = (TaskHandle_t)(uintptr_t)1U;
-    s_management_mutex = (SemaphoreHandle_t)(uintptr_t)1U;
+    static unsigned char task, mutex;
+    coffee_brew_host_reset(&task, &mutex);
 }
 
 void coffee_brew_runtime_host_test_task_once(void) {

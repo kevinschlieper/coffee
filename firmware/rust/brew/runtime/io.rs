@@ -278,9 +278,12 @@ pub unsafe extern "C" fn coffee_brew_task(events: *mut c_void) {
 
 #[cfg(feature = "brew-host")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_brew_host_reset() {
+pub unsafe extern "C" fn coffee_brew_host_reset(
+    task: core::ptr::NonNull<c_void>,
+    mutex: core::ptr::NonNull<c_void>,
+) {
     // Host fixture calls are serialized, between individual task turns.
-    unsafe { mail_adapter::reset() };
+    unsafe { mail_adapter::reset(mail_adapter::Worker::fixture(task, mutex)) };
     let task = unsafe { &mut *TASK.0.get() };
     // The reference fixture resets the session but keeps configured steam gains.
     let gains = task.runtime.steam_config;

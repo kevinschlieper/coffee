@@ -31,19 +31,21 @@ fn launch(create_failed: &mut bool) -> bool {
         return port::locked(|state| state.failure("brew_event_batch_unavailable"));
     };
     port::initialize_epoch();
-    if !port::create_mutex() {
+    let Some(mutex) = port::Reservation::create() else {
         return port::locked(|state| state.failure("brew_management_lock_unavailable"));
-    }
+    };
     port::locked(|state| copy_text(&mut state.status.reason, "awaiting_configuration"));
-    if let Err(events) = events.spawn() {
-        *create_failed = true;
-        port::delete_mutex();
-        drop(events);
-        return port::locked(|state| state.failure("brew_task_start_failed"));
-    }
+    let worker = match mutex.launch(events) {
+        Ok(worker) => worker,
+        Err(events) => {
+            *create_failed = true;
+            drop(events);
+            return port::locked(|state| state.failure("brew_task_start_failed"));
+        }
+    };
     // FreeRTOS may already have run the task. Preserve its published
     // snapshot and any revocation that arrived during creation.
-    port::locked(|state| state.ready = true);
+    port::locked(|state| state.worker = Some(worker));
     true
 }
 
@@ -116,22 +118,20 @@ pub(super) fn command(
     {
         return ResultCode::InvalidConfig;
     }
-    if !port::has_task() {
+    let Some(worker) = port::locked(|state| state.worker) else {
         return ResultCode::Unavailable;
-    }
-    if !port::try_lock(timeout) {
+    };
+    let Some(producer) = worker.acquire(timeout) else {
         return ResultCode::Busy;
-    }
-    let id = port::submit(input);
-    let result = if id == 0 {
+    };
+    let id = producer.submit(input);
+    if id == 0 {
         ResultCode::Busy
     } else {
         let result = wait(id, timeout);
         port::coffee_brew_runtime_snapshot(status, revoked);
         result
-    };
-    port::unlock();
-    result
+    }
 }
 
 #[inline(never)]
@@ -151,7 +151,7 @@ pub(super) struct Mailbox {
     pub(super) status: Status,
     pub(super) revoked: Revocation,
     pub(super) epoch: u32,
-    ready: bool,
+    pub(super) worker: Option<port::Worker>,
     next: u32,
     armed: [u8; 64],
     completed: u32,
@@ -162,7 +162,7 @@ impl Mailbox {
         status: Status::EMPTY,
         revoked: Revocation::EMPTY,
         epoch: 0,
-        ready: false,
+        worker: None,
         next: 0,
         armed: [0; 64],
         completed: 0,
@@ -170,15 +170,15 @@ impl Mailbox {
     };
 
     #[cfg(feature = "brew-host")]
-    pub(super) fn ready_for_test(&mut self) {
+    pub(super) fn ready_for_test(&mut self, worker: port::Worker) {
         *self = Self::NEW;
         self.begin();
         self.epoch = 1;
-        self.ready = true;
+        self.worker = Some(worker);
     }
 
     fn begin(&mut self) -> bool {
-        if self.ready {
+        if self.worker.is_some() {
             return true;
         }
         self.status = Status::EMPTY;
@@ -194,7 +194,7 @@ impl Mailbox {
     }
 
     pub(super) fn submit(&mut self, command: &mut Command, input: &Command) -> u32 {
-        if !self.ready {
+        if self.worker.is_none() {
             return 0;
         }
         self.next = self.next.wrapping_add(1).max(1);

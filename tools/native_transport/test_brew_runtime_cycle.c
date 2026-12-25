@@ -146,6 +146,11 @@ BaseType_t xTaskCreatePinnedToCore(void (*entry)(void *), const char *name,
     if (reenter_launch) {
         reenter_launch = false;
         bool failed = true;
+        // Creation may be preempted. No producer may borrow a
+        // tentative mutex, even if a platform callback reenters.
+        const coffee_brew_command_t request = {.kind = COFFEE_BREW_CMD_RESET};
+        assert(coffee_brew_runtime_command(&request, 0, NULL, NULL) ==
+               COFFEE_BREW_RESULT_UNAVAILABLE);
         assert(!coffee_brew_runtime_start(&failed) && !failed);
     }
     if (fail_launch == 3) return 0;

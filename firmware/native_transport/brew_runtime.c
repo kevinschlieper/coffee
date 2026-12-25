@@ -24,10 +24,7 @@
 
 _Static_assert(sizeof(TickType_t) == sizeof(uint32_t), "brew clock width");
 
-// Only platform handles live here. The worker and management binding
-// exchange bounded command and status copies under this identity lock.
-static TaskHandle_t s_task;
-static SemaphoreHandle_t s_management_mutex;
+// Only the RTOS critical-section primitive lives here.
 static portMUX_TYPE s_identity_mux = portMUX_INITIALIZER_UNLOCKED;
 void coffee_mail_enter(void) { portENTER_CRITICAL(&s_identity_mux); }
 void coffee_mail_leave(void) { portEXIT_CRITICAL(&s_identity_mux); }

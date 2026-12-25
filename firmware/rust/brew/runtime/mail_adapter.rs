@@ -1,5 +1,6 @@
 //! The platform identity lock fences copies and publication. It is never
 //! held during execution, FreeRTOS waits or UART calls.
+mod management;
 use super::mail;
 use super::{Command, Revocation, Status, mail::Mailbox};
 use core::{
@@ -12,21 +13,11 @@ use core::{
         Ordering::{Acquire, Release},
     },
 };
+pub(super) use management::{Reservation, Worker};
 
 unsafe extern "C" {
     fn coffee_slot_alloc(bytes: u32) -> Option<NonNull<u8>>;
     fn coffee_slot_free(block: NonNull<u8>);
-    fn coffee_brew_spawn(events: NonNull<u8>) -> bool;
-    #[link_name = "coffee_brew_create_mutex"]
-    pub(super) safe fn create_mutex() -> bool;
-    #[link_name = "coffee_brew_delete_mutex"]
-    pub(super) safe fn delete_mutex();
-    #[link_name = "coffee_brew_has_task"]
-    pub(super) safe fn has_task() -> bool;
-    #[link_name = "coffee_brew_try_lock"]
-    pub(super) safe fn try_lock(timeout: u32) -> bool;
-    #[link_name = "coffee_brew_unlock"]
-    pub(super) safe fn unlock();
     #[link_name = "coffee_brew_pause"]
     pub(super) safe fn pause();
     safe fn coffee_mail_enter();
@@ -123,17 +114,6 @@ impl Handoff {
         // SAFETY: the allocator supplies aligned, uninitialized PSRAM.
         unsafe { coffee_slot_alloc(size_of::<Batch>() as u32) }.map(Self)
     }
-
-    pub(super) fn spawn(self) -> Result<(), Self> {
-        // SAFETY: the worker can write the block before this call
-        // returns. No reference into that allocation exists here.
-        if unsafe { coffee_brew_spawn(self.0) } {
-            core::mem::forget(self);
-            Ok(())
-        } else {
-            Err(self)
-        }
-    }
 }
 
 impl Drop for Handoff {
@@ -143,7 +123,7 @@ impl Drop for Handoff {
     }
 }
 
-pub(super) fn submit(input: &Command) -> u32 {
+fn submit(input: &Command) -> u32 {
     locked(|state| {
         if busy() {
             return 0;
@@ -262,10 +242,10 @@ pub(super) fn take_command() -> Option<Pending> {
 }
 
 #[cfg(feature = "brew-host")]
-pub(super) unsafe fn reset() {
+pub(super) unsafe fn reset(worker: Worker) {
     // The host fixture only resets between complete, serialized turns.
     locked(|state| {
-        state.ready_for_test();
+        state.ready_for_test(worker);
         SLOT.store(IDLE, Release);
         EPOCH.store(state.epoch, Release);
     })

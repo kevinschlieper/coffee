@@ -605,6 +605,8 @@ def verify(rust):
              {"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_give"}),
             ("coffee_data_plane_status", {"coffee_history_lock", "coffee_slot_lock", "coffee_slot_clock",
                                          "coffee_status_shots", "coffee_telemetry_depth"}),
+            ("coffee_brew_runtime_stack_min_free_bytes", {
+                "coffee_mail_enter", "coffee_mail_leave", "coffee_brew_stack_free"}),
             ("coffee_data_plane_log_files", {"coffee_slot_lock"}),
             ("coffee_data_plane_storage_failure_diagnostics", {"coffee_slot_lock"}),
             (REPORT_ERROR, {"coffee_slot_lock"}),
@@ -728,7 +730,7 @@ def verify(rust):
              *xt.START_RECORD, *xt.START_DRIVERS, "coffee_pump_notify",
              "coffee_capture_read_pref", "xTaskCreatePinnedToCore"}),
             ("coffee_machine_detach", {"coffee_brew_tick", "coffee_slot_free", "coffee::brew::runtime::mail::revoke",
-             "coffee::brew::runtime::mail::command", "coffee_brew_has_task", "coffee_brew_try_lock",
+             "coffee::brew::runtime::mail::command", "coffee_brew_try_lock",
              "coffee_brew_unlock", "coffee_brew_pause", "coffee_control_wait_tick", "coffee_signal_take",
              "coffee_signal_give", "coffee::transport::receipt_adapter::publish_routes", "coffee::pump::state::commands::release"})):
         callers = reachable([roots[name]["address"]])
