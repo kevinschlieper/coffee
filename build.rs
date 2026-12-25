@@ -531,7 +531,15 @@ fn main() {
                     )
                     .unwrap();
                 }
-                if (prefix == "COFFEE_RECORD_" && key != "STORAGE_BYTES")
+                if prefix == "COFFEE_WORKER_IO_" && key == "TX_BAUD" {
+                    writeln!(
+                        commands,
+                        "#[cfg(not(any(target_arch=\"xtensa\", feature=\"workspace-host\")))]"
+                    )
+                    .unwrap();
+                }
+                if (prefix == "COFFEE_PAIR_" && key == "PUBLISH")
+                    || (prefix == "COFFEE_RECORD_" && key != "STORAGE_BYTES")
                     || (prefix == "COFFEE_TARE_CMD_"
                         && matches!(key, "READ" | "PLAN" | "ENQUEUED" | "BUSY"))
                     || (prefix == "COFFEE_METER_" && matches!(key, "GRAPH_RESET" | "POINT"))

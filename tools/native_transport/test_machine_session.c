@@ -218,7 +218,7 @@ enum { COFFEE_SUPERVISOR_STACK_BYTES = 4096, MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8
 
 #include "uart_scheduler.h"
 
-static const char first[65] = "a", second[65] = "b", profile[65] = "profile", other[65] = "other";
+static const char first[65] = "a", second[65] = "b", profile[65] = PROFILE_REVISION, other[65] = "other";
 #ifdef COFFEE_SHOT_REPLAY
 // This isolated cleaning test and the complete boot run in different
 // processes. Open a real control owner for the cleaning transition.

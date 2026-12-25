@@ -23,8 +23,6 @@ static struct {
     SemaphoreHandle_t worker_start[2], worker_done[2], control_lock, tx_locks[2];
     bool *control_events;
     TaskHandle_t supervisor;
-    coffee_uart_config_t ports[2];
-    char profile_revision[65];
 } coffee_uart;
 
 static int pdMS_TO_TICKS(unsigned ms) { return ms; }
@@ -165,7 +163,7 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
     case COFFEE_PAIR_WAIT_OWNER:
         assert(published().state == COFFEE_STATE_RUNNING && published().worker_mask == 3);
         // A second boot request cannot touch an active pair.
-        coffee_uart_boot(true);
+        coffee_machine_boot();
         assert(launches == 2 && boot_claims == 4 && boot_releases == 1);
         assert(granted && attempt >= 4);
         if (attempt != 4 && attempt != 7)
@@ -242,7 +240,8 @@ int main() {
     no_task = false;
     run_early = true;
     coffee_machine_boot();
-    coffee_uart_boot(true);
+    coffee_machine_boot();
+    assert(flash_reads == 2);
     assert(boot_claims == 4 && launches == 2 && boot_releases == 1 && reserved == 3);
     assert(boot_mutexes == 3 && restored == 1);
     assert(attempt == 9 && retries == 2 && created == 3 && finishes == 5);

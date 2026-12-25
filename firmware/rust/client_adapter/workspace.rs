@@ -14,7 +14,6 @@ pub(crate) use crate::boot_adapter::coffee_data_plane_start as start_data;
 
 unsafe extern "C" {
     fn coffee_uart_lock_state(enter: bool);
-    fn coffee_workspace_profile() -> *const Id;
     fn coffee_workspace_firmware() -> *const core::ffi::c_char;
     fn coffee_workspace_transport() -> *const core::ffi::c_char;
     #[link_name = "coffee_workspace_booted"]
@@ -59,10 +58,7 @@ pub(crate) fn locked<T>(op: impl FnOnce(&mut Client) -> T) -> T {
     value
 }
 
-pub(crate) fn profile() -> &'static Id {
-    // SAFETY: boot fills the fixed array once before the VM exists.
-    unsafe { &*coffee_workspace_profile() }
-}
+pub(crate) use crate::transport::profile_adapter::hardware::revision as profile;
 pub(crate) fn with_run<T>(op: impl FnOnce(&mut Client, &mut crate::transport::run::Run) -> T) -> T {
     // SAFETY: locked takes the same UART state lock for both disjoint slots.
     locked(|client| unsafe { crate::transport::run_adapter::locked(|run| op(client, run)) })

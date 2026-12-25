@@ -59,27 +59,19 @@ static int read_profile(const esp_partition_t *partition, char *bytes) {
     return size;
 }
 
-bool coffee_machine_profile_load(coffee_uart_config_t ports[2], char revision[65]) {
+// Transfer the exact bytes that were hashed. Rust admits the profile
+// before exposing either port or the revision, and releases this buffer.
+uint8_t *coffee_profile_read(size_t *length, uint8_t digest[32]) {
     const esp_partition_t *partition = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "vfs");
-    if (!partition) return false;
-    char *bytes = malloc(PROFILE_BYTES + 1);
-    if (!bytes) return false;
-    int size = read_profile(partition, bytes);
-    bool ok = false;
-    if (size > 0 && size <= PROFILE_BYTES) {
-        uint8_t hash[32];
-        if (coffee_machine_profile_decode((const uint8_t *)bytes, (size_t)size, ports) &&
-            mbedtls_sha256((const uint8_t *)bytes, size, hash, 0) == 0) {
-            static const char hex[] = "0123456789abcdef";
-            for (unsigned i = 0; i < sizeof(hash); ++i) {
-                revision[2 * i] = hex[hash[i] >> 4];
-                revision[2 * i + 1] = hex[hash[i] & 15];
-            }
-            revision[64] = '\0';
-            ok = true;
-        }
+    if (!partition) return NULL;
+    uint8_t *bytes = malloc(PROFILE_BYTES + 1);
+    if (!bytes) return NULL;
+    int size = read_profile(partition, (char *)bytes);
+    if (size <= 0 || size > PROFILE_BYTES || mbedtls_sha256(bytes, (size_t)size, digest, 0) != 0) {
+        free(bytes);
+        return NULL;
     }
-    free(bytes);
-    return ok;
+    *length = (size_t)size;
+    return bytes;
 }

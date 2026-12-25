@@ -114,6 +114,7 @@ PUMP_CLIENTS = {
 # Every control handoff starts at the typed native entry. Commands that
 # hash a request or revoke a client can also visit the SDK or brew task.
 # Keep the separate Rust-only limit on all of them.
+PROFILE_REVISION = "coffee::transport::profile_adapter::hardware::revision"
 _CONTROL_LOCK = {"coffee_signal_take", "coffee_signal_give"}
 _CONTROL_NOW = _CONTROL_LOCK | {"coffee_brew_tick"}
 _CONTROL_WRITE = _CONTROL_NOW | {"coffee_uart_lock_state", "coffee_control_wait_tick"}
@@ -123,7 +124,7 @@ CONTROL = {
     "coffee_uart_control_publish_fingerprint": _CONTROL_HASH,
     "coffee_uart_control_service_fingerprint": _CONTROL_HASH,
     "coffee_uart_control_open_native": _CONTROL_NOW | _CONTROL_WAKE | {
-        "coffee_uart_lock_state", "coffee_workspace_profile"},
+        "coffee_uart_lock_state", PROFILE_REVISION},
     "coffee_uart_control_publish_native": _CONTROL_WRITE | {"coffee_control_transmit"},
     "coffee_uart_control_service_native": _CONTROL_WRITE | _CONTROL_WAKE | _PUMP_LOCK | {"coffee_slot_clock"},
     "coffee_uart_control_inject_native": _CONTROL_NOW | _CONTROL_HASH,
@@ -660,7 +661,7 @@ def verify(rust):
     # Both workspace calls run synchronously on the binding's stack.
     # Require start, failed installation cleanup, revocation and drain.
     for name, actions in (
-            ("coffee_machine_attach", {"coffee_workspace_profile", "coffee_brew_tick",
+            ("coffee_machine_attach", {PROFILE_REVISION, "coffee_brew_tick",
              "coffee::brew::stop::begin", "coffee_data_plane_start", "coffee::brew::runtime::mail::start", "coffee_brew_launch_io",
              PREPARE_ROWS, ROLLBACK_ROWS, REPORT_ERROR, "coffee_layout_open",
              "coffee_data_plane_display_ui_error", *xt.START_IO, "coffee_data_plane_pump_strength_startup_notify",
@@ -1109,12 +1110,12 @@ def verify(rust):
         if unexpected := sensitive & {graph[pc]["name"] for pc in normal}:
             raise ValueError(f"unexpected caller context for {sorted(unexpected)}")
     supervisor = reachable([roots["coffee_uart_supervisor_task"]["address"]])
-    # The port adapter calls both Rust ledger entries directly. These
+    # The port adapter reads the admitted config and the Rust ledger. These
     # subtrees have no platform imports, so their peaks are terminal
     # weights on the caller's edges in the joined graph.
     port_edges = {child for pc in supervisor if graph[pc]["name"] == "uart_port_io"
                   for child in graph[pc]["callees"]}
-    for entry in ("coffee_command_drain", "coffee_command_cancel"):
+    for entry in ("coffee_command_drain", "coffee_command_cancel", "coffee_uart_port_config"):
         if not any(pc in port_edges and node["name"] == entry
                    for pc, node in rust["functions"].items()):
             raise ValueError(f"unverified UART port call to {entry}")

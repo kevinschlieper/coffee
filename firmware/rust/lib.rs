@@ -21,6 +21,16 @@ mod snapshots {
             *dst = *src;
         }
     }
+
+    pub(crate) fn digest_hex(digest: &[u8; 32]) -> [u8; 65] {
+        let digits = b"0123456789abcdef";
+        let mut out = [0; 65];
+        for (i, &byte) in digest.iter().enumerate() {
+            out[i * 2] = digits[usize::from(byte >> 4)];
+            out[i * 2 + 1] = digits[usize::from(byte & 15)];
+        }
+        out
+    }
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]

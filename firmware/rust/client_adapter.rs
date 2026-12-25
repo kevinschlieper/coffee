@@ -16,15 +16,12 @@ unsafe fn locked<T>(op: impl FnOnce(&mut Client) -> T) -> T {
 pub(super) mod workspace;
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_client_retry(
-    booted: bool,
-    profile: &Id,
-    id: &Id,
-    expected: &Id,
-) -> bool {
+unsafe extern "C" fn coffee_client_retry(booted: bool, id: &Id, expected: &Id) -> bool {
     unsafe {
         crate::transport::run_adapter::locked(|run| {
-            locked(|client| client.retry(booted, run.lifecycle(), profile, id, expected))
+            locked(|client| {
+                client.retry(booted, run.lifecycle(), workspace::profile(), id, expected)
+            })
         })
     }
 }

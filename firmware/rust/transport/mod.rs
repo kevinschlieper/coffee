@@ -3,6 +3,7 @@ use core::mem::MaybeUninit;
 
 pub(crate) mod capture;
 mod profile;
+pub(crate) mod profile_adapter;
 mod command {
     include!(concat!(env!("OUT_DIR"), "/command_admission.rs"));
 }
@@ -19,7 +20,7 @@ mod worker;
 mod worker_adapter;
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Copy, Clone, Default)]
 pub struct UartConfig {
     id: u8,
     rx: i32,

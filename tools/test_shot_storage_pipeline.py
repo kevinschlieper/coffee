@@ -2046,6 +2046,7 @@ static void forward_byte(uint8_t byte) {
 }
 #include "update_replay.hpp"
 extern "C" void coffee_storage_wait() { ++idle_waits; }
+#include "profile_fixture.h"
 extern "C" bool coffee_storage_test_finished() {
     coffee_data_plane_status_t snapshot = {};
     assert(coffee_data_plane_status(&snapshot));
@@ -2166,7 +2167,7 @@ extern "C" bool coffee_storage_test_finished() {
             // The shot keeps client a's metadata. A later UART record
             // belongs to the replacement workspace that is now attached.
             assert(line.find("\"runtime_id\":\"b\"") != std::string::npos);
-            assert(line.find("\"profile_revision\":\"profile\"") != std::string::npos);
+            assert(line.find("\"profile_revision\":\"" PROFILE_REVISION "\"") != std::string::npos);
             assert(line.find("\"firmware_revision\":\"firmware\"") != std::string::npos);
             assert(line.find("\"transport_revision\":\"transport\"") != std::string::npos);
             assert(result.length==snapshot.log_total_bytes);
@@ -4864,7 +4865,7 @@ static bool replay_machine_shot() {
            shot.start_monotonic_us == 2000100 && shot.end_monotonic_us == 12000100);
     assert(shot.recipe.revision == 1 && shot.recipe.pump_strength_percent == 75);
     assert(!strcmp(shot.identity.runtime_id, "a") &&
-           !strcmp(shot.identity.profile_revision, "profile") &&
+           !strcmp(shot.identity.profile_revision, PROFILE_REVISION) &&
            !strcmp(shot.identity.firmware_revision, "firmware"));
 
     strcpy(request.id, id);

@@ -1,6 +1,7 @@
 """Boot against the release's actual LittleFS image, without a Python VM."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -15,11 +16,23 @@ ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "firmware/native_transport"
 
 
+def profile_fixture(path):
+    # The flash operation supplies the release file and its digest, never
+    # parsed UART fields or a separately invented revision.
+    raw = (ROOT / "firmware/hardware.json").read_bytes()
+    digest = hashlib.sha256(raw)
+    (path / "profile_fixture.h").write_text(
+        f'#define PROFILE_BYTES_JSON {json.dumps(raw.decode())}\n'
+        f'#define PROFILE_DIGEST {{{",".join(map(str, digest.digest()))}}}\n'
+        f'#define PROFILE_REVISION "{digest.hexdigest()}"\n')
+
+
 def session_object(path, *, replay=False):
+    profile_fixture(path)
     source = read_native_source("coffee_uart.c")
     # The supervisor and test client rendezvous only at RTOS waits.
     # The same control core frames bytes on both sides of reset.
-    types = source[source.index("typedef struct {\n    coffee_uart_config_t ports["):
+    types = source[source.index("typedef struct {\n    QueueHandle_t events["):
                    source.index("static coffee_uart_state_t coffee_uart =")]
     functions = (
         "static bool reset_run_counters(void) {",
@@ -106,7 +119,21 @@ int main(void) {
     vfs.size = fread(flash, 1, sizeof(flash), stdin);
     coffee_uart_config_t ports[2];
     char revision[65];
-    if (!coffee_machine_profile_load(ports, revision)) return 1;
+    assert(!coffee_uart_port_config(0, ports));
+    assert(!coffee_uart_port_config(1, ports + 1));
+    coffee_uart_profile_revision(revision);
+    assert(!revision[0]);
+    if (!coffee_machine_profile_load()) {
+        assert(!coffee_uart_port_config(0, ports));
+        coffee_uart_profile_revision(revision);
+        assert(!revision[0]);
+        return 1;
+    }
+    assert(coffee_uart_port_config(0, ports) && coffee_uart_port_config(1, ports + 1));
+    assert(!coffee_uart_port_config(2, ports));
+    vfs.size = 0;
+    assert(coffee_machine_profile_load());
+    coffee_uart_profile_revision(revision);
     printf("%s %d %d %d %d %d %d %d %d", revision,
         ports[0].rx, ports[0].tx, ports[1].rx, ports[1].tx,
         ports[0].invert_rx, ports[1].invert_tx, ports[0].baudrate, ports[1].parity);
@@ -117,7 +144,8 @@ int main(void) {
                 "cc", "-std=c11", "-I", root, "-I", NATIVE, "-I", mpy,
                 "-I", tls / "include", "-DLFS2_NO_MALLOC",
                 "-DLFS2_NO_DEBUG", "-DLFS2_NO_WARN", "-DLFS2_NO_ERROR",
-                root / "main.c", NATIVE / "machine_profile.c", *rust_link_args(),
+                root / "main.c", NATIVE / "machine_profile.c",
+                *rust_link_args(feature="workspace-host", discard_unused=True),
                 mpy / "lib/littlefs/lfs2.c", mpy / "lib/littlefs/lfs2_util.c",
                 tls / "library/sha256.c", tls / "library/platform_util.c",
                 "-o", binary], check=True)

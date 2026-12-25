@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from tools.test_machine_boot import profile_fixture
 from tools.rust_host import rust_link_args
 from tools.native_source import extract_function, read_native_source
 
@@ -1107,9 +1108,10 @@ int main() {
 
     def test_worker_join_timeout_and_next_session(self):
         with tempfile.TemporaryDirectory() as work:
+            profile_fixture(Path(work))
             exe = Path(work) / "leases"
             subprocess.run(["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                            "-I", str(CORE_DIR),
+                            "-I", work, "-I", str(CORE_DIR),
                             str(ROOT / "tools/native_transport/test_uart_leases.cpp"),
                             *rust_link_args(feature="workspace-host", discard_unused=True), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True, timeout=5)
@@ -1733,11 +1735,13 @@ int main(void) {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         with tempfile.TemporaryDirectory(prefix="coffee-uart-ports-") as directory:
+            profile_fixture(Path(directory))
             binary = Path(directory) / "ports"
             built = subprocess.run([
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                "-I", str(CORE_DIR), str(Path(__file__).parent / "native_transport/test_uart_ports.cpp"),
-                *rust_link_args(), "-o", str(binary)], text=True,
+                "-I", directory, "-I", str(CORE_DIR),
+                str(Path(__file__).parent / "native_transport/test_uart_ports.cpp"),
+                *rust_link_args(feature="workspace-host", discard_unused=True), "-o", str(binary)], text=True,
                 capture_output=True, check=False)
             self.assertEqual(built.returncode, 0, built.stderr)
             for scenario in scenarios:

@@ -49,6 +49,7 @@ using esp_err_t = int;
 using TickType_t = uint32_t;
 using uart_port_t = int;
 struct uart_event_t { int type; size_t size; };
+#include "profile_flash.h"
 #include "uart_worker.h"
 struct FakeSet;
 struct FakeQueue {
@@ -69,7 +70,6 @@ struct {
     QueueHandle_t events[COFFEE_TRANSPORT_PORTS] = {};
     QueueHandle_t command_queues[COFFEE_TRANSPORT_PORTS] = {};
     QueueSetHandle_t worker_queue_sets[COFFEE_TRANSPORT_PORTS] = {};
-    coffee_uart_config_t ports[2];
 } coffee_uart;
 static std::vector<FakeSet *> known_sets;
 static unsigned disable_calls = 0;
@@ -241,11 +241,11 @@ static int uart_driver_install(int id, int rx, int tx, int length, void **out, i
     return ESP_OK;
 }
 static int uart_set_pin(int id, int tx, int rx, int, int) {
-    assert(event_queue[id].in_set && tx == 11 + 2*id && rx == 10 + 2*id);
+    assert(event_queue[id].in_set && tx == (id ? 9 : 17) && rx == (id ? 10 : 8));
     return ESP_OK;
 }
 static int uart_set_line_inverse(int, unsigned mask) {
-    assert(mask == UART_SIGNAL_RXD_INV);
+    assert(mask == (UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV));
     return ESP_OK;
 }
 static int xQueueSend(void *handle, const uart_event_t *event, int) {
@@ -332,9 +332,7 @@ static int service(uint8_t op, unsigned port, uint32_t arg, const coffee_lifecyc
 
 static void run() {
     known_sets = {&queue_set[0], &queue_set[1]};
-    for (int i = 0; i < 2; ++i) {
-        coffee_uart.ports[i] = {static_cast<uint8_t>(i), 10+2*i, 11+2*i, 9600, 8, -1, 1, true, false};
-    }
+    assert(coffee_machine_profile_load() && flash_reads == 1);
     coffee_test_uart_supervisor_ports(service);
     for (int i = 0; i < 2; ++i) {
         assert(!coffee_uart.events[i] && !coffee_uart.worker_queue_sets[i] &&

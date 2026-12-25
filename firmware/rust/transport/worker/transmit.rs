@@ -161,6 +161,9 @@ impl Endpoint {
             return (INVALID, 0, 0);
         };
         let mut tx = Metrics::new(1 - self.port() as u32, rx_us, origin, data.len());
+        #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+        let baud = crate::transport::profile_adapter::hardware::baudrate(tx.target);
+        #[cfg(not(any(target_arch = "xtensa", feature = "workspace-host")))]
         let baud = self.driver(TX_BAUD, &tx, None);
         if baud <= 0 {
             return (IO_ERROR, 0, 0);

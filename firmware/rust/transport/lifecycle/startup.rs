@@ -36,12 +36,11 @@ pub(super) mod boot {
     pub(in crate::transport::lifecycle) static PAIR: Pair = Pair(AtomicU32::new(FREE));
 
     #[inline(always)]
-    pub(in crate::transport::lifecycle) fn start(profile_ready: bool) {
-        if !profile_ready
-            || PAIR
-                .0
-                .compare_exchange(FREE, STARTING, Acquire, Relaxed)
-                .is_err()
+    pub(in crate::transport::lifecycle) fn start() {
+        if PAIR
+            .0
+            .compare_exchange(FREE, STARTING, Acquire, Relaxed)
+            .is_err()
         {
             return;
         }

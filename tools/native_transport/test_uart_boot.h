@@ -1,19 +1,12 @@
 // Platform substitutions shared by the VM handoff and worker replays.
 // The production boot adapter installs the same handles used by the session.
-#include <string.h>
+#include "profile_flash.h"
 
-static bool no_profile, no_memory, no_events, no_task, run_early;
+static bool no_memory, no_events, no_task, run_early;
 static unsigned boot_mutexes, fail_mutex, boot_claims, boot_releases, launches;
 static uint32_t occupied, reserved;
 static bool boot_locks[3], boot_events;
 
-static bool coffee_machine_profile_load(coffee_uart_config_t ports[2], char revision[65]) {
-    if (no_profile) return false;
-    ports[0].id = 0;
-    ports[1].id = 1;
-    strcpy(revision, "profile");
-    return true;
-}
 static void *heap_caps_calloc(size_t count, size_t bytes, unsigned caps) {
     assert(count == 1 && bytes == coffee_control_core_bytes && bytes <= sizeof(core));
     assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));

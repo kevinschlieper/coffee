@@ -122,7 +122,7 @@ uint8_t coffee_command_submit(unsigned direction, const uint8_t *bytes, size_t l
 #define COFFEE_PAIR_SPAWN_WORKER 45U
 #define COFFEE_PAIR_GRANT_WORKER 46U
 
-void coffee_uart_boot(bool profile_ready);
+void coffee_machine_boot(void);
 void coffee_uart_supervisor_task(void *arg);
 int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
                                uint32_t timeout_ms);

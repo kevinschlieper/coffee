@@ -19,8 +19,6 @@ static void report_rx_error(unsigned direction, uint8_t event_type) {
 int coffee_uart_tx_io(unsigned direction, uint8_t operation,
                       const coffee_uart_tx_t *tx, const coffee_control_event_t *event) {
     switch (operation) {
-    case COFFEE_WORKER_IO_TX_BAUD:
-        return coffee_uart.ports[tx->target].baudrate;
     case COFFEE_WORKER_IO_TX_TICKS:
         return (int)pdMS_TO_TICKS(tx->ticks);
     case COFFEE_WORKER_IO_TX_LOCK:

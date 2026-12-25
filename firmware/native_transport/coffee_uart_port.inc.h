@@ -61,14 +61,17 @@ __attribute__((optimize("no-jump-tables"), noinline, noclone))
 #endif
 static int uart_port_io(uint8_t operation, unsigned port, uint32_t index) {
     static uart_event_t saved[COFFEE_UART_EVENT_QUEUE];
-    const coffee_uart_config_t *config = &coffee_uart.ports[port];
+    coffee_uart_config_t config;
+    if ((operation == COFFEE_PAIR_SETUP || operation == COFFEE_PAIR_PINS ||
+         operation == COFFEE_PAIR_INVERT) && !coffee_uart_port_config(port, &config))
+        return ESP_FAIL;
     const uart_port_t id = (uart_port_t)port;
     QueueSetHandle_t set = coffee_uart.worker_queue_sets[port];
     QueueHandle_t commands = coffee_uart.command_queues[port];
     QueueHandle_t events = coffee_uart.events[port];
     switch (operation) {
     case COFFEE_PAIR_SETUP:
-        return uart_port_setup(port, config);
+        return uart_port_setup(port, &config);
     case COFFEE_PAIR_ALLOC_COMMANDS:
         coffee_uart.command_queues[port] = xQueueCreate(
             COFFEE_COMMAND_QUEUE_DEPTH, sizeof(coffee_uart_transfer_t));
@@ -96,11 +99,11 @@ static int uart_port_io(uint8_t operation, unsigned port, uint32_t index) {
         if (!events) return ESP_FAIL;
         return xQueueAddToSet((QueueSetMemberHandle_t)events, set) == pdPASS ? ESP_OK : ESP_FAIL;
     case COFFEE_PAIR_PINS:
-        return uart_set_pin(id, config->tx, config->rx,
+        return uart_set_pin(id, config.tx, config.rx,
                             UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
     case COFFEE_PAIR_INVERT:
-        return uart_set_line_inverse(id, (config->invert_rx ? UART_SIGNAL_RXD_INV : 0) |
-                                        (config->invert_tx ? UART_SIGNAL_TXD_INV : 0));
+        return uart_set_line_inverse(id, (config.invert_rx ? UART_SIGNAL_RXD_INV : 0) |
+                                        (config.invert_tx ? UART_SIGNAL_TXD_INV : 0));
     case COFFEE_PAIR_REPLAY:
         if (index >= COFFEE_UART_EVENT_QUEUE) return ESP_ERR_INVALID_ARG;
         return xQueueSend(events, &saved[index], 0) == pdTRUE ? ESP_OK : ESP_FAIL;

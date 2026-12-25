@@ -1,8 +1,8 @@
 //! Cold-boot hardware.json admission. Only the five schema objects can
 //! be opened. Unknown fields, escaped strings and arrays are rejected
 //! immediately, without recursing into values or allocating a JSON tree.
+#![forbid(unsafe_code)]
 use super::{UartConfig, coffee_validate_uart_pair};
-use core::mem::MaybeUninit;
 
 const PINS: u64 = (1 << 1)
     | (1 << 2)
@@ -208,23 +208,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_machine_profile_decode(
-    bytes: *const u8,
-    size: usize,
-    out: Option<&mut MaybeUninit<[UartConfig; 2]>>,
-) -> bool {
-    let Some(out) = out else { return false };
-    if bytes.is_null() || !(1..=4096).contains(&size) {
-        return false;
+pub(super) fn decode(bytes: &[u8]) -> Option<[UartConfig; 2]> {
+    if !(1..=4096).contains(&bytes.len()) {
+        return None;
     }
-    // SAFETY: the flash owner supplies the exact initialized file length.
-    let bytes = unsafe { core::slice::from_raw_parts(bytes, size) };
     let mut reader = Reader(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes));
     let mut ports = Default::default();
-    if reader.profile(&mut ports).is_none() {
-        return false;
-    }
-    out.write(ports);
-    true
+    reader.profile(&mut ports)?;
+    Some(ports)
 }

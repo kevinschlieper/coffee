@@ -11,7 +11,6 @@ static bool reset_run_counters(void) {
 static bool coffee_uart_retry(const char *runtime_id, const char *profile_revision) {
     state_lock();
     const bool current = coffee_client_retry(coffee_uart.supervisor != NULL,
-        coffee_uart.profile_revision,
         runtime_id, profile_revision);
     state_unlock();
     if (!current) return false;

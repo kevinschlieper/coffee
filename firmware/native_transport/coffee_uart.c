@@ -104,7 +104,6 @@ extern bool coffee_machine_uart_reserve_native(uint32_t mask);
 extern void coffee_machine_uart_release_native(uint32_t mask);
 
 typedef struct {
-    coffee_uart_config_t ports[COFFEE_TRANSPORT_PORTS];
     QueueHandle_t events[COFFEE_TRANSPORT_PORTS];
     QueueHandle_t command_queues[COFFEE_TRANSPORT_PORTS];
     QueueSetHandle_t worker_queue_sets[COFFEE_TRANSPORT_PORTS];
@@ -116,7 +115,6 @@ typedef struct {
     SemaphoreHandle_t worker_start[COFFEE_TRANSPORT_PORTS];
     portMUX_TYPE state_mux;
     portMUX_TYPE capture_mux;
-    char profile_revision[65];
 } coffee_uart_state_t;
 
 static coffee_uart_state_t coffee_uart = {

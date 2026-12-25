@@ -25,8 +25,7 @@ bool coffee_machine_detach(void);
 
 // Every coffee_client_* operation runs under the UART state lock.
 bool coffee_uart_commit_run(void);
-bool coffee_client_retry(bool booted, const char profile[65],
-                         const char id[65], const char expected[65]);
+bool coffee_client_retry(bool booted, const char id[65], const char expected[65]);
 bool coffee_session_id_valid(const char session[64]);
 #ifndef ESP_PLATFORM
 bool coffee_client_may_open(const char session[64], const char profile[65],

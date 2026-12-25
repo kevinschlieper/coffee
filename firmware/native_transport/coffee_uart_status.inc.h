@@ -74,7 +74,7 @@ static mp_obj_t coffee_uart_status_dict(void) {
     uint32_t generated_pending_total = 0;
     coffee_error_t last_error;
     bool drained, completion_unknown, command_available;
-    char runtime_id[65];
+    char identity[65];
 
 #if ( configUSE_TRACE_FACILITY == 1 ) && \
     ( configGENERATE_RUN_TIME_STATS == 1 )
@@ -90,7 +90,7 @@ static mp_obj_t coffee_uart_status_dict(void) {
     generated_pending_lcc = coffee_command_pending(COFFEE_DIR_LCC_TO_GICAR);
     generated_pending_gicar = coffee_command_pending(COFFEE_DIR_GICAR_TO_LCC);
     generated_pending_total = generated_pending_lcc + generated_pending_gicar;
-    coffee_client_snapshot(runtime_id);
+    coffee_client_snapshot(identity);
     command_available = coffee_client_running();
     state_unlock();
     coffee_state_t state = lifecycle.state;
@@ -104,12 +104,9 @@ static mp_obj_t coffee_uart_status_dict(void) {
                state == COFFEE_STATE_STOPPED ? mp_const_true : mp_const_false);
     dict_store(result, MP_QSTR_generated_command_available,
                command_available ? mp_const_true : mp_const_false);
-    dict_store(result, MP_QSTR_runtime_id,
-               mp_obj_new_str(runtime_id,
-                              strlen(runtime_id)));
-    dict_store(result, MP_QSTR_profile_revision,
-               mp_obj_new_str(coffee_uart.profile_revision,
-                              strlen(coffee_uart.profile_revision)));
+    dict_store(result, MP_QSTR_runtime_id, mp_obj_new_str(identity, strlen(identity)));
+    coffee_uart_profile_revision(identity);
+    dict_store(result, MP_QSTR_profile_revision, mp_obj_new_str(identity, strlen(identity)));
     dict_store(result, MP_QSTR_transport_revision,
                mp_obj_new_str(COFFEE_TRANSPORT_REVISION,
                               sizeof(COFFEE_TRANSPORT_REVISION) - 1));

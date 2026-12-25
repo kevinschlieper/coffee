@@ -36,8 +36,3 @@ bool coffee_uart_spawn(void) {
     if (!created) coffee_uart.supervisor = NULL;
     return created;
 }
-
-// The one pre-VM LittleFS read installs the immutable hardware profile.
-void coffee_machine_boot(void) {
-    coffee_uart_boot(coffee_machine_profile_load(coffee_uart.ports, coffee_uart.profile_revision));
-}

@@ -34,7 +34,6 @@ static int wire_frame(unsigned direction, uint8_t op, coffee_uart_access_t *acce
 static int wire_tx(unsigned direction, uint8_t op, const coffee_uart_tx_t *tx,
                    const coffee_control_event_t *event) {
     switch (op) {
-    case COFFEE_WORKER_IO_TX_BAUD: return 115200;
     case COFFEE_WORKER_IO_TX_TICKS: return (int)tx->ticks;
     case COFFEE_WORKER_IO_TX_ENTER: state_lock(); return 1;
     case COFFEE_WORKER_IO_TX_LEAVE: state_unlock(); return 1;
