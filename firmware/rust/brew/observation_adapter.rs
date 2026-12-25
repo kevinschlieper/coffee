@@ -101,7 +101,10 @@ unsafe extern "C" fn coffee_brew_snapshot_locked(out: &mut Snapshot) {
     }
 }
 
-#[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
 impl Observations {
     // SAFETY: callers hold the machine lock for the entire commit.
     pub(crate) unsafe fn publish_cursor(&mut self) {

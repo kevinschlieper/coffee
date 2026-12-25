@@ -177,7 +177,12 @@ mod tests {
     #[test]
     fn preheat_cancellation_and_epoch_changes_do_not_replay_admission() {
         let mut speaker = Speaker::default();
-        for (fresh, timer, admission, extraction, epoch, expected) in [
+        let mut audio = Audio {
+            now: 1,
+            received: 1,
+            ..Audio::default()
+        };
+        for (known, timer, admission, extraction, epoch, expected) in [
             (true, SHOT_TIMER, 0, 0, 1, Cue::None),
             (true, 2, 0, 0, 1, Cue::None),
             (true, LAST_SHOT_TIMER, 10, 0, 1, Cue::Start),
@@ -199,14 +204,18 @@ mod tests {
             (true, LAST_SHOT_TIMER, 0, 0, 2, Cue::None),
             (false, 2, 60, 0, 2, Cue::None),
         ] {
-            let input = Audio {
-                timer,
-                admission,
-                extraction,
-                epoch,
-                ..Audio::default()
-            };
-            assert_eq!(speaker.shot(&input, fresh), expected);
+            // Losing the shot identity while the panel still has a
+            // fresh machine sample must not replay an old admission.
+            audio.known = known;
+            audio.timer = timer;
+            audio.admission = admission;
+            audio.extraction = extraction;
+            audio.epoch = epoch;
+            let plan = speaker.plan(&mut audio);
+            assert_eq!(plan.cue, expected);
+            assert_eq!(plan.adjust, audio.now == 1);
+            assert!(!plan.stop);
+            audio.now += 1;
         }
     }
 }
