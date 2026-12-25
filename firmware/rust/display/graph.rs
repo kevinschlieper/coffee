@@ -5,7 +5,7 @@ use crate::snapshots::{Frame, Graph, Observation};
 const BINS: usize = Graph::EMPTY.pump_trace.len();
 const LAST: usize = BINS - 1;
 const GAP: u8 = 255;
-const EMPTY: u8 = 254;
+pub(super) const EMPTY: u8 = 254;
 
 fn ceil_positive(n: f64) -> f64 {
     let floor = n as u32 as f64;

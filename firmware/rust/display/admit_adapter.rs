@@ -1,6 +1,6 @@
 //! Synchronous parser bindings. The parser holds the entire command buffer.
 use super::admit::{self, op::MAX_COMMANDS};
-use crate::snapshots::UiCommand;
+use crate::snapshots::{Graph, UiCommand};
 
 // SAFETY: the parser has checked the string type and passes its actual
 // length. Borrow only for this call, before boxing or releasing the GIL.
@@ -37,6 +37,18 @@ unsafe extern "C" fn coffee_display_ui_font_name(
     let Some(out) = out else { return false };
     out.write(font);
     true
+}
+
+// The VM holds the parser loan. Both slots are initialized before
+// decoding and each optional integer omitted by the caller is zero.
+#[unsafe(no_mangle)]
+extern "C" fn coffee_display_task_graph(
+    command: &mut UiCommand,
+    graph: &mut Graph,
+    legacy: bool,
+    values: &[i32; 9],
+) -> bool {
+    command.set_task_graph(graph, legacy, values)
 }
 
 #[unsafe(no_mangle)]

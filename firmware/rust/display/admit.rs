@@ -2,7 +2,7 @@
 //! scratch commands exclusively until the entire layout has been admitted.
 #![forbid(unsafe_code)]
 use super::{field, text::Template};
-use crate::snapshots::{Frame, UiCommand};
+use crate::snapshots::{Frame, Graph, UiCommand};
 pub(super) mod op {
     include!(concat!(env!("OUT_DIR"), "/display_ops.rs"));
 }
@@ -45,6 +45,55 @@ pub(super) struct TaskPlot {
 }
 
 impl UiCommand {
+    /// The original workspace graph omitted pressure. Preserve that
+    /// form without letting it enable a trace it did not provide.
+    pub(super) fn set_task_graph(
+        &mut self,
+        graph: &mut Graph,
+        legacy: bool,
+        &[
+            mask,
+            target,
+            span,
+            observed,
+            start,
+            end,
+            bloom,
+            marker,
+            pump,
+        ]: &[i32; 9],
+    ) -> bool {
+        if !(0..=if legacy { 15 } else { 31 }).contains(&mask)
+            || !(i32::from(i16::MIN)..=1500).contains(&target)
+            || ![span, observed, start, end, marker]
+                .into_iter()
+                .all(|v| (0..=0x3fff_ffff).contains(&v))
+            || !matches!(bloom, 0 | 1)
+            || !matches!(pump, 0 | 1)
+            || (bloom == 1 && end <= start)
+        {
+            return false;
+        }
+        if legacy {
+            graph.pressure_trace.fill(super::graph::EMPTY);
+        }
+        self.opcode = TASK_GRAPH;
+        self.args = [
+            mask as i16,
+            target as i16,
+            span as i16,
+            (span >> 16) as i16,
+            observed as i16,
+            (observed >> 16) as i16,
+        ];
+        self.payload[0..4].copy_from_slice(&start.to_le_bytes());
+        self.payload[4..8].copy_from_slice(&end.to_le_bytes());
+        self.payload[8..10].copy_from_slice(&(bloom as i16).to_le_bytes());
+        self.payload[10..14].copy_from_slice(&marker.to_le_bytes());
+        self.payload[14..16].copy_from_slice(&(pump as i16).to_le_bytes());
+        true
+    }
+
     pub(super) fn task_plot(&self) -> TaskPlot {
         let p = &self.payload;
         let pair = |lo: i16, hi: i16| u32::from(lo as u16) | (u32::from(hi as u16) << 16);

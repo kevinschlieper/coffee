@@ -100,6 +100,24 @@ assert native.ui_publish(frame)
 frame.clear()
 gc.collect()
 assert native.panel_text() == "edited"
+# A bloom window closing at its start must release the parser before
+# the next publication. Check both the old and current workspace tuples.
+screen = ("fillScreen", 4258)
+traces = ("drawTaskGraph", bytes(304), bytes(76))
+graph = traces + (bytes(76), 31, -32768, 600000, 70000)
+for args in (graph + (70000, 70000, 1), graph + (70000, 71000, True),
+             graph + (70000, 71000, 1, 90000, 2), graph[:-1] + (-1,)):
+    assert not native.ui_validate([screen, args])
+    try:
+        native.ui_publish([screen, args])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid graph admitted")
+    assert native.panel_text() == "edited"
+for args in (traces + (15, -32768, 600000, 70000), graph,
+             graph + (70000, 71000, 1), graph + (70000, 71000, 1, 90000, 1)):
+    assert native.ui_validate([screen, args]) and native.ui_publish([screen, args])
 # The chart spans several native batches. A partially absent channel
 # exercises the same time and sample window as panel rendering.
 series = [90 + (i & 3) for i in range(60)]

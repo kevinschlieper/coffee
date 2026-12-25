@@ -173,6 +173,8 @@ typedef struct {
 extern "C" {
 #endif
 void coffee_display_graph_clear(coffee_display_ui_graph_t *);
+bool coffee_display_task_graph(coffee_display_ui_command_t *, coffee_display_ui_graph_t *,
+                               bool legacy, const int32_t values[9]);
 int coffee_display_link(coffee_display_ui_command_t *commands, size_t count);
 #ifndef ESP_PLATFORM
 void coffee_display_model_init(coffee_display_model_t *);

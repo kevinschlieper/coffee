@@ -15,20 +15,6 @@ static bool coffee_display_ui_integer(mp_obj_t object, int minimum,
     return true;
 }
 
-static bool coffee_display_ui_u32(mp_obj_t object, int16_t *low,
-                                  int16_t *high) {
-    if (low == NULL || high == NULL || object == mp_const_true ||
-        object == mp_const_false || !mp_obj_is_small_int(object)) return false;
-    mp_int_t value = mp_obj_get_int(object);
-    if (value < 0 || value > 0x3fffffff) return false;
-    uint32_t encoded = (uint32_t)value;
-    uint16_t low_bits = (uint16_t)encoded;
-    uint16_t high_bits = (uint16_t)(encoded >> 16);
-    memcpy(low, &low_bits, sizeof(low_bits));
-    memcpy(high, &high_bits, sizeof(high_bits));
-    return true;
-}
-
 static bool coffee_display_ui_color(mp_obj_t object, uint16_t *output) {
     if (object == mp_const_true || object == mp_const_false) return false;
     if (!mp_obj_is_small_int(object)) {
@@ -73,61 +59,21 @@ static bool coffee_display_ui_parse_task_graph(
     if (items == NULL || command == NULL || graph == NULL ||
         (length != 7 && length != 8 && length != 11 && length != 13))
         return false;
-    int16_t *args = command->args;
-    int16_t *graph_args = command->payload.graph_args;
-    command->opcode = COFFEE_DISPLAY_UI_TASK_GRAPH;
-    if (length == 7) {
-        graph_args[0] = graph_args[1] = graph_args[2] =
-            graph_args[3] = graph_args[4] = graph_args[5] =
-            graph_args[6] = graph_args[7] = 0;
-        memset(graph->pressure_trace, 0xfe, sizeof(graph->pressure_trace));
-        return coffee_display_ui_graph_bytes(
-                   items[1], graph->trace,
-                   COFFEE_DISPLAY_UI_GRAPH_TRACE_BYTES) &&
-               coffee_display_ui_graph_bytes(
-                   items[2], graph->pump_trace,
-                   COFFEE_DISPLAY_UI_GRAPH_BINS) &&
-               coffee_display_ui_integer(items[3], 0, 15, &args[0]) &&
-               coffee_display_ui_integer(items[4], -32768, 1500, &args[1]) &&
-               coffee_display_ui_u32(items[5], &args[2], &args[3]) &&
-               coffee_display_ui_u32(items[6], &args[4], &args[5]);
+    const bool legacy = length == 7;
+    if (!coffee_display_ui_graph_bytes(items[1], graph->trace, sizeof(graph->trace)) ||
+        !coffee_display_ui_graph_bytes(items[2], graph->pump_trace, sizeof(graph->pump_trace)) ||
+        (!legacy && !coffee_display_ui_graph_bytes(
+            items[3], graph->pressure_trace, sizeof(graph->pressure_trace)))) return false;
+    const size_t first = legacy ? 3 : 4;
+    int32_t values[9] = {0};
+    for (size_t i = first; i < length; ++i) {
+        if (items[i] == mp_const_true || items[i] == mp_const_false ||
+            !mp_obj_is_small_int(items[i])) return false;
+        mp_int_t value = mp_obj_get_int(items[i]);
+        if (value < INT32_MIN || value > INT32_MAX) return false;
+        values[i - first] = (int32_t)value;
     }
-    if (!coffee_display_ui_graph_bytes(
-            items[1], graph->trace,
-            COFFEE_DISPLAY_UI_GRAPH_TRACE_BYTES) ||
-        !coffee_display_ui_graph_bytes(
-            items[2], graph->pump_trace,
-            COFFEE_DISPLAY_UI_GRAPH_BINS) ||
-        !coffee_display_ui_graph_bytes(
-            items[3], graph->pressure_trace,
-            COFFEE_DISPLAY_UI_GRAPH_BINS) ||
-        !coffee_display_ui_integer(items[4], 0, 31, &args[0]) ||
-        !coffee_display_ui_integer(items[5], -32768, 1500, &args[1]) ||
-        !coffee_display_ui_u32(items[6], &args[2], &args[3]) ||
-        !coffee_display_ui_u32(items[7], &args[4], &args[5])) return false;
-    if (length == 8) {
-        graph_args[0] = graph_args[1] = graph_args[2] =
-            graph_args[3] = graph_args[4] = graph_args[5] =
-            graph_args[6] = graph_args[7] = 0;
-        return true;
-    }
-    if (!coffee_display_ui_u32(items[8], &graph_args[0], &graph_args[1]) ||
-        !coffee_display_ui_u32(items[9], &graph_args[2], &graph_args[3]) ||
-        !coffee_display_ui_integer(items[10], 0, 1, &graph_args[4]))
-        return false;
-    if (length == 11) {
-        graph_args[5] = graph_args[6] = graph_args[7] = 0;
-    } else if (!coffee_display_ui_u32(items[11], &graph_args[5],
-                                     &graph_args[6]) ||
-               !coffee_display_ui_integer(items[12], 0, 1,
-                                          &graph_args[7])) {
-        return false;
-    }
-    const uint32_t bloom_start = (uint16_t)graph_args[0] |
-        ((uint32_t)(uint16_t)graph_args[1] << 16);
-    const uint32_t bloom_end = (uint16_t)graph_args[2] |
-        ((uint32_t)(uint16_t)graph_args[3] << 16);
-    return graph_args[4] == 0 || bloom_end > bloom_start;
+    return coffee_display_task_graph(command, graph, legacy, values);
 }
 
 static bool coffee_display_ui_sequence(mp_obj_t object, mp_obj_t **items,
@@ -393,8 +339,7 @@ static bool coffee_display_ui_parse_command(mp_obj_t object,
                coffee_display_ui_integer(items[6], 0, 360, &args[5]) &&
                coffee_display_ui_bound_color(items[7], command);
     }
-    if (coffee_display_ui_name_is(name, "drawTaskGraph") &&
-        (length == 7 || length == 8 || length == 11 || length == 13)) {
+    if (coffee_display_ui_name_is(name, "drawTaskGraph")) {
         return coffee_display_ui_parse_task_graph(items, length,
                                                   command, graph);
     }
