@@ -509,18 +509,14 @@ fn main() {
         }
         for (name, value) in &sizes {
             if let Some(key) = name.strip_prefix(prefix) {
-                let ty = if prefix == "COFFEE_RADIO_" && key == "SETUP_TIMEOUT_US" {
-                    "u64"
-                } else if prefix == "COFFEE_RADIO_" && key == "INVALID_STATE" {
+                let ty = if prefix == "COFFEE_RADIO_" && key == "INVALID_STATE" {
                     "i32"
                 } else if key == "STORAGE_BYTES" {
                     "usize"
                 } else {
                     "u8"
                 };
-                let access = if prefix == "COFFEE_RADIO_"
-                    && matches!(key, "SETUP_TIMEOUT_US" | "INVALID_STATE")
-                {
+                let access = if prefix == "COFFEE_RADIO_" && key == "INVALID_STATE" {
                     "pub(super) "
                 } else if prefix == "COFFEE_WIRE_" {
                     "pub(in crate::ota) "

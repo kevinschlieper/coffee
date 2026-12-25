@@ -84,7 +84,7 @@ pub(super) fn terminated(turn: &crate::snapshots::RadioTurn, origin: u8, status:
                     turn.link.connection,
                     turn.link.generation,
                     origin,
-                    turn.config.terminate_reason,
+                    turn.terminate_reason,
                     status,
                 )
             })

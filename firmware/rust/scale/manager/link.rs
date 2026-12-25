@@ -6,6 +6,17 @@ use crate::snapshots::{RadioConfig, RadioLink};
 
 const MIN_MTU: u16 = 23;
 
+const CONNECT_MS: i32 = 10_000;
+// HCI Remote User Terminated Connection.
+const USER_TERMINATED: u8 = 0x13;
+
+#[repr(u8)]
+enum Termination {
+    Retry = 1,
+    Scan,
+    Select,
+}
+
 impl Manager<'_> {
     #[inline(never)]
     fn report_reset(&mut self) {
@@ -83,7 +94,8 @@ impl Manager<'_> {
             };
             self.turn.own_address_type = self.turn.address_type;
             self.turn.generation = generation;
-            self.turn.scan_ms = duration;
+            self.turn.duration_ms = duration;
+            self.turn.filter_duplicates = 1;
             result = self.io(SCAN);
         }
         if result != 0 {
@@ -133,12 +145,12 @@ impl Manager<'_> {
             Action::Scan => self.scan(),
             Action::StopForScan | Action::StopForSelection => {
                 use super::super::lifecycle::{CONNECT_STAGE, SCAN_STAGE};
-                let (command, stage) = if matches!(action, Action::StopForScan) {
-                    (STOP_SCAN, SCAN_STAGE)
+                let (origin, stage) = if matches!(action, Action::StopForScan) {
+                    (Termination::Scan, SCAN_STAGE)
                 } else {
-                    (STOP_SELECT, CONNECT_STAGE)
+                    (Termination::Select, CONNECT_STAGE)
                 };
-                let result = self.terminate(command);
+                let result = self.terminate(origin);
                 if result != 0 {
                     with_lifecycle(|owner| owner.fail(stage, result));
                 }
@@ -152,20 +164,16 @@ impl Manager<'_> {
         }
     }
 
-    fn terminate(&mut self, command: u8) -> i32 {
-        let status = self.io(command);
+    fn terminate(&mut self, _origin: Termination) -> i32 {
+        self.turn.terminate_reason = USER_TERMINATED;
+        let status = self.io(TERMINATE);
         #[cfg(any(
             all(target_arch = "xtensa", feature = "ble-diagnostics"),
             feature = "scale-host"
         ))]
         {
             self.io(CLOCK);
-            let origin = match command {
-                STOP_SCAN => 2,
-                STOP_SELECT => 3,
-                _ => 1,
-            };
-            super::super::diagnostics_adapter::terminated(self.turn, origin, status);
+            super::super::diagnostics_adapter::terminated(self.turn, _origin as u8, status);
         }
         status
     }
@@ -180,7 +188,7 @@ impl Manager<'_> {
         ) {
             self.turn.link.connection = handle;
             self.turn.link.generation = generation;
-            let status = self.terminate(TERMINATE);
+            let status = self.terminate(Termination::Retry);
             if status != 0 {
                 with_lifecycle(|owner| owner.fail(super::super::lifecycle::CONNECT_STAGE, status));
             }
@@ -204,6 +212,7 @@ impl Manager<'_> {
             kind: self.turn.address_type,
             bytes: self.turn.address,
         };
+        self.turn.duration_ms = CONNECT_MS;
         let status = self.io(CONNECT);
         if status == 0 {
             with_lifecycle(|owner| owner.dial_started(generation, peer));
@@ -513,7 +522,7 @@ impl Manager<'_> {
                         event.connection,
                         event.generation,
                         self.turn.now_us,
-                        cfg.timeout_us,
+                        SETUP_TIMEOUT_US,
                         Some(&evidence),
                         cfg.cid,
                         MIN_MTU,
@@ -527,7 +536,7 @@ impl Manager<'_> {
                         event.connection,
                         event.generation,
                         self.turn.now_us,
-                        cfg.timeout_us,
+                        SETUP_TIMEOUT_US,
                         cfg.already,
                         ops,
                     )

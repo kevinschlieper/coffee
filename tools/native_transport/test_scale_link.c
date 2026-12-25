@@ -143,10 +143,10 @@ static int startup(uint8_t command, coffee_radio_turn_t *turn) {
     switch (command) {
     case COFFEE_RADIO_BEGIN:
         turn->config = (coffee_radio_config_t){
-            .timeout_us = 5000, .timeout = TIMEOUT, .invalid = -1, .invalid_argument = -2,
+            .timeout = TIMEOUT, .invalid = -1, .invalid_argument = -2,
             .already = ALREADY, .done = DONE, .cid = 4,
             .notify_flag = 16, .write_flag = 8,
-            .service = 1, .notify = 2, .command = 3, .cccd = 4, .terminate_reason = 0x13,
+            .service = 1, .notify = 2, .command = 3, .cccd = 4,
         };
         return 1;
     case COFFEE_RADIO_FENCE:
@@ -201,10 +201,10 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
         uint32_t expected = UINT32_MAX;
         if (waits && (scenario == CALL_FAILED || scenario == CONNECT_FAILED))
             expected = waits == 1 ? 500 : 495;
-        if (waits == 1 && (scenario == EXPIRED || scenario == DISCONNECTED)) expected = 5;
+        if (waits == 1 && (scenario == EXPIRED || scenario == DISCONNECTED)) expected = 5000;
         if (waits == 1 && scenario == LOCAL) expected = 7;
         // Use the same clock as the write, without resetting to the previous wake.
-        if (waits == 1 && scenario == TIMER_EXPIRED) expected = 5;
+        if (waits == 1 && scenario == TIMER_EXPIRED) expected = 5000;
         if (waits == 3 && scenario == LOCAL) expected = 2498;
         assert(turn->wait_ms == expected);
         return ++waits <= (scenario == LOCAL ? 3U : 2U) ? 0 : -1;
@@ -217,12 +217,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
         assert(!owner_mux && scenario == DISCONNECTED && turn->own_address_type == 2);
         ++scans;
         scan_generation = turn->generation;
-        assert(scan_generation && turn->scan_ms == 8000);
-        return 0;
-    case COFFEE_RADIO_STOP_SCAN:
-        assert(!owner_mux && turn->link.connection == 8 && turn->link.generation == 42);
-        assert(coffee_scale_fence_locked(8, 42));
-        assert(turn->config.terminate_reason == 0x13);
+        assert(scan_generation && turn->duration_ms == 8000 && turn->filter_duplicates);
         return 0;
     case COFFEE_RADIO_TIMER_WRITE:
         assert(!owner_mux && scenario == TIMER_EXPIRED && attempts == 1 && !timer_writes++);
@@ -275,6 +270,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
         assert(turn->link.request_id == 1);
         return scenario == MTU_REJECTED ? BROKEN : 0;
     case COFFEE_RADIO_CONNECT:
+        assert(turn->duration_ms == 10000);
         assert(!owner_mux && scenario == CALL_FAILED);
         assert(coffee_scale_lifecycle_pending_locked(turn->generation));
         return BROKEN;
@@ -426,7 +422,11 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
         return 1;
     case COFFEE_RADIO_CLOCK:
         if (!waits) turn->now_us = 10000;
-        if (waits == 2) turn->now_us = scenario == TIMER_EXPIRED ? 17000 : 15000;
+        if (waits == 2) {
+            if (scenario == TIMER_EXPIRED) turn->now_us = 5011001;
+            else if (scenario == EXPIRED) turn->now_us = 5010000;
+            else turn->now_us = 15000;
+        }
         else if (ready && scenario == TIMER_EXPIRED) turn->now_us = 11001;
         turn_time_us = turn->now_us;
         return 0;
@@ -457,6 +457,11 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
     }
     case COFFEE_RADIO_TERMINATE:
         assert(!owner_mux && turn->link.connection == 8 && turn->link.generation == 42);
+        assert(turn->terminate_reason == 0x13);
+        if (scenario == DISCONNECTED) {
+            assert(coffee_scale_fence_locked(8, 42));
+            return 0;
+        }
         assert(scale_view().status.state == COFFEE_SCALE_RECONNECTING);
         assert(turn->result == (scenario == FAILED ? BROKEN : TIMEOUT));
         ++retries;

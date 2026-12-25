@@ -827,7 +827,7 @@ pub(super) fn service(
     let radio = owner.link_view();
     let probing = owner.probe.busy() || owner.readback.pending();
     let now = turn.now_us;
-    let timeout = turn.config.timeout_us;
+    let timeout = super::manager::SETUP_TIMEOUT_US;
     // Keep drain and prepare in one critical section. A published
     // end can still cancel a start that has not been submitted.
     while drain(timer, queue, &link, now, timeout) {

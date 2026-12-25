@@ -14,6 +14,8 @@ use crate::recorder::constants::{
 use crate::snapshots::RadioTurn;
 include!(concat!(env!("OUT_DIR"), "/radio_commands.rs"));
 
+pub(super) const SETUP_TIMEOUT_US: u64 = 5_000_000;
+
 impl crate::snapshots::RadioRequest {
     pub(super) fn discovery() -> Self {
         Self {

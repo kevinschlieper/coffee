@@ -1,5 +1,4 @@
 #pragma once
-#define COFFEE_RADIO_SETUP_TIMEOUT_US 5000000ULL
 #define COFFEE_RADIO_INVALID_STATE 259
 #include "bookoo_scale.h"
 #include "bookoo_scale_gatt.h"
@@ -28,8 +27,6 @@
 #define COFFEE_RADIO_CLOCK 26U
 #define COFFEE_RADIO_SCAN 27U
 #define COFFEE_RADIO_ADDRESS 28U
-#define COFFEE_RADIO_STOP_SCAN 29U
-#define COFFEE_RADIO_STOP_SELECT 30U
 #define COFFEE_RADIO_WRITE_TARE 31U
 
 #define COFFEE_RADIO_RX_SETUP 21U
@@ -91,7 +88,6 @@ typedef struct {
 #define COFFEE_RADIO_LINK_TERM_FAILURE 20U
 
 typedef struct {
-    uint64_t timeout_us;
     int32_t timeout;
     int32_t no_memory;
     int32_t invalid_state;
@@ -106,7 +102,6 @@ typedef struct {
     uint16_t notify;
     uint16_t command;
     uint16_t cccd;
-    uint8_t terminate_reason;
 } coffee_radio_config_t;
 
 typedef struct {
@@ -171,7 +166,9 @@ typedef struct {
     uint8_t address_type;
     uint8_t address[6];
     bool dial;
-    int32_t scan_ms;
+    int32_t duration_ms;
+    bool filter_duplicates;
+    uint8_t terminate_reason;
     uint8_t own_address_type;
     uint8_t payload[6];
 } coffee_radio_turn_t;
