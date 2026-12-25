@@ -29,6 +29,26 @@ pub(super) struct Memory {
     pub(super) nimble: Controller,
 }
 
+impl Memory {
+    pub(super) const EMPTY: Self = {
+        let heap = Heap {
+            free: 0,
+            largest: 0,
+        };
+        Self {
+            internal: heap,
+            external: heap,
+            nimble: Controller {
+                before: heap,
+                after: heap,
+                result: 0,
+                attempted: false,
+                complete: false,
+            },
+        }
+    };
+}
+
 pub(super) struct Startup {
     queues: Option<Ports>,
     timer: Option<Timer>,

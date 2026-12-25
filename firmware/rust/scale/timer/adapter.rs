@@ -1,18 +1,12 @@
 //! All calls are serialized by owner_mux before crossing the ABI. The
 //! manager releases the lock before submitting a detached payload to NimBLE.
 use super::*;
-use core::cell::UnsafeCell;
-
-struct Timer(UnsafeCell<(Owner, Queue)>);
-unsafe impl Sync for Timer {}
-// SAFETY: both records contain only integers and arrays of integers.
-// Zero denotes an idle timer with no pending events, including at boot.
-static TIMER: Timer = Timer(UnsafeCell::new(unsafe { core::mem::zeroed() }));
-
-// SAFETY: caller holds owner_mux. No callback or reference escapes a turn.
-pub(in crate::scale) unsafe fn locked<T>(f: impl FnOnce(&mut Owner, &mut Queue) -> T) -> T {
-    let (owner, events) = unsafe { &mut *TIMER.0.get() };
-    f(owner, events)
+// Isolated timer fixtures enter with exclusive access to this same
+// radio instance. They cannot install a separate timer or queue.
+unsafe fn locked<T>(f: impl FnOnce(&mut Owner, &mut Queue) -> T) -> T {
+    unsafe {
+        super::super::lifecycle_adapter::borrowed(|radio| f(&mut radio.timer, &mut radio.events))
+    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -83,12 +77,6 @@ unsafe extern "C" fn coffee_timer_receipt(
     now: u64,
 ) -> bool {
     unsafe { locked(|owner, _| receipt(owner, generation, kind, address, submitted, result, now)) }
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-pub(in crate::scale) unsafe fn summary() -> (Status, u32) {
-    // SAFETY: caller holds owner_mux for both timer records.
-    unsafe { locked(|timer, queue| (timer.status, queue.dropped)) }
 }
 
 #[cfg(not(target_arch = "xtensa"))]

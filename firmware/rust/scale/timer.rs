@@ -103,6 +103,57 @@ pub struct Owner {
     next_id: u32,
 }
 
+impl Queue {
+    pub(super) const EMPTY: Self = Self {
+        events: [Event::EMPTY; 8],
+        head: 0,
+        tail: 0,
+        count: 0,
+        dropped: 0,
+    };
+}
+
+impl Status {
+    const EMPTY: Self = Self {
+        state: 0,
+        last: 0,
+        reset: 0,
+        start: 0,
+        stop: 0,
+        reason: 0,
+        epoch: 0,
+        generation: 0,
+        request: 0,
+        transport: 0,
+        boundary: 0,
+        at: 0,
+        end: 0,
+        submitted: 0,
+        completed: 0,
+        id: [0; 33],
+    };
+}
+
+impl Owner {
+    pub(super) const IDLE: Self = Self {
+        status: Status::EMPTY,
+        active: 0,
+        ended: 0,
+        may_have_started: 0,
+        inflight: 0,
+        address_type: 0,
+        address: [0; 6],
+        deadline: 0,
+        shot_start: 0,
+        next_id: 0,
+    };
+
+    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+    pub(super) fn summary(&self, events: &Queue) -> (Status, u32) {
+        (self.status, events.dropped)
+    }
+}
+
 const _: () = {
     assert!(size_of::<Event>() == 72);
     assert!(size_of::<Observer>() == 64);
@@ -228,7 +279,7 @@ pub unsafe extern "C" fn coffee_bookoo_timer_phase_observe(
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_bookoo_timer_event_queue_init(out: Option<&mut MaybeUninit<Queue>>) {
     if let Some(q) = out {
-        unsafe { q.as_mut_ptr().write_bytes(0, 1) }
+        q.write(Queue::EMPTY);
     }
 }
 
@@ -298,8 +349,7 @@ impl Owner {
     }
 
     fn record(&mut self, event: &Event) {
-        // All fields use integer representations. Zero denotes no request.
-        unsafe { core::ptr::write_bytes(&mut self.status, 0, 1) }
+        self.status = Status::EMPTY;
         self.status.epoch = event.epoch;
         self.status.boundary = if event.phase == SHOT_START {
             event.shot_start
@@ -368,7 +418,7 @@ impl Owner {
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_bookoo_timer_owner_init(out: Option<&mut MaybeUninit<Owner>>) {
     if let Some(o) = out {
-        unsafe { o.as_mut_ptr().write_bytes(0, 1) }
+        o.write(Owner::IDLE);
     }
 }
 
@@ -424,7 +474,7 @@ pub extern "C" fn coffee_bookoo_timer_begin(
         return false;
     };
     let next = o.next_id;
-    unsafe { core::ptr::write_bytes(o, 0, 1) }
+    *o = Owner::IDLE;
     o.next_id = next;
     o.record(e);
     o.status.state = QUEUED;
@@ -708,7 +758,8 @@ pub struct Link {
     pub(super) ready: bool,
 }
 
-pub(super) mod adapter;
+#[cfg(not(target_arch = "xtensa"))]
+mod adapter;
 
 pub(super) fn admit(
     owner: &mut Owner,

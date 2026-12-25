@@ -3,7 +3,7 @@
 //! detached diagnostic snapshots and the published queue endpoints.
 use super::{
     lifecycle::discovery::Peer,
-    lifecycle_adapter::manager,
+    lifecycle_adapter::{access, manager},
     start::{self, Controller, Heap, Memory, Startup},
 };
 use core::{
@@ -55,11 +55,6 @@ pub(super) fn launch_manager(no_memory: i32) -> Result<(), i32> {
     coffee_scale_launch_manager().then_some(()).ok_or(no_memory)
 }
 
-struct Stats(UnsafeCell<Memory>);
-// SAFETY: all access is under owner_mux, including the status binding.
-unsafe impl Sync for Stats {}
-static STATS: Stats = Stats(UnsafeCell::new(unsafe { core::mem::zeroed() }));
-
 fn heap(kind: u8) -> Heap {
     let mut result = Heap::default();
     unsafe { coffee_scale_heap(kind, &mut result) };
@@ -78,28 +73,23 @@ pub(super) fn dma() -> Heap {
 }
 
 pub(super) fn request(now: u64, memory: Memory) -> Option<Option<Peer>> {
-    manager(|owner| {
-        if !owner.request(now) {
+    access(|radio| {
+        if !radio.lifecycle.request(now) {
             return None;
         }
-        unsafe { STATS.0.get().write(memory) };
-        Some(owner.search.selected())
+        radio.memory = memory;
+        Some(radio.lifecycle.search.selected())
     })
 }
 
 pub(super) fn publish(sample: Controller) {
-    manager(|_| unsafe { (*STATS.0.get()).nimble = sample });
-}
-
-// SAFETY: caller holds owner_mux for this detached snapshot.
-pub(super) unsafe fn stats() -> Memory {
-    unsafe { *STATS.0.get() }
+    access(|radio| radio.memory.nimble = sample);
 }
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_memory_locked(out: &mut core::mem::MaybeUninit<Memory>) {
-    out.write(unsafe { *STATS.0.get() });
+    out.write(unsafe { super::lifecycle_adapter::borrowed(|radio| radio.memory) });
 }
 
 struct Queue {

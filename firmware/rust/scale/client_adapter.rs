@@ -2,8 +2,8 @@
 use super::{
     client::{self, ResultCode},
     lifecycle::{Owner, discovery::Candidate},
-    lifecycle_adapter::manager,
-    tare::{self, Admission, Tare},
+    lifecycle_adapter::access,
+    tare::{Admission, Tare},
     timer,
 };
 use core::mem::MaybeUninit;
@@ -19,19 +19,19 @@ unsafe extern "C" {
 }
 
 pub(super) fn radio<T>(f: impl FnOnce(&mut Owner, &mut Tare) -> T) -> T {
-    // SAFETY: the single owner_mux serializes both disjoint records.
-    manager(|owner| unsafe { tare::adapter::locked(|tare| f(owner, tare)) })
+    access(|radio| f(&mut radio.lifecycle, &mut radio.tare))
 }
 
 pub(super) fn timer<T>(f: impl FnOnce(&Owner, &mut timer::Owner, &mut timer::Queue) -> T) -> T {
-    // SAFETY: the timer records are in the same lock domain as lifecycle.
-    manager(|owner| unsafe { timer::adapter::locked(|timer, events| f(owner, timer, events)) })
+    access(|radio| f(&radio.lifecycle, &mut radio.timer, &mut radio.events))
 }
 
 #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
 pub(super) fn trace<T>(f: impl FnOnce(&mut Owner, &mut super::trace::Trace) -> T) -> T {
     // SAFETY: the trace metadata and lifecycle share owner_mux.
-    manager(|owner| unsafe { super::trace_adapter::locked(|trace| f(owner, trace)) })
+    super::lifecycle_adapter::manager(|owner| unsafe {
+        super::trace_adapter::locked(|trace| f(owner, trace))
+    })
 }
 
 #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]

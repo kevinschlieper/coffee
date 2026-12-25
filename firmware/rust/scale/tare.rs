@@ -48,7 +48,7 @@ pub(super) enum Admission {
 }
 
 impl Tare {
-    const IDLE: Self = Self {
+    pub(super) const IDLE: Self = Self {
         started: 0,
         completed: 0,
         id: 0,

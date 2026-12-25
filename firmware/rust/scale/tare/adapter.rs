@@ -1,20 +1,9 @@
 //! One tare state for both radio command receipts and sample verification.
+use super::super::lifecycle_adapter::borrowed;
+#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 use super::Tare;
 #[cfg(not(target_arch = "xtensa"))]
 use super::{Input, MaybeUninit, View};
-use core::cell::UnsafeCell;
-
-struct Slot(UnsafeCell<Tare>);
-// SAFETY: owner_mux serializes the manager, UI and callback paths.
-// No pointer to a pending command is ever returned to the driver.
-unsafe impl Sync for Slot {}
-static STATE: Slot = Slot(UnsafeCell::new(Tare::IDLE));
-
-#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-pub(in crate::scale) unsafe fn locked<T>(f: impl FnOnce(&mut Tare) -> T) -> T {
-    // SAFETY: caller holds owner_mux for the synchronous command receipt.
-    f(unsafe { &mut *STATE.0.get() })
-}
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
@@ -25,7 +14,7 @@ unsafe extern "C" fn coffee_tare_step(
 ) -> bool {
     // SAFETY: callers already hold owner_mux across queue admission or
     // a single receipt. step performs no driver operations or callbacks.
-    super::step(unsafe { &mut *STATE.0.get() }, op, input, out)
+    unsafe { borrowed(|radio| super::step(&mut radio.tare, op, input, out)) }
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
@@ -38,7 +27,7 @@ pub(in crate::scale) fn observe<T>(f: impl FnOnce(&mut Tare, i32) -> T) -> T {
     // advances verification and copies the detached view while locked.
     unsafe {
         let timeout = coffee_scale_tare_enter();
-        let value = f(&mut *STATE.0.get(), timeout);
+        let value = borrowed(|radio| f(&mut radio.tare, timeout));
         coffee_scale_leave();
         value
     }

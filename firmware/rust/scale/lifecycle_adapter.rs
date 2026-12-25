@@ -10,30 +10,58 @@ use core::cell::UnsafeCell;
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 
-struct State(UnsafeCell<Owner>);
+// All three command sources share the lifecycle lock. Split one loan
+// among the current link, timer, bounded event queue and tare receipt.
+pub(super) struct Radio {
+    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+    pub memory: super::start::Memory,
+    pub lifecycle: Owner,
+    pub timer: super::timer::Owner,
+    pub events: super::timer::Queue,
+    pub tare: super::tare::Tare,
+}
+
+struct State(UnsafeCell<Radio>);
 // SAFETY: all accesses occur under the BLE owner lock. The single-threaded
 // host replay uses these same entry points with ordered platform callbacks.
 unsafe impl Sync for State {}
-static STATE: State = State(UnsafeCell::new(Owner::NEW));
+static STATE: State = State(UnsafeCell::new(Radio {
+    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+    memory: super::start::Memory::EMPTY,
+    lifecycle: Owner::NEW,
+    timer: super::timer::Owner::IDLE,
+    events: super::timer::Queue::EMPTY,
+    tare: super::tare::Tare::IDLE,
+}));
 
-unsafe fn locked<T>(f: impl FnOnce(&mut Owner) -> T) -> T {
+// SAFETY: the caller holds owner_mux and has no other loan of these fields.
+pub(super) unsafe fn borrowed<T>(f: impl FnOnce(&mut Radio) -> T) -> T {
     f(unsafe { &mut *STATE.0.get() })
 }
 
+unsafe fn locked<T>(f: impl FnOnce(&mut Owner) -> T) -> T {
+    unsafe { borrowed(|radio| f(&mut radio.lifecycle)) }
+}
+
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-pub(super) fn manager<T>(f: impl FnOnce(&mut Owner) -> T) -> T {
+pub(super) fn access<T>(f: impl FnOnce(&mut Radio) -> T) -> T {
     unsafe extern "C" {
         fn coffee_scale_lifecycle_enter();
         fn coffee_scale_leave();
     }
-    // SAFETY: this is the same non-recursive owner_mux as the callbacks.
-    // The Rust borrow ends before release. No radio operation runs here.
+    // SAFETY: the exclusive loan ends before release. Driver calls
+    // under this lock are limited to the non-reentrant queue handoff.
     unsafe {
         coffee_scale_lifecycle_enter();
-        let value = locked(f);
+        let value = borrowed(f);
         coffee_scale_leave();
         value
     }
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+pub(super) fn manager<T>(f: impl FnOnce(&mut Owner) -> T) -> T {
+    access(|radio| f(&mut radio.lifecycle))
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -196,16 +224,17 @@ pub(super) fn scan_due(now: u64) -> bool {
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn deadline() -> u64 {
-    // SAFETY: deadlines are read under owner_mux without retaining
-    // references or exposing a mutable snapshot to the radio adapter.
-    manager(|owner| unsafe {
-        let tare = super::tare::adapter::locked(|tare| tare.deadline());
-        let timer = super::timer::adapter::locked(|timer, _| timer.wake_deadline());
-        let next = owner.deadline().min(tare).min(timer);
+    access(|radio| {
+        let next = radio
+            .lifecycle
+            .deadline()
+            .min(radio.tare.deadline())
+            .min(radio.timer.wake_deadline());
         #[cfg(any(feature = "ble-diagnostics", feature = "scale-host"))]
-        let next = next.min(super::trace_adapter::locked(|trace| {
-            trace.deadline().unwrap_or(u64::MAX)
-        }));
+        // SAFETY: trace storage is disjoint and uses the same lock.
+        let next = next.min(unsafe {
+            super::trace_adapter::locked(|trace| trace.deadline().unwrap_or(u64::MAX))
+        });
         next
     })
 }
@@ -328,13 +357,13 @@ unsafe extern "C" fn coffee_scale_fence_locked(handle: u16, generation: u32) -> 
 // the detached peer or starts recovery.
 #[inline(never)]
 pub(super) fn disconnect(link: &crate::snapshots::RadioLink) -> bool {
-    manager(|owner| {
-        // SAFETY: owner_mux protects the live link, timer and diagnostic history.
-        let accepted = unsafe {
-            super::timer::adapter::locked(|timer, _| {
-                owner.disconnected(link.connection, link.generation, link.status, timer)
-            })
-        };
+    access(|radio| {
+        let accepted = radio.lifecycle.disconnected(
+            link.connection,
+            link.generation,
+            link.status,
+            &mut radio.timer,
+        );
         #[cfg(any(
             all(target_arch = "xtensa", feature = "ble-diagnostics"),
             feature = "scale-host"
@@ -369,10 +398,10 @@ unsafe extern "C" fn coffee_scale_disconnected_locked(
     // Both records share owner_mux. The delayed GAP event must match
     // the live generation before either record can change.
     unsafe {
-        locked(|o| {
-            super::timer::adapter::locked(|timer, _| {
-                o.disconnected(handle, generation, status, timer)
-            })
+        borrowed(|radio| {
+            radio
+                .lifecycle
+                .disconnected(handle, generation, status, &mut radio.timer)
         })
     }
 }
@@ -437,16 +466,12 @@ unsafe extern "C" fn coffee_scale_notifications_locked(
 // No queue, recorder or NimBLE service is invoked while these loans exist.
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn timer_reply(link: &crate::snapshots::RadioLink) {
-    manager(|owner| unsafe {
-        super::timer::adapter::locked(|timer, _| owner.timer_reply(link, timer))
-    })
+    access(|radio| radio.lifecycle.timer_reply(link, &mut radio.timer))
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn tare_reply(link: &crate::snapshots::RadioLink) -> Option<super::Event> {
-    let (view, delivered) = manager(|owner| unsafe {
-        super::tare::adapter::locked(|tare| owner.tare_reply(link, tare))
-    })?;
+    let (view, delivered) = access(|radio| radio.lifecycle.tare_reply(link, &mut radio.tare))?;
     Some(super::publication::tare_receipt(
         &view,
         delivered,
@@ -457,22 +482,17 @@ pub(super) fn tare_reply(link: &crate::snapshots::RadioLink) -> Option<super::Ev
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn recover(error: i32, now: u64, invalid: i32) -> Option<(u16, u32)> {
     use super::lifecycle::link::Recovery;
-    manager(|owner| {
-        let before = owner.link_view();
-        let action = owner.recover_link(error, now, true);
+    access(|radio| {
+        let before = radio.lifecycle.link_view();
+        let action = radio.lifecycle.recover_link(error, now, true);
         if matches!(action, Recovery::Terminate | Recovery::Wait) {
             let status = if error == 0 { invalid } else { error };
-            // SAFETY: the manager lock covers both owners. Cancel the timer
-            // against the old generation before requesting termination.
-            unsafe {
-                super::timer::adapter::locked(|timer, _| {
-                    super::timer::coffee_bookoo_timer_connection_lost(
-                        Some(timer),
-                        before.generation,
-                        status,
-                    );
-                })
-            };
+            // Revoke the old generation before requesting termination.
+            super::timer::coffee_bookoo_timer_connection_lost(
+                Some(&mut radio.timer),
+                before.generation,
+                status,
+            );
         }
         matches!(action, Recovery::Terminate).then_some((before.handle, before.generation))
     })
@@ -480,46 +500,38 @@ pub(super) fn recover(error: i32, now: u64, invalid: i32) -> Option<(u16, u32)> 
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn write_pending() -> bool {
-    // SAFETY: timer receipts and submissions use this same owner lock.
-    manager(|_| unsafe {
-        super::timer::adapter::locked(|timer, _| {
-            super::timer::coffee_bookoo_timer_write_pending(Some(timer))
-        })
-    })
+    access(|radio| super::timer::coffee_bookoo_timer_write_pending(Some(&radio.timer)))
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn start_probe(kind: u32, id: u32, error: i32) -> Option<super::lifecycle::link::View> {
-    manager(|owner| {
-        // SAFETY: inspect the tare disposition without leaving owner_mux.
-        let available = unsafe { super::tare::adapter::locked(|tare| !tare.busy()) };
-        owner.probe_start(kind, id, available, error)
+    access(|radio| {
+        radio
+            .lifecycle
+            .probe_start(kind, id, !radio.tare.busy(), error)
     })
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn timer_turn(turn: &mut crate::snapshots::RadioTurn, write: bool) -> u8 {
-    use super::{tare, timer};
-    // SAFETY: the manager lock serializes the link, timer and tare. The
-    // zero-wait queue send copies two integers and never calls into Rust.
-    manager(|owner| unsafe {
-        timer::adapter::locked(|timer, queue| {
-            tare::adapter::locked(|tare| {
-                timer::service(owner, timer, queue, tare, turn, write, |id| {
-                    super::client_adapter::send(&crate::snapshots::RadioRequest::tare(id, true))
-                })
-            })
-        })
+    // Queue send copies the request without waiting or reentering Rust.
+    access(|radio| {
+        super::timer::service(
+            &radio.lifecycle,
+            &mut radio.timer,
+            &mut radio.events,
+            &mut radio.tare,
+            turn,
+            write,
+            |id| super::client_adapter::send(&crate::snapshots::RadioRequest::tare(id, true)),
+        )
     })
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn write_error(generation: u32, command: u8, status: i32, now: u64) {
-    // SAFETY: receipt is serialized with timer submission and completion.
-    manager(|_| unsafe {
-        super::timer::adapter::locked(|timer, _| {
-            super::timer::receipt(timer, generation, 0, None, command, status, now);
-        })
+    access(|radio| {
+        super::timer::receipt(&mut radio.timer, generation, 0, None, command, status, now);
     })
 }
 
@@ -527,15 +539,12 @@ pub(super) fn write_error(generation: u32, command: u8, status: i32, now: u64) {
 pub(super) fn submit_tare(
     turn: &mut crate::snapshots::RadioTurn,
 ) -> Option<crate::snapshots::TareView> {
-    manager(|owner| {
-        let radio = owner.link_view();
+    access(|state| {
+        let radio = state.lifecycle.link_view();
         if !radio.ready || !radio.connected || radio.command == 0 {
             return None;
         }
-        // SAFETY: the link identity and submission share the manager lock.
-        let view = unsafe {
-            super::tare::adapter::locked(|tare| tare.submit(turn.link.request_id, turn.now_us))
-        }?;
+        let view = state.tare.submit(turn.link.request_id, turn.now_us)?;
         turn.link.connection = radio.handle;
         turn.link.generation = radio.generation;
         turn.link.value = radio.command;
@@ -546,23 +555,17 @@ pub(super) fn submit_tare(
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn timer_expired(now: u64) -> bool {
-    // SAFETY: timer access is serialized by the same manager lock.
-    manager(|_| unsafe {
-        super::timer::adapter::locked(|timer, _| {
-            super::timer::coffee_bookoo_timer_expire(Some(timer), now)
-        })
-    })
+    access(|radio| super::timer::coffee_bookoo_timer_expire(Some(&mut radio.timer), now))
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn overrun(status: i32) -> bool {
-    manager(|owner| {
-        if !owner.losses.take_overrun() {
+    access(|radio| {
+        if !radio.lifecycle.losses.take_overrun() {
             return false;
         }
-        // SAFETY: timer and probe share the manager lock. Preserve the
-        // detached loss interval for the recorder on the next turn.
-        unsafe { super::timer::adapter::locked(|timer, _| owner.overrun(timer, status)) };
+        // Preserve the detached loss interval for the recorder.
+        radio.lifecycle.overrun(&mut radio.timer, status);
         true
     })
 }
