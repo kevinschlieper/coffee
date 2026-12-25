@@ -10,16 +10,10 @@ unsafe extern "C" {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_machine_boot() {
-    if crate::transport::profile_adapter::hardware::coffee_machine_profile_load() {
-        coffee_uart_boot();
+extern "C" fn coffee_uart_boot() {
+    if crate::transport::profile_adapter::hardware::ready() {
+        super::startup::boot::start();
     }
-}
-
-#[inline(never)]
-#[unsafe(no_mangle)]
-fn coffee_uart_boot() {
-    super::startup::boot::start();
 }
 
 pub(super) fn core_storage() -> bool {

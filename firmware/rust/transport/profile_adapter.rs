@@ -29,7 +29,6 @@ pub(crate) mod hardware {
     use crate::client::Id;
     use core::{
         cell::UnsafeCell,
-        ffi::c_void,
         sync::atomic::{AtomicU32, Ordering::*},
     };
 
@@ -47,25 +46,29 @@ pub(crate) mod hardware {
     const READY: u32 = 2;
     static PHASE: AtomicU32 = AtomicU32::new(EMPTY);
 
-    unsafe extern "C" {
-        fn coffee_profile_read(size: &mut usize, digest: &mut [u8; 32]) -> *mut u8;
-        fn free(buf: *mut c_void);
+    pub(crate) fn ready() -> bool {
+        PHASE.load(Acquire) == READY
     }
 
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_profile_requested() -> bool {
+        PHASE.load(Acquire) == EMPTY
+    }
+
+    // SAFETY: the boot driver lends the exact byte range that it hashed
+    // and its digest until return. A failed read supplies a null pointer.
     #[inline(never)]
     #[unsafe(no_mangle)]
-    pub(crate) extern "C" fn coffee_machine_profile_load() -> bool {
+    unsafe extern "C" fn coffee_machine_profile_load(
+        bytes: *const u8,
+        size: usize,
+        digest: &[u8; 32],
+    ) -> bool {
         if let Err(state) = PHASE.compare_exchange(EMPTY, READING, Acquire, Acquire) {
             return state == READY;
         }
-        let mut size = 0;
-        let mut digest = [0; 32];
         let mut ports = MaybeUninit::uninit();
-        // SAFETY: the flash driver transfers a malloc buffer with exactly
-        // size initialized bytes and a digest over that same prefix.
-        let bytes = unsafe { coffee_profile_read(&mut size, &mut digest) };
         let ok = unsafe { coffee_machine_profile_decode(bytes, size, Some(&mut ports)) };
-        unsafe { free(bytes.cast()) };
         if !ok {
             PHASE.store(EMPTY, Release);
             return false;
@@ -74,7 +77,7 @@ pub(crate) mod hardware {
         unsafe {
             (*SLOT.0.get()).write(Hardware {
                 ports: ports.assume_init(),
-                revision: crate::snapshots::digest_hex(&digest),
+                revision: crate::snapshots::digest_hex(digest),
             })
         };
         PHASE.store(READY, Release);
@@ -83,7 +86,7 @@ pub(crate) mod hardware {
 
     fn get() -> Option<&'static Hardware> {
         // SAFETY: the release above publishes both fields together, permanently.
-        (PHASE.load(Acquire) == READY).then(|| unsafe { (*SLOT.0.get()).assume_init_ref() })
+        ready().then(|| unsafe { (*SLOT.0.get()).assume_init_ref() })
     }
 
     #[inline(never)]

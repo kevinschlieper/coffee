@@ -36,3 +36,10 @@ bool coffee_uart_spawn(void) {
     if (!created) coffee_uart.supervisor = NULL;
     return created;
 }
+
+// The port calls this only before the VM mounts /flash. Release the
+// temporary file buffer before the launch can allocate permanent storage.
+void coffee_machine_boot(void) {
+    coffee_profile_acquire();
+    coffee_uart_boot();
+}

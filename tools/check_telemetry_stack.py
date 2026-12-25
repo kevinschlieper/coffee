@@ -252,6 +252,7 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
     boot_budget = _boot_stack_bytes(assembly("app_main"), symbol("app_main"),
         frame("app_main"), symbol("mp_task"), symbol("xTaskCreatePinnedToCore")) - reserve
     boot = ("mp_task", "coffee_machine_boot")
+    check_path(paths, "Cold boot profile request", path(*boot, "coffee_profile_requested"), boot_budget)
     check_path(paths, "Cold boot hardware profile", path(*boot, "coffee_machine_profile_load",
           "coffee_machine_profile_decode"), boot_budget)
     # From the profile result onward the boot sequence has one Rust

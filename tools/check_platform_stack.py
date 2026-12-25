@@ -124,7 +124,7 @@ CONTROL = {
     "coffee_uart_control_publish_fingerprint": _CONTROL_HASH,
     "coffee_uart_control_service_fingerprint": _CONTROL_HASH,
     "coffee_uart_control_open_native": _CONTROL_NOW | _CONTROL_WAKE | {
-        "coffee_uart_lock_state", PROFILE_REVISION},
+        "coffee_uart_lock_state"},
     "coffee_uart_control_publish_native": _CONTROL_WRITE | {"coffee_control_transmit"},
     "coffee_uart_control_service_native": _CONTROL_WRITE | _CONTROL_WAKE | _PUMP_LOCK | {"coffee_slot_clock"},
     "coffee_uart_control_inject_native": _CONTROL_NOW | _CONTROL_HASH,
@@ -187,7 +187,7 @@ DIAGNOSTIC_IMPORTS = {
     "coffee_trace_timeout": _RADIO_CLOCK | {"coffee_trace_terminate"},
 }
 DIAGNOSTIC_CLIENTS = set(DIAGNOSTIC_IMPORTS)
-IO_CLIENTS = ({"coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
+IO_CLIENTS = ({"coffee_cpu_snapshot", "coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
               | HISTORY | FLOW | WORKSPACE | set(CONTROL) | {"coffee_command_submit",
                   "coffee_scale_tare", "coffee_scale_configure", "coffee_cycle_timer",
                   "coffee_scale_report", "coffee_ble_output_stop_snapshot"})
@@ -543,6 +543,8 @@ def verify(rust):
     for name, required in (
             (PREPARE_ROWS, {"coffee_slot_lock", "coffee_slot_alloc", "coffee_slot_free"}),
             (ROLLBACK_ROWS, {"coffee_slot_lock", "coffee_slot_free"}),
+            ("coffee_cpu_snapshot", {"coffee_cpu_collect", "coffee_cpu_task_number",
+                "coffee_cpu_allocate", "coffee_brew_tick", "coffee_uart_lock_state"}),
             *CONTROL.items(),
             *PUMP_CLIENTS.items(),
             ("coffee_data_plane_stop_learning_status", {"coffee_slot_lock"}),
@@ -658,10 +660,15 @@ def verify(rust):
             raise ValueError(f"capture read can write settings from {name}")
         if missing := required - calls:
             raise ValueError(f"missing capture setting path from {name} to {sorted(missing)}")
+    for entry in ("coffee_uart_control_open_native", "coffee_machine_attach"):
+        if not any(rust["functions"].get(child, {}).get("name") == PROFILE_REVISION
+                   for pc in reachable([roots[entry]["address"]])
+                   for child in graph[pc]["callees"]):
+            raise ValueError(f"unverified hardware profile read from {entry}")
     # Both workspace calls run synchronously on the binding's stack.
     # Require start, failed installation cleanup, revocation and drain.
     for name, actions in (
-            ("coffee_machine_attach", {PROFILE_REVISION, "coffee_brew_tick",
+            ("coffee_machine_attach", {"coffee_brew_tick",
              "coffee::brew::stop::begin", "coffee_data_plane_start", "coffee::brew::runtime::mail::start", "coffee_brew_launch_io",
              PREPARE_ROWS, ROLLBACK_ROWS, REPORT_ERROR, "coffee_layout_open",
              "coffee_data_plane_display_ui_error", *xt.START_IO, "coffee_data_plane_pump_strength_startup_notify",

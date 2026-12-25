@@ -59,8 +59,7 @@ static int read_profile(const esp_partition_t *partition, char *bytes) {
     return size;
 }
 
-// Transfer the exact bytes that were hashed. Rust admits the profile
-// before exposing either port or the revision, and releases this buffer.
+// The pre-VM driver releases these exact bytes after Rust has read them.
 uint8_t *coffee_profile_read(size_t *length, uint8_t digest[32]) {
     const esp_partition_t *partition = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "vfs");

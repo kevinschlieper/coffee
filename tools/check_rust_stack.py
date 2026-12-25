@@ -329,6 +329,7 @@ ROOTS = OTA_COMMON | {
     "coffee_brew_runtime_status",
     "coffee_brew_runtime_revocation",
     "coffee_cpu_role", "coffee_cpu_snapshot", "coffee_cpu_release",
+    "coffee_profile_requested", "coffee_machine_profile_load",
     "coffee_machine_profile_decode", "coffee_uart_port_config", "coffee_uart_profile_revision",
     "coffee_data_plane_pump_strength_status", "coffee_data_plane_pump_interface_select",
     "coffee_data_plane_pump_strength_override", "coffee_data_plane_pump_strength_reset",

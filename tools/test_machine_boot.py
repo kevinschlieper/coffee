@@ -125,8 +125,9 @@ int main(void) {
     assert(!coffee_uart_port_config(1, ports + 1));
     coffee_uart_profile_revision(revision);
     assert(!revision[0]);
-    if (!coffee_machine_profile_load()) {
-        assert(!coffee_uart_port_config(0, ports));
+    coffee_profile_acquire();
+    if (!coffee_uart_port_config(0, ports)) {
+        assert(!coffee_uart_port_config(1, ports + 1));
         coffee_uart_profile_revision(revision);
         assert(!revision[0]);
         return 1;
@@ -134,7 +135,8 @@ int main(void) {
     assert(coffee_uart_port_config(0, ports) && coffee_uart_port_config(1, ports + 1));
     assert(!coffee_uart_port_config(2, ports));
     vfs.size = 0;
-    assert(coffee_machine_profile_load());
+    assert(!coffee_profile_requested());
+    coffee_profile_acquire();
     coffee_uart_profile_revision(revision);
     printf("%s %d %d %d %d %d %d %d %d", revision,
         ports[0].rx, ports[0].tx, ports[1].rx, ports[1].tx,
