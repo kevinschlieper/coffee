@@ -144,10 +144,8 @@ extern "C" void *coffee_panel_service(void *workspace,
         coffee_shot_sounds::play(M5.Speaker, static_cast<coffee_shot_sounds::Cue>(turn->speaker_value));
         break;
     case Operation::Configure:
-    case Operation::Restore:
         canvas.deleteSprite();
-        M5.Display.setRotation(turn->operation == Operation::Configure ?
-            turn->orientation.requested : turn->orientation.previous);
+        M5.Display.setRotation(turn->orientation.requested);
         turn->orientation.width = M5.Display.width();
         turn->orientation.height = M5.Display.height();
         canvas.setColorDepth(16);
@@ -169,7 +167,7 @@ extern "C" void *coffee_panel_service(void *workspace,
         break;
     case Operation::Button:
         M5.update();
-        turn->input.button = M5.BtnB.wasPressed();
+        turn->result = M5.BtnB.wasPressed();
         break;
     case Operation::Clock:
         turn->utc = time(nullptr);

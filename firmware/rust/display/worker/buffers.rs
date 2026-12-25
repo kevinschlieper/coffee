@@ -40,10 +40,10 @@ impl super::Driver {
     pub(super) fn invoke(
         self,
         workspace: crate::Context,
-        turn: &mut super::Exchange,
+        turn: &mut super::Turn,
     ) -> crate::Context {
         #[cfg(not(target_arch = "xtensa"))]
-        return (self.service)(workspace, turn);
+        return (self.service)(workspace, &mut turn.io);
 
         #[cfg(target_arch = "xtensa")]
         {
@@ -55,7 +55,7 @@ impl super::Driver {
             }
             // SAFETY: Panel owns the workspace and lends it synchronously.
             // Startup and abort use a null workspace.
-            unsafe { coffee_panel_service(workspace, turn) }
+            unsafe { coffee_panel_service(workspace, &mut turn.io) }
         }
     }
 }
@@ -67,7 +67,7 @@ impl Panel<'_> {
         // only numeric storage and unions. Zero is also a valid false flag.
         // Consume the sole pointer before the next driver call. The display
         // task retains this allocation for the rest of its lifetime.
-        let Some(slot) = self.turn.resources.storage.take() else {
+        let Some(slot) = self.turn.io.resources.storage.take() else {
             return;
         };
         let buffers = unsafe { slot.cast::<Buffers>().as_mut() };
@@ -77,7 +77,7 @@ impl Panel<'_> {
     }
 
     pub(super) fn refresh(&mut self, projection: &mut DisplayProjection) -> Option<()> {
-        let network = self.turn.resources.network?.as_ptr();
+        let network = self.turn.io.resources.network?.as_ptr();
         // SAFETY: network is the driver's separate wifi_ap_record_t buffer.
         unsafe { projection_adapter::coffee_display_refresh(projection, network) };
         Some(())
@@ -86,7 +86,7 @@ impl Panel<'_> {
     pub(super) fn surface(&mut self) -> Option<&mut canvas::Canvas<'static>> {
         // SAFETY: Allocate supplies a surface over the task's private sprite.
         // This borrow ends before any operation on the driver.
-        Some(unsafe { self.turn.resources.surface.as_mut()?.as_mut() })
+        Some(unsafe { self.turn.io.resources.surface.as_mut()?.as_mut() })
     }
 
     pub(super) fn capture(&mut self) -> Option<()> {

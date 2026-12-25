@@ -120,7 +120,7 @@ def bind_board(p, rules, touch):
     # The driver takes an unsigned 16-bit tail size from the exchange.
     # a7 holds the allocation and is also the sprite at offset zero.
     rules._require(code,
-        "l16ui a11,a2,124|movi a8,0x1c0|movi a12,0x404|add a11,a11,a8|movi a10,1|"
+        "l16ui a11,a2,32|movi a8,0x1c0|movi a12,0x404|add a11,a11,a8|movi a10,1|"
         "l32r a8,heap_caps_calloc|callx8 a8|mov a7,a10|bnez a10|movi a7,0", "display allocation")
     # Require the full initialization before using the null control
     # blocks at offsets 200, 208 and 248 in the destructor.
@@ -151,7 +151,7 @@ def bind_board(p, rules, touch):
     # and return of the original driver allocation.
     rules._require(code,
         "l32r a8,canvas|movi a11,16|s32i a8,a7,0|movi a8,1|s8i a8,a5,80|movi a8,0x1c0|"
-        "add a8,a7,a8|s32i a8,a2,128|movi a8,0x154|add a8,a7,a8|or a10,a3,a3|s32i a8,a2,132|"
+        "add a8,a7,a8|s32i a8,a2,36|movi a8,0x154|add a8,a7,a8|or a10,a3,a3|s32i a8,a2,40|"
         "or a1,a1,a1|call8 lgfx::v1::color_conv_t::setColorDepth(lgfx::v1::color_depth_t)|"
         "l16ui a11,a7,76|mov a10,a7|or a1,a1,a1|"
         "call8 _ZN4lgfx2v111LGFX_Sprite13setColorDepthENS0_13color_depth_tE$isra$0|mov a2,a7|"

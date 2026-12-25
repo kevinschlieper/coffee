@@ -10,10 +10,7 @@ use crate::display::{
 #[derive(Default)]
 #[repr(C)]
 pub(super) struct Turn {
-    generation: u32,
     requested: u8,
-    previous: u8,
-    pub(super) touch: bool,
     width: i32,
     height: i32,
 }
@@ -31,7 +28,7 @@ impl Turn {
 impl Panel<'_> {
     pub(super) fn orient(&mut self) -> Option<bool> {
         let (view, touch) = rotation_adapter::inspect();
-        self.turn.orientation.touch = touch;
+        self.turn.touch = touch;
         if !view.pending || (touch && !view.paused) {
             return Some(false);
         }
@@ -40,7 +37,6 @@ impl Panel<'_> {
         {
             return Some(false);
         }
-        super::super::capture_adapter::rotate(self.turn.orientation.generation);
         self.perform(PushBlank)?;
         crate::wake_adapter::ui();
         Some(true)
@@ -52,29 +48,29 @@ impl Panel<'_> {
         let Some(previous) = rotation_adapter::begin(token) else {
             return Some(false);
         };
-        self.turn.orientation.requested = token.rotation;
-        self.turn.orientation.previous = previous;
+        self.turn.io.orientation.requested = token.rotation;
         self.perform(Configure)?;
-        let turn = &self.turn.orientation;
+        let turn = &self.turn.io.orientation;
         let wanted = Geometry::new(turn.requested, 0);
         let valid =
             turn.width == i32::from(wanted.width) && turn.height == i32::from(wanted.height);
         if valid {
             self.perform(Allocate)?;
         }
-        if valid && self.turn.result {
+        if valid && self.turn.io.result {
             self.perform(Clear)?;
             if let Some(generation) = rotation_adapter::finish(token, true) {
-                self.turn.orientation.generation = generation;
+                super::super::capture_adapter::rotate(generation);
                 return Some(true);
             }
         }
         // Recover the last committed geometry, even if a newer
         // request arrived during allocation. The completion token
         // belongs to the failed operation until completion publishes it.
-        self.perform(Restore)?;
-        let turn = &mut self.turn.orientation;
-        let old = Geometry::new(turn.previous, 0);
+        self.turn.io.orientation.requested = previous;
+        self.perform(Configure)?;
+        let turn = &mut self.turn.io.orientation;
+        let old = Geometry::new(previous, 0);
         turn.width = i32::from(old.width);
         turn.height = i32::from(old.height);
         self.perform(Allocate)?;

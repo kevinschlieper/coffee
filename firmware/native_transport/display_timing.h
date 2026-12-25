@@ -22,6 +22,7 @@ struct ScheduleClock {
 };
 #endif
 
+#ifndef ESP_PLATFORM
 enum class PowerReason : uint8_t { Idle, Uart, Manual, Ota, Restoring, KeptAwake };
 
 struct Input {
@@ -29,40 +30,32 @@ struct Input {
     uint32_t generation, idle_ms;
     bool button, overlay, awake, stale;
 };
-#ifndef ESP_PLATFORM
 extern "C" void coffee_panel_inputs_locked(Input *, uint64_t now);
 #endif
 enum class Operation : uint8_t {
     Open, Delay, Playing, Volume, StopSpeaker, StartSpeaker, Play, Configure, Allocate,
-    Restore, Clear, PushBlank,
+    Clear, PushBlank,
     Clock, Present, Sleep, Wake, Rebase, Button,
     Workspace, Release, Speaker, Abort
 };
-// Rust owns the speaker state across calls. No C field is interpreted.
-struct alignas(8) Audio {
-    uint8_t reserved[48];
-};
-static_assert(sizeof(Audio) == 48, "speaker exchange");
+// Only the selected M5/FreeRTOS command and its result are shared.
 struct Exchange {
-    Input input;
     int64_t utc;
     Operation operation;
     bool result;
     uint8_t speaker_value;
     uint16_t period_ms;
-    Audio audio;
     struct {
-        uint32_t generation;
-        uint8_t requested, previous;
-        bool touch;
+        uint8_t requested;
         int32_t width, height;
     } orientation;
     uint32_t last_frame;
     uint16_t storage_size;
     void *storage, *network, *surface;
 };
-static_assert(sizeof(Exchange) == (sizeof(void *) == 4 ? 144 : 152) && offsetof(Exchange, orientation) == 104 &&
-    offsetof(Exchange, operation) == 48, "panel exchange");
+static_assert(sizeof(Exchange) == (sizeof(void *) == 4 ? 48 : 64) &&
+    offsetof(Exchange, operation) == 8 && offsetof(Exchange, storage_size) == 32,
+    "panel exchange");
 extern "C" void coffee_display_task(void *);
 #ifndef ESP_PLATFORM
 struct Driver {

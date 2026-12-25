@@ -21,7 +21,6 @@ enum Operation {
     Play,
     Configure,
     Allocate,
-    Restore,
     Clear,
     PushBlank,
     Clock,
@@ -44,7 +43,7 @@ enum Fault {
 
 #[forbid(unsafe_code)]
 #[inline(never)]
-fn abort(service: Driver, turn: &mut Exchange, fault: Fault) {
+fn abort(service: Driver, turn: &mut Turn, fault: Fault) {
     let (stage, detail, count_error) = match fault {
         Fault::Rotation => (
             c"display_rotation_init_failed",
@@ -66,20 +65,27 @@ fn abort(service: Driver, turn: &mut Exchange, fault: Fault) {
         locked(|state| state.counters.canvas_error());
     }
     checkpoint(stage, c"display", c"degraded", Some(detail));
-    turn.operation = Operation::Abort;
+    turn.io.operation = Operation::Abort;
     service.invoke(core::ptr::null_mut(), turn);
+}
+
+// Only the pending driver command crosses the platform boundary.
+#[derive(Default)]
+struct Turn {
+    input: Input,
+    audio: sound::Audio,
+    touch: bool,
+    io: Exchange,
 }
 
 #[derive(Default)]
 #[repr(C)]
 struct Exchange {
-    input: Input,
     utc: i64,
     operation: Operation,
     result: bool,
     speaker_value: u8,
     period_ms: u16,
-    audio: sound::Audio,
     orientation: orientation::Turn,
     last_frame: u32,
     storage_size: u16,
@@ -89,12 +95,12 @@ struct Exchange {
 const _: () = assert!(
     size_of::<Exchange>()
         == if cfg!(target_pointer_width = "32") {
-            144
+            48
         } else {
-            152
+            64
         }
-        && core::mem::offset_of!(Exchange, orientation) == 104
-        && core::mem::offset_of!(Exchange, operation) == 48
+        && core::mem::offset_of!(Exchange, operation) == 8
+        && core::mem::offset_of!(Exchange, storage_size) == 32
 );
 
 // Only host witnesses supply a substitute panel. On the board this
@@ -109,25 +115,25 @@ pub struct Driver {
 struct Panel<'a> {
     workspace: NonNull<core::ffi::c_void>,
     service: Driver,
-    turn: &'a mut Exchange,
+    turn: &'a mut Turn,
 }
 
 #[forbid(unsafe_code)]
 impl<'a> Panel<'a> {
     #[inline(never)]
-    fn open(service: Driver, turn: &'a mut Exchange) -> Option<Self> {
+    fn open(service: Driver, turn: &'a mut Turn) -> Option<Self> {
         use Operation::*;
         turn.audio.volume = settings::sound().0;
-        turn.orientation.prepare();
+        turn.io.orientation.prepare();
         checkpoint(c"display_task_enter", c"display", c"enter", None);
-        turn.operation = Open;
+        turn.io.operation = Open;
         service.invoke(core::ptr::null_mut(), turn);
-        if !turn.orientation.opened() {
+        if !turn.io.orientation.opened() {
             abort(service, turn, Fault::Rotation);
             return None;
         }
-        turn.storage_size = buffers::SIZE;
-        turn.operation = Workspace;
+        turn.io.storage_size = buffers::SIZE;
+        turn.io.operation = Workspace;
         let Some(workspace) = NonNull::new(service.invoke(core::ptr::null_mut(), turn)) else {
             abort(service, turn, Fault::Storage);
             return None;
@@ -137,14 +143,14 @@ impl<'a> Panel<'a> {
             service,
             turn,
         };
-        let has_storage = panel.turn.resources.has_storage();
+        let has_storage = panel.turn.io.resources.has_storage();
         if has_storage {
             panel.perform(Allocate)?;
         }
-        if !has_storage || !panel.turn.result {
+        if !has_storage || !panel.turn.io.result {
             // The workspace has a constructed canvas but no sprite. Consume
             // the workspace before reporting failure or deleting the task.
-            panel.turn.operation = Release;
+            panel.turn.io.operation = Release;
             service.invoke(workspace.as_ptr(), panel.turn);
             abort(
                 service,
@@ -159,7 +165,7 @@ impl<'a> Panel<'a> {
         }
         checkpoint(c"display_canvas_ready", c"display", c"ok", None);
         panel.perform(Speaker)?;
-        panel.turn.audio.ready = panel.turn.result;
+        panel.turn.audio.ready = panel.turn.io.result;
         let (status, detail) = if panel.turn.audio.ready {
             (c"ok", c"speaker initialization deferred until first cue")
         } else {
@@ -171,7 +177,7 @@ impl<'a> Panel<'a> {
         panel.turn.input.awake = true;
         panel.perform(Rebase)?;
         if panel.turn.audio.ready {
-            panel.turn.speaker_value = panel.turn.audio.volume;
+            panel.turn.io.speaker_value = panel.turn.audio.volume;
             panel.perform(Volume)?;
         }
         Some(panel)
@@ -184,13 +190,13 @@ impl<'a> Panel<'a> {
         }
         self.turn.audio.playing = if self.turn.audio.active {
             self.perform(Playing)?;
-            self.turn.result
+            self.turn.io.result
         } else {
             false
         };
         let plan = speaker.plan(&mut self.turn.audio);
         if plan.adjust {
-            self.turn.speaker_value = self.turn.audio.volume;
+            self.turn.io.speaker_value = self.turn.audio.volume;
             self.perform(Volume)?;
         }
         if plan.stop {
@@ -200,13 +206,13 @@ impl<'a> Panel<'a> {
         if plan.cue != sound::Cue::None {
             if !self.turn.audio.active {
                 self.perform(StartSpeaker)?;
-                if !self.turn.result {
+                if !self.turn.io.result {
                     // A failed begin can leave the amp or I2S partially configured.
                     return self.perform(StopSpeaker);
                 }
                 self.turn.audio.active = true;
             }
-            self.turn.speaker_value = plan.cue as u8;
+            self.turn.io.speaker_value = plan.cue as u8;
             self.perform(Play)?;
         }
         Some(())
@@ -227,7 +233,7 @@ impl<'a> Panel<'a> {
     }
 
     fn perform(&mut self, operation: Operation) -> Option<()> {
-        self.turn.operation = operation;
+        self.turn.io.operation = operation;
         let ptr = self.workspace.as_ptr();
         (self.service.invoke(ptr, self.turn) == ptr).then_some(())
     }
@@ -253,7 +259,7 @@ impl Owner {
             if sleep.enabled && sleep.scheduled {
                 panel.perform(Operation::Clock)?;
             }
-            if !allows_sleep(&mut self.schedule, &sleep, panel.turn.utc) {
+            if !allows_sleep(&mut self.schedule, &sleep, panel.turn.io.utc) {
                 plan.reason = Reason::KeptAwake;
             }
         }
@@ -263,7 +269,7 @@ impl Owner {
 
     fn cycle(&mut self, panel: &mut Panel<'_>, buffers: &mut buffers::Buffers) -> Option<()> {
         use Operation::*;
-        panel.turn.period_ms = 200;
+        panel.turn.io.period_ms = 200;
         panel.perform(Delay)?;
         let started = clock();
         locked(|state| state.begin(started));
@@ -282,8 +288,9 @@ impl Owner {
         }
         presentation_adapter::inputs(&mut panel.turn.input);
         let overlay = buffers.refresh_update();
-        if !panel.turn.orientation.touch {
+        if !panel.turn.touch {
             panel.perform(Button)?;
+            panel.turn.input.button = panel.turn.io.result;
         }
         panel.turn.input.button |= super::handoff::take_button();
         panel.turn.input.overlay = overlay.is_some();
@@ -357,7 +364,7 @@ pub extern "C" fn coffee_display_task(
 ) {
     #[cfg(target_arch = "xtensa")]
     let driver = &Driver {};
-    let mut turn = Exchange::default();
+    let mut turn = Turn::default();
     if let Some(mut panel) = Panel::open(*driver, &mut turn) {
         panel.run();
     }
@@ -369,7 +376,7 @@ extern "C" fn coffee_test_rotation(workspace: NonNull<core::ffi::c_void>, driver
     Panel {
         workspace,
         service: *driver,
-        turn: &mut Exchange::default(),
+        turn: &mut Turn::default(),
     }
     .orient()
         == Some(true)
@@ -381,6 +388,7 @@ extern "C" fn coffee_test_rotation(workspace: NonNull<core::ffi::c_void>, driver
 struct HostAudio {
     initialized: u64,
     speaker: core::mem::MaybeUninit<sound::Speaker>,
+    turn: core::mem::MaybeUninit<Turn>,
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -389,18 +397,20 @@ unsafe extern "C" fn coffee_test_audio(
     state: &mut HostAudio,
     workspace: NonNull<core::ffi::c_void>,
     driver: &Driver,
-    turn: &mut Exchange,
     volume: u8,
     snapshot: &crate::snapshots::Snapshot,
     view: u8,
 ) -> bool {
-    const _: () = assert!(size_of::<HostAudio>() <= 40 && align_of::<HostAudio>() <= 8);
+    const _: () = assert!(size_of::<HostAudio>() <= 208 && align_of::<HostAudio>() <= 8);
     if state.initialized == 0 {
         state.speaker.write(sound::Speaker::default());
+        let turn = state.turn.write(Turn::default());
         state.initialized = 1;
         turn.audio.ready = true;
         turn.audio.volume = volume;
     }
+    // SAFETY: the initialized marker is set only after both writes.
+    let turn = unsafe { state.turn.assume_init_mut() };
     sound::observe(snapshot, view, &mut turn.audio);
     let mut panel = Panel {
         workspace,

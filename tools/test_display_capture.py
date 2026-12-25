@@ -782,15 +782,14 @@ static void run_panel() {
     coffee_test_panel_status(&s_status);
 }
 extern "C" bool coffee_test_audio(void *, void *, const coffee_display_timing::Driver *,
-                                  coffee_display_timing::Exchange *, uint8_t,
+                                  uint8_t,
                                   const coffee_brew_runtime_snapshot_t *, uint8_t);
 struct Sound {
-    uint64_t owner[5] = {};
+    uint64_t owner[26] = {};
     PanelDriver task = {};
-    coffee_display_timing::Exchange turn = {};
     bool active = false;
     void sample(const coffee_brew_runtime_snapshot_t &runtime, uint8_t view) {
-        active = coffee_test_audio(owner, &task, &panel_driver, &turn, 80, &runtime, view);
+        active = coffee_test_audio(owner, &task, &panel_driver, 80, &runtime, view);
     }
     void sample() {
         coffee_brew_runtime_snapshot_t runtime = {};

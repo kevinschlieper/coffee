@@ -18,7 +18,6 @@ pub(super) enum Cue {
 }
 
 #[derive(Default)]
-#[repr(C)]
 pub(super) struct Audio {
     now: u64,
     received: u64,
@@ -35,8 +34,6 @@ pub(super) struct Audio {
     pub(super) active: bool,
     pub(super) playing: bool,
 }
-
-const _: () = assert!(size_of::<Audio>() == 48);
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 impl Audio {
