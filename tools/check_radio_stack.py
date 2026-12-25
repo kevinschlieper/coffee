@@ -349,6 +349,37 @@ def _addba_cursor(p, pc):
             and code.get(pc + 1) == (pc + 3, "l32i.n", ["a3", "a1", "0"]))
 
 
+def _coex_schedule(p, pc):
+    """The last byte of a coexistence jump can look like a TLS L32R.
+
+    Decode the complete stripped function. Verify both sides of the bit
+    test and the loaded schedule pointers independently of the jump.
+    """
+    base, size = p.by_name.get("coex_rom_osi_funcs_init", (0, 0))
+    start = base + 0x230
+    end = start + 0x53b
+    if (size != 142 or pc != start + 0xda
+            or p.by_name.get("coex_schm_status_bit_set") != (end + 0x131, 200)):
+        return False
+    code = _stripped_wifi_body(p, pc, start, end, "coex_schm_status_change", 32, "TLS")
+    for test, bit, mode in ((pc - 10, "5", "a2dp_paused"), (pc + 2, "4", "a2dp")):
+        branch = code.get(test)
+        load = code.get(test + 3)
+        jump = code.get(test + 8)
+        if (not branch or branch[1] != "bbci" or branch[2][:2] != ["a9", bit]
+                or int(branch[2][2].split()[0], 16) != test + 12
+                or not load or load[1] != "l32r" or load[2][0] != "a2"
+                or code.get(test + 6) != (test + 8, "s32i.n", ["a2", "a8", "0"])
+                or not jump or jump[:2] != (test + 11, "j")
+                or int(jump[2][0].split()[0], 16) != end - 2):
+            return False
+        literal = int(load[2][1].split()[0], 16)
+        name = f"coex_schm_bt_{mode}_wifi_connecting"
+        if not base + size <= literal < start or p.by_name.get(name) != (p._word(p.elf, literal), 10):
+            return False
+    return True
+
+
 def _scan_log_setup(p, pc):
     """Recognize the second byte of OR before a call to wifi_log."""
     base, size = p.by_name.get("scan_get_type", (0, 0))
@@ -542,7 +573,8 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
                 and _capture_writer_literals(p, pc)):
             continue
         if (not owners and context == "TLS" and target == "pthread_key_create"
-                and (_sdio_masks(p, pc) or _nvs_load_error(p, pc) or _statistics_keys(p, pc))):
+                and (_sdio_masks(p, pc) or _nvs_load_error(p, pc) or _statistics_keys(p, pc)
+                     or _coex_schedule(p, pc))):
             continue
         if (not owners and context == "TLS" and target == "vTaskSetThreadLocalStoragePointerAndDelCallback"
                 and _digest_literals(p, pc)):

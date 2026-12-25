@@ -177,6 +177,18 @@ class FirmwareReceiptTests(unittest.TestCase):
                 delta = int.from_bytes(raw[index:index + 2], "little") - 65536
                 return ((load + 3) & ~3) + delta * 4
 
+            # Build 20261225225830 put an apparent TLS load across a
+            # branch to RETW.N. Preserve those bytes while changing the
+            # preceding store or the schedule selected by the other path.
+            pc = owner.by_name["coex_rom_osi_funcs_init"][0] + 0x30a
+            self.assertTrue(radio._coex_schedule(owner, pc))
+            for addr, mask in ((pc - 4, 0x10), (literal_address(pc + 5), 1)):
+                raw[offset(addr)] ^= mask
+                copy.write_bytes(raw)
+                self.assertFalse(radio._coex_schedule(owner, pc))
+                raw[offset(addr)] ^= mask
+                copy.write_bytes(raw)
+
             # In 20261225221943 the second byte of an ADDBA cursor
             # store looked like a shutdown load. Change the source
             # register while keeping the apparent L32R bytes intact.
