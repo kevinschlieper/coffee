@@ -101,7 +101,8 @@ static int service(unsigned dir, uint8_t op, coffee_uart_transfer_t *transfer) {
     case COFFEE_WORKER_IO_READ:
         ++reads;
         return sizeof(transfer->bytes) + 1;
-    case COFFEE_WORKER_IO_READ_ERROR: ++errors; return 1;
+    case COFFEE_WORKER_IO_TX_FAULT:
+        assert(transfer->fault == COFFEE_ERR_TX_IO); ++errors; return 1;
     case COFFEE_WORKER_IO_ENTER:
     case COFFEE_WORKER_IO_LEAVE: return 1;
     case COFFEE_WORKER_IO_FINISH:
@@ -111,7 +112,16 @@ static int service(unsigned dir, uint8_t op, coffee_uart_transfer_t *transfer) {
     }
 }
 
+static bool state_locked;
+extern "C" void coffee_uart_lock_state(bool enter) {
+    assert(state_locked != enter);
+    state_locked = enter;
+}
 static int frame(unsigned, uint8_t op, coffee_uart_access_t *) {
+    if (op == COFFEE_WORKER_IO_ENTER || op == COFFEE_WORKER_IO_LEAVE) {
+        coffee_uart_lock_state(op == COFFEE_WORKER_IO_ENTER);
+        return 1;
+    }
     assert(op == COFFEE_WORKER_IO_BORROW);
     return 0;
 }
@@ -119,11 +129,6 @@ static int frame(unsigned, uint8_t op, coffee_uart_access_t *) {
 static int no_tx(unsigned, uint8_t, const coffee_uart_tx_t *, const coffee_control_event_t *) {
     assert(false);
     return 0;
-}
-static bool state_locked;
-extern "C" void coffee_uart_lock_state(bool enter) {
-    assert(state_locked != enter);
-    state_locked = enter;
 }
 static coffee_lifecycle_t published() {
     coffee_lifecycle_t view;

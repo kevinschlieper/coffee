@@ -5,17 +5,6 @@ static bool generated_command_running(void) {
     return running;
 }
 
-static void report_rx_error(unsigned direction, uint8_t event_type) {
-    const uint8_t kind = event_type == UART_FIFO_OVF || event_type == UART_BUFFER_FULL
-        ? COFFEE_UART_HEALTH_OVERRUN : event_type == UART_FRAME_ERR
-        ? COFFEE_UART_HEALTH_FRAME : event_type == UART_PARITY_ERR
-        ? COFFEE_UART_HEALTH_PARITY : COFFEE_UART_HEALTH_READ;
-    state_lock();
-    coffee_uart_traffic_event_locked(kind, direction, 0);
-    state_unlock();
-    coffee_uart_stop_workers(COFFEE_ERR_TX_IO);
-}
-
 int coffee_uart_tx_io(uint8_t operation, uint32_t target, uint32_t ticks,
                       const uint8_t *bytes, uint32_t length) {
     switch (operation) {
@@ -72,7 +61,8 @@ static int receive_worker_member(unsigned direction, uint8_t operation,
         return COFFEE_WORKER_IO_BAD_MEMBER;
     if (event.type == UART_FIFO_OVF || event.type == UART_BUFFER_FULL ||
         event.type == UART_FRAME_ERR || event.type == UART_PARITY_ERR) {
-        transfer->fault = (uint8_t)event.type;
+        transfer->fault = event.type == UART_FRAME_ERR ? COFFEE_UART_HEALTH_FRAME :
+            event.type == UART_PARITY_ERR ? COFFEE_UART_HEALTH_PARITY : COFFEE_UART_HEALTH_OVERRUN;
         return COFFEE_WORKER_IO_RX_ERROR;
     }
     return event.type == UART_DATA ? COFFEE_WORKER_IO_DATA : COFFEE_WORKER_IO_OTHER;
@@ -111,17 +101,6 @@ static void worker_finish(unsigned direction) {
     }
 }
 
-static void sample_worker_stack(unsigned direction) {
-    if (direction >= COFFEE_TRANSPORT_PORTS) return;
-    // ESP-IDF reports its stack high-water mark in bytes. This metric is
-    // observational only and never changes forwarding or lifecycle behavior.
-    uint32_t free_bytes =
-        (uint32_t)uxTaskGetStackHighWaterMark(NULL);
-    state_lock();
-    coffee_uart_traffic_event_locked(COFFEE_UART_HEALTH_STACK, direction, free_bytes);
-    state_unlock();
-}
-
 static bool worker_take_lease(unsigned direction) {
     // The two semaphores and worker task are boot-lifetime objects. All
     // session queues are initialized before the supervisor grants a lease.
@@ -150,8 +129,8 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
     case COFFEE_WORKER_IO_STOP:
         return stop_or_fault_requested();
     case COFFEE_WORKER_IO_SAMPLE:
-        sample_worker_stack(direction);
-        return 1;
+        // IDF reports the minimum unused bytes on this task's stack.
+        return (int)uxTaskGetStackHighWaterMark(NULL);
     case COFFEE_WORKER_IO_WAIT:
     case COFFEE_WORKER_IO_POLL:
     case COFFEE_WORKER_IO_CANCEL:
@@ -168,9 +147,6 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
     case COFFEE_WORKER_IO_TX_FAULT:
         coffee_uart_stop_workers(transfer->fault);
         return 1;
-    case COFFEE_WORKER_IO_RX_ERROR:
-        report_rx_error(direction, transfer->fault);
-        return 1;
     case COFFEE_WORKER_IO_PAUSE:
         vTaskDelay(1);
         return 1;
@@ -183,11 +159,7 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
     case COFFEE_WORKER_IO_FINISH:
         worker_finish(direction);
         return 1;
-    case COFFEE_WORKER_IO_READ_ERROR:
-        report_rx_error(direction, 0xff);
-        return 1;
     default:
-        coffee_uart_stop_workers(COFFEE_ERR_TX_IO);
         return 0;
     }
 }

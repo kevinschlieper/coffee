@@ -64,9 +64,7 @@ bool coffee_cpu_collect(void *rows, uint32_t capacity, coffee_cpu_report_t *repo
 uint32_t coffee_cpu_task_number(const void *rows, uint32_t index);
 
 // These driver observations are recorded under the UART state lock.
-#define COFFEE_UART_HEALTH_STACK 1U
 #define COFFEE_UART_HEALTH_DISCARD 2U
-#define COFFEE_UART_HEALTH_READ 3U
 #define COFFEE_UART_HEALTH_OVERRUN 4U
 #define COFFEE_UART_HEALTH_FRAME 5U
 #define COFFEE_UART_HEALTH_PARITY 6U

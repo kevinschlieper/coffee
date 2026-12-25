@@ -57,26 +57,26 @@ impl UartTraffic {
         self.worker_errors = self.worker_errors.wrapping_add(1);
     }
 
-    pub(super) fn observe(&mut self, kind: u8, port: usize, value: u32) {
-        let counter = match kind {
-            STACK => {
-                // Only the minimum across both workers is exposed.
-                self.worker_stack_min_free_bytes = self.worker_stack_min_free_bytes.min(value);
-                return;
-            }
-            DISCARD => {
-                if let Some(discarded) = self.rx_buffer_discarded.get_mut(port) {
-                    *discarded = discarded.saturating_add(value);
-                }
-                return;
-            }
-            READ => &mut self.read_errors,
+    pub(super) fn sample_stack(&mut self, free_bytes: u32) {
+        self.worker_stack_min_free_bytes = self.worker_stack_min_free_bytes.min(free_bytes);
+    }
+
+    pub(super) fn receive_error(&mut self, kind: u8) {
+        let count = match kind {
             OVERRUN => &mut self.rx_overruns,
             FRAME => &mut self.framing_errors,
             PARITY => &mut self.parity_errors,
-            _ => return,
+            _ => &mut self.read_errors,
         };
-        *counter = counter.wrapping_add(1);
+        *count = count.wrapping_add(1);
+    }
+
+    pub(super) fn observe(&mut self, kind: u8, port: usize, value: u32) {
+        if kind == DISCARD {
+            if let Some(discarded) = self.rx_buffer_discarded.get_mut(port) {
+                *discarded = discarded.saturating_add(value);
+            }
+        }
     }
 
     pub(super) fn accepted(&mut self, port: usize, count: u32) {

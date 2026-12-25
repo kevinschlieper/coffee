@@ -1286,7 +1286,11 @@ static unsigned xEventGroupWaitBits(int, unsigned, int, int, int) {
 static bool stop_or_fault_requested(void) {
     return worker_done[current_direction].load();
 }
-static void sample_worker_stack(unsigned) {}
+static uint32_t remaining[2] = {5120, 5120};
+static uint32_t uxTaskGetStackHighWaterMark(void *task) {
+    assert(!task);
+    return remaining[current_direction];
+}
 static void worker_finish(unsigned) {}
 static coffee_control_core_t control;
 static uint32_t prime = 0;
@@ -1327,10 +1331,6 @@ static void vTaskDelay(TickType_t ticks) {
 }
 extern "C" void coffee_uart_stop_workers(uint8_t fault) {
     last_fault = fault;
-    ++fault_count;
-    worker_done[current_direction] = true;
-}
-static void report_rx_error(unsigned, uint8_t) {
     ++fault_count;
     worker_done[current_direction] = true;
 }
@@ -1709,6 +1709,40 @@ int main(void) {
     assert(coffee_commands_settled(3));
     assert(receipt(61).state == 4);
     assert(receipt(61).error == COFFEE_ERR_CANCELLED);
+
+    // Drive real wait and post-read poll paths. A polled RX fault used to
+    // request two stops, one from RX reporting and another from the caller.
+    for (int kind : {UART_FIFO_OVF, UART_BUFFER_FULL, UART_FRAME_ERR, UART_PARITY_ERR}) {
+        reset_results();
+        fake_queue_reset(events[0], sets[0], false);
+        if (kind == UART_BUFFER_FULL || kind == UART_FRAME_ERR) {
+            rx_data[0] = {0x80};
+            fake_event(events[0], uart_event_t{UART_DATA, 1});
+        }
+        fake_event(events[0], uart_event_t{kind, 0});
+        native_worker(&worker0);
+        assert(events[0].events.empty() && fault_count == 1 && last_fault == COFFEE_ERR_TX_IO);
+    }
+    coffee_uart_traffic_snapshot_locked(&traffic);
+    assert(traffic.rx_overruns == 2 && traffic.framing_errors == 1 &&
+           traffic.parity_errors == 1 && !traffic.read_errors);
+
+    // The minimum includes both workers and the final sample of a
+    // committed lease. A new run forgets even a previous zero minimum.
+    auto sample = [&](coffee_worker_arg_t *task, uint32_t bytes) {
+        worker_done[task->direction] = true;
+        remaining[task->direction] = bytes;
+        native_worker(task);
+        coffee_uart_traffic_snapshot_locked(&traffic);
+        return traffic.worker_stack_min_free_bytes;
+    };
+    assert(sample(&worker1, 1200) == 1200);
+    assert(sample(&worker0, 560) == 560);
+    assert(sample(&worker0, 800) == 560);
+    assert(sample(&worker1, 0) == 0);
+    coffee_uart_run_reset_locked();
+    assert(coffee_uart_run_commit_locked());
+    assert(sample(&worker0, 900) == 900 && !traffic.rx_overruns);
     return 0;
 }
 '''
@@ -2579,55 +2613,6 @@ int main() {
         self.assertIn("heap_caps_free(poll)", poll)
         self.assertIn("MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT", scratch_allocator)
         self.assertIn("MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT", scratch_allocator)
-
-    def test_worker_stack_margin_is_observable(self):
-        source = read_native_source("coffee_uart.c")
-        sample = extract_function(source, "static void sample_worker_stack(")
-        test = r"""
-#include "coffee_profile_metrics.h"
-#include "uart_run.h"
-#include <assert.h>
-#include <stddef.h>
-#define COFFEE_TRANSPORT_PORTS 2
-static uint32_t remaining;
-static bool locked;
-static void state_lock(void) { assert(!locked); locked = true; }
-static void state_unlock(void) { assert(locked); locked = false; }
-static uint32_t uxTaskGetStackHighWaterMark(void *task) {
-    assert(!locked && task == NULL);
-    return remaining;
-}
-""" + sample + r"""
-static uint32_t minimum(void) {
-    coffee_uart_traffic_t snapshot;
-    state_lock();
-    coffee_uart_traffic_snapshot_locked(&snapshot);
-    state_unlock();
-    return snapshot.worker_stack_min_free_bytes;
-}
-int main(void) {
-    state_lock();
-    coffee_uart_run_reset_locked();
-    state_unlock();
-    assert(!minimum());
-    remaining = 1200; sample_worker_stack(1); assert(minimum() == 1200);
-    remaining = 560; sample_worker_stack(0); assert(minimum() == 560);
-    remaining = 800; sample_worker_stack(0); assert(minimum() == 560);
-    remaining = 0; sample_worker_stack(1); assert(!minimum());
-    state_lock();
-    coffee_uart_run_reset_locked();
-    state_unlock();
-    remaining = 900; sample_worker_stack(0); assert(minimum() == 900);
-}
-"""
-        with tempfile.TemporaryDirectory() as work:
-            witness = Path(work) / "stack.c"
-            binary = Path(work) / "stack"
-            witness.write_text(test)
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                            "-I", str(CORE_DIR), str(witness), *rust_link_args(),
-                            "-o", binary], check=True)
-            subprocess.run([binary], check=True, timeout=5)
 
     def _display_layout(self, *scenarios):
         compiler = shutil.which("c++") or shutil.which("clang++")

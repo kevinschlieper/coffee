@@ -58,6 +58,26 @@ impl Lease<'_> {
         self.endpoint.io(op, self.transfer) != 0
     }
 
+    fn sample(&mut self) {
+        let bytes = self.endpoint.io(SAMPLE, self.transfer);
+        if let Ok(free) = u32::try_from(bytes) {
+            self.endpoint
+                .traffic_frame(|traffic| traffic.sample_stack(free));
+        }
+    }
+
+    fn fault(&mut self, code: u8) {
+        self.transfer.fault = code;
+        self.perform(TX_FAULT);
+    }
+
+    fn receive_error(&mut self, kind: u8) {
+        self.endpoint
+            .traffic_frame(|traffic| traffic.receive_error(kind));
+        // Release the counter lock before revoking a run or waking a task.
+        self.fault(super::receipts::IO);
+    }
+
     fn member(&mut self, op: u8) -> u8 {
         u8::try_from(self.endpoint.io(op, self.transfer)).unwrap_or(BAD_MEMBER)
     }
@@ -86,7 +106,7 @@ impl Lease<'_> {
         let Some(mut owned) = self.endpoint.locked(self.transfer, |commands, _| {
             commands.take(port, id).then(|| commands.owned() & bit != 0)
         }) else {
-            self.perform(FAULT);
+            self.fault(super::receipts::IO);
             return;
         };
         let cleanup = owned
@@ -132,8 +152,7 @@ impl Lease<'_> {
             commands.finish(port, id, result, count, time)
         });
         if fault != 0 {
-            self.transfer.fault = fault;
-            self.perform(TX_FAULT);
+            self.fault(fault);
         }
     }
 
@@ -161,7 +180,7 @@ impl Lease<'_> {
                 break;
             }
             if count < 0 || count as usize > self.transfer.bytes.len() {
-                self.perform(READ_ERROR);
+                self.receive_error(0);
                 break;
             }
             self.transfer.length = count as u32;
@@ -184,9 +203,10 @@ impl Lease<'_> {
                 IDLE | DATA | OTHER => {}
                 event => {
                     if event == RX_ERROR {
-                        self.perform(RX_ERROR);
+                        self.receive_error(self.transfer.fault);
+                    } else {
+                        self.fault(super::receipts::IO);
                     }
-                    self.perform(FAULT);
                     break;
                 }
             }
@@ -194,31 +214,31 @@ impl Lease<'_> {
     }
 
     fn run(&mut self, scratch: &mut Scratch) {
-        self.perform(SAMPLE);
+        self.sample();
         while !self.perform(STOP) {
             match self.member(WAIT) {
                 IDLE => {}
                 COMMAND => self.command(scratch),
                 DATA => self.drain(scratch),
                 OTHER => {
-                    self.perform(SAMPLE);
+                    self.sample();
                     continue;
                 }
                 RX_ERROR => {
-                    self.perform(RX_ERROR);
+                    self.receive_error(self.transfer.fault);
                     break;
                 }
                 _ => {
-                    self.perform(FAULT);
+                    self.fault(super::receipts::IO);
                     break;
                 }
             }
             if !self.service(scratch, false) {
                 break;
             }
-            self.perform(SAMPLE);
+            self.sample();
         }
-        self.perform(SAMPLE);
+        self.sample();
     }
 
     // Service never overlaps RX or a pending injection on this worker.
@@ -298,8 +318,7 @@ impl Lease<'_> {
             return true;
         }
         self.endpoint.abandon(requested.saturating_sub(count));
-        self.transfer.fault = super::receipts::tx_fault(result);
-        self.perform(TX_FAULT);
+        self.fault(super::receipts::tx_fault(result));
         false
     }
 
