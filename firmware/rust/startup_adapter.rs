@@ -103,24 +103,28 @@ struct Slot {
 // SAFETY: each index has a single publisher. Readers acquire ready
 // before copying and a published slot is immutable until reboot.
 unsafe impl Sync for Slot {}
-static SLOTS: [Slot; 2 + 2 + 3] = [const {
+const STAGES: usize = 2 + 2 + 3;
+static SLOTS: [Slot; STAGES] = [const {
     Slot {
         ready: AtomicBool::new(false),
         value: UnsafeCell::new(MaybeUninit::uninit()),
     }
-}; 7];
+}; STAGES];
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
 pub(super) fn publish(stage: Stage<'static>) {
-    let Ok(i) = NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |i| {
-        if i < SLOTS.len() as u32 {
-            Some(i + 1)
-        } else {
-            None
+    // Every failed exchange has consumed another one of the seven
+    // positions. Saturate rather than wrapping into a published slot.
+    let mut i = NEXT.load(Ordering::Relaxed);
+    loop {
+        if i >= STAGES as u32 {
+            return;
         }
-    }) else {
-        return;
-    };
+        match NEXT.compare_exchange(i, i + 1, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(next) => i = next,
+        }
+    }
     if let Some(slot) = SLOTS.get(i as usize) {
         unsafe {
             (*slot.value.get()).write(stage);

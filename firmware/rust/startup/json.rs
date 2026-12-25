@@ -9,7 +9,9 @@ impl Out<'_> {
     #[inline(never)]
     fn bytes(&mut self, src: &[u8]) {
         if let Some((dst, rest)) = mem::take(&mut self.0).split_at_mut_checked(src.len()) {
-            dst.copy_from_slice(src);
+            for (byte, value) in dst.iter_mut().zip(src) {
+                *byte = *value;
+            }
             self.0 = rest;
         }
     }
