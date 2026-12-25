@@ -8,11 +8,8 @@ struct Out<'a>(&'a mut [u8]);
 impl Out<'_> {
     #[inline(never)]
     fn bytes(&mut self, src: &[u8]) {
-        if let Some((dst, rest)) = mem::take(&mut self.0).split_at_mut_checked(src.len()) {
-            for (byte, value) in dst.iter_mut().zip(src) {
-                *byte = *value;
-            }
-            self.0 = rest;
+        for &ch in src {
+            self.byte(ch);
         }
     }
 
@@ -25,18 +22,16 @@ impl Out<'_> {
 
     #[inline(never)]
     fn number(&mut self, mut n: u32) {
-        let mut buf = [0; 10];
-        for byte in buf.iter_mut().rev() {
-            *byte = b'0' + (n % 10) as u8;
-            n /= 10;
-            if n == 0 {
-                break;
+        // Reserve the decimal field in the record itself. Zero needs
+        // one digit. A failed reservation leaves no room for the final
+        // terminator, so encode() rejects the record.
+        let width = n.checked_ilog10().unwrap_or(0) as usize + 1;
+        if let Some((digits, rest)) = mem::take(&mut self.0).split_at_mut_checked(width) {
+            for byte in digits.iter_mut().rev() {
+                *byte = b'0' + (n % 10) as u8;
+                n /= 10;
             }
-        }
-        for ch in buf {
-            if ch != 0 {
-                self.byte(ch);
-            }
+            self.0 = rest;
         }
     }
 
