@@ -14,8 +14,8 @@ static unsigned signals;
 #define portEXIT_CRITICAL(lock) do { assert(*(lock)); *(lock) = 0; } while (0)
 #include "coffee_ble_publication.inc.h"
 void coffee_scale_heap(uint8_t kind, coffee_radio_heap_t *out) {
-    assert(!owner_mux && kind == 2);
-    *out = (coffee_radio_heap_t){ 65536, 32768 };
+    assert(!owner_mux && kind <= 2);
+    *out = (coffee_radio_heap_t){ 65536 + kind, 32768 + kind };
 }
 uint8_t coffee_wake_phase(void) { assert(!owner_mux); return COFFEE_SHOT_LIVE_MACHINE; }
 bool coffee_wake_ready(void) { assert(!owner_mux); return true; }

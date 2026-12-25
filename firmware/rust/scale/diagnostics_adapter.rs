@@ -34,6 +34,7 @@ unsafe extern "C" fn coffee_scale_att_rx_diag_notify_pullup_failure(handle: u16,
     unsafe { locked(|s| s.receive.failed(handle, result)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_rx_diag_snapshot(out: &mut MaybeUninit<Receive>) {
     out.write(unsafe { locked(|s| s.receive) });
@@ -117,6 +118,16 @@ unsafe extern "C" fn coffee_scale_link_diag_record_termination_failure(
     }
 }
 
+#[cfg(any(
+    all(target_arch = "xtensa", feature = "ble-diagnostics"),
+    feature = "scale-host"
+))]
+pub(super) unsafe fn summary() -> (Receive, Status) {
+    // SAFETY: caller holds owner_mux. Copy only counters and ring metadata.
+    unsafe { locked(|state| (state.receive, state.history.view.status)) }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_link_diag_status(out: &mut MaybeUninit<Status>) {
     out.write(unsafe { locked(|s| s.history.view.status) });

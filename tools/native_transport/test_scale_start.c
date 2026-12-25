@@ -6,7 +6,8 @@
 #include "scale_manager.h"
 #include "bookoo_scale_lifecycle.h"
 typedef struct { uint8_t type, val[6]; } ble_addr_t;
-#include "bookoo_scale_discovery.h"
+#define COFFEE_BLE_ATT_RX_DIAG 1
+#include "scale_status.h"
 
 #define COFFEE_BLE_CALLBACK_QUEUE_DEPTH COFFEE_RADIO_CALLBACKS
 #define COFFEE_BLE_REQUEST_QUEUE_DEPTH COFFEE_RADIO_REQUESTS
@@ -158,6 +159,13 @@ int main(void) {
     coffee_scale_timeout(TIMEOUT);
     coffee_scale_timeout(TIMEOUT);
     assert(signals == 2 && status().state == COFFEE_SCALE_FAILED);
+    coffee_scale_report_t report = {0};
+    assert(coffee_scale_report(TIMEOUT, &report) == coffee_scale_startup_timeout_us() / 1000);
+    assert(report.lifecycle.status.state == COFFEE_SCALE_FAILED && report.lifecycle.status.error_code == TIMEOUT);
+    assert(report.startup_age == coffee_scale_startup_timeout_us() / 1000);
+    assert(report.selected && !memcmp(&report.peer, &peer, sizeof(peer)) && !report.connected);
+    assert(!report.count && !report.sample.valid && !report.fresh && report.sample_age == UINT64_MAX);
+    assert(report.memory.internal.free_bytes == 50000 && report.external.largest == 20001);
     assert(status().error_code == TIMEOUT && live == 2);
     return 0;
 }

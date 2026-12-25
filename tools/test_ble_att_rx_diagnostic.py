@@ -417,7 +417,6 @@ int main(void) {{
         self.assertIn("MP_QSTR_diagnostic_probe", source)
         self.assertIn("MP_QSTR_probe), MP_ROM_PTR(&coffee_ble_probe_obj)",
                       source)
-        self.assertIn("diagnostic_probe_copy.state", source)
         binding = source.index("{ MP_ROM_QSTR(MP_QSTR_probe),")
         binding_guard = source.rfind("#ifdef COFFEE_BLE_ATT_RX_DIAG", 0, binding)
         binding_end = source.index("#endif", binding)

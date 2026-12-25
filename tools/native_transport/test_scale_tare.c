@@ -6,7 +6,8 @@
 #include <string.h>
 
 typedef struct { uint8_t type, val[6]; } ble_addr_t;
-#include "bookoo_scale_discovery.h"
+#define COFFEE_BLE_ATT_RX_DIAG 1
+#include "scale_status.h"
 typedef coffee_radio_request_t owner_request_t;
 #include "scale_session.h"
 void coffee_scale_publish(const coffee_scale_snapshot_t *, coffee_scale_snapshot_t *);
@@ -29,7 +30,12 @@ bool coffee_scale_send_request_locked(const owner_request_t *item) {
 }
 static unsigned signals;
 void coffee_scale_signal_manager(void) { assert(!locked); ++signals; }
-uint64_t coffee_scale_received_us(void) { assert(!locked); return 1000; }
+static uint64_t clock_us = 1000;
+uint64_t coffee_scale_received_us(void) { assert(!locked); return clock_us; }
+void coffee_scale_heap(uint8_t kind, coffee_radio_heap_t *out) {
+    assert(!locked && kind < 2);
+    *out = (coffee_radio_heap_t){ 65536, 32768 };
+}
 static bool sensor_locked;
 void coffee_slot_lock(bool enter) {
     assert(!locked && sensor_locked != enter);
@@ -132,13 +138,23 @@ int main(void) {
     assert(coffee_scale_configure_locked(&connected_device));
     scale_connect_as(7, 3);
     coffee_scale_handles_locked(&(coffee_radio_handles_t){ .command = 9 });
-    coffee_scale_snapshot_t reading = { .valid = true, .generation = 3, .sequence = 10 };
+    coffee_scale_snapshot_t reading = { .valid = true, .generation = 3, .sequence = 10, .received_us = 500 };
     coffee_scale_snapshot_t visible;
     coffee_scale_publish(&reading, &visible);
     assert(visible.valid && visible.sequence == 10);
     uint32_t probe;
     assert(coffee_scale_probe_request_locked(COFFEE_SCALE_DIAG_PROBE_MTU, true, &probe));
     coffee_scale_probe_commit_locked(COFFEE_SCALE_DIAG_PROBE_MTU, probe);
+    coffee_scale_report_t report = {0};
+    clock_us = 500 + 1000999;
+    coffee_scale_report(263, &report);
+    assert(report.selected && report.connected && report.generation == 3 && report.handles.command == 9);
+    assert(report.sample.valid && report.sample.sequence == 10 && report.fresh && report.sample_age == 1000);
+    assert(report.diagnostics.probe.request_id == probe && report.diagnostics.probe.kind == COFFEE_SCALE_DIAG_PROBE_MTU);
+    ++clock_us;
+    coffee_scale_report(263, &report);
+    assert(!report.fresh && report.sample_age == 1001);
+    clock_us = 1000;
     assert(admit(0, false) == TARE_PROBING && read_tare().id == 0);
     coffee_scale_probe_reject_locked(probe, 93);
     assert(admit(1, false) == TARE_NO_PRIOR);

@@ -25,6 +25,7 @@
 #include "bookoo_scale_timer.h"
 #include "bookoo_scale_gatt.h"
 #include "bookoo_scale_lifecycle.h"
+#include "scale_status.h"
 #include "bookoo_scale_discovery.h"
 #include "coffee_ble.h"
 #include "data_plane.h"
@@ -57,7 +58,6 @@
 #define COFFEE_BLE_MANAGER_PRIORITY (configMAX_PRIORITIES - 5U)
 #define COFFEE_BLE_HOST_PRIORITY (configMAX_PRIORITIES - 4U)
 #define COFFEE_BLE_CONNECT_MS 10000
-#define COFFEE_BLE_SAMPLE_FRESH_MS 1000U
 #define COFFEE_BLE_MTU_SETUP_TIMEOUT_US 5000000ULL
 
 typedef enum {

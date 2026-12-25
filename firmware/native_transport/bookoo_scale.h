@@ -135,7 +135,9 @@ typedef struct {
     int32_t reported_flow_cg_s;
 } coffee_shot_stop_scale_sample_t;
 
+#ifndef __XTENSA__
 void coffee_scale_sample_locked(coffee_scale_snapshot_t *out);
+#endif
 
 #ifndef ESP_PLATFORM
 typedef struct {

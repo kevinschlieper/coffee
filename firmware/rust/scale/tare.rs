@@ -2,6 +2,7 @@
 //! connection that completed the write. The manager and UI serialize queue
 //! admission with the same short lock that protects the other radio commands.
 use crate::snapshots::{TareInput as Input, TareView as View};
+#[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 
 pub(super) mod adapter;
@@ -76,7 +77,7 @@ impl Tare {
         }
     }
 
-    fn view(&self) -> View {
+    pub(super) fn view(&self) -> View {
         View {
             started_us: self.started,
             completed_us: self.completed,
@@ -237,6 +238,7 @@ impl Tare {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 fn step(
     state: &mut Tare,
     op: u8,

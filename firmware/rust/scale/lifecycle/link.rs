@@ -37,7 +37,7 @@ pub(crate) struct View {
     pub(in crate::scale) handle: u16,
     pub(in crate::scale) command: u16,
     pub(in crate::scale) connected: bool,
-    disconnecting: bool,
+    pub(in crate::scale) disconnecting: bool,
     pub(in crate::scale) terminating: bool,
     pub(in crate::scale) ready: bool,
 }

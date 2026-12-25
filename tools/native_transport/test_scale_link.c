@@ -13,7 +13,8 @@ enum { DONE = 14, ALREADY = 15, TIMEOUT = 16, BROKEN = 17 };
 #include "bookoo_scale_timer.h"
 #include "bookoo_scale_link_diag.h"
 typedef struct { uint8_t type, val[6]; } ble_addr_t;
-#include "bookoo_scale_discovery.h"
+#define COFFEE_BLE_ATT_RX_DIAG 1
+#include "scale_status.h"
 static unsigned tares, scans, disconnects;
 static bool synced;
 static uint32_t scan_generation;
@@ -518,9 +519,12 @@ int main(void) {
         if (scenario == CALL_FAILED || scenario == CONNECT_FAILED) {
             assert(!retries && !ready && !stages);
             assert(coffee_scale_lifecycle_retry_deadline_locked() == 510000);
-            assert(scale_view().runtime_stage == (scenario == CALL_FAILED ?
+            coffee_scale_report_t report = {0};
+            coffee_scale_report(TIMEOUT, &report);
+            assert(report.internal.free_bytes == 65536 && report.external.largest == 32769);
+            assert(report.lifecycle.runtime_stage == (scenario == CALL_FAILED ?
                 COFFEE_SCALE_STAGE_CONNECT_CALL : COFFEE_SCALE_STAGE_CONNECT_EVENT));
-            assert(scale_view().runtime_error == BROKEN);
+            assert(report.lifecycle.runtime_error == BROKEN);
         } else if (scenario == TIMER_EXPIRED) {
             assert(timer_writes == 1 && retries == 1 && ready == 1 && !coffee_timer_write_pending());
         } else if (scenario == LOCAL) {

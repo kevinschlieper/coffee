@@ -192,7 +192,9 @@ typedef struct {
     nimble_init_memory_t nimble;
 } coffee_scale_memory_t;
 
+#ifndef __XTENSA__
 void coffee_scale_memory_locked(coffee_scale_memory_t *out);
+#endif
 void coffee_scale_heap(uint8_t kind, coffee_radio_heap_t *out);
 void coffee_scale_start(int32_t no_memory);
 void coffee_scale_timeout(int32_t error);
@@ -205,8 +207,8 @@ void coffee_scale_pipeline_leave(void);
 #ifndef __XTENSA__
 void coffee_scale_handles_locked(const coffee_radio_handles_t *handles);
 uint16_t coffee_scale_ready_locked(uint64_t received);
-#endif
 uint8_t coffee_scale_gatt_status_locked(coffee_radio_handles_t *handles, uint64_t *ready);
+#endif
 int32_t coffee_scale_tare_enter(void);
 void coffee_scale_leave(void);
 typedef struct {
@@ -224,7 +226,9 @@ bool coffee_scale_send_request_locked(const coffee_radio_request_t *item);
 bool coffee_scale_manager_ready(void);
 uint8_t coffee_scale_tare(uint32_t acknowledged, uint32_t *ticket);
 uint8_t coffee_scale_probe(uint8_t kind, uint32_t *ticket);
+#ifndef __XTENSA__
 bool coffee_tare_step(uint8_t, const coffee_tare_input_t *, coffee_tare_view_t *);
+#endif
 #ifdef __cplusplus
 }
 #endif

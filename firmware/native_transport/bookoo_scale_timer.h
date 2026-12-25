@@ -172,8 +172,8 @@ uint8_t coffee_timer_prepare(const coffee_timer_link_t *,
 bool coffee_timer_receipt(uint32_t generation,
     uint8_t kind, const uint8_t address[6], uint8_t submitted,
     int32_t result, uint64_t now_us);
-#endif
 uint32_t coffee_timer_snapshot(coffee_bookoo_timer_status_t *);
+#endif
 
 #ifndef ESP_PLATFORM
 // Fine-grained transitions are exposed only for differential host replay.

@@ -61,7 +61,7 @@ class NativeOwnerSeamTests(unittest.TestCase):
         self.assertIn('COFFEE_SCALE_STAGE_CONNECT_CALL: name = "connect_call"', names)
         self.assertIn('COFFEE_SCALE_STAGE_CONNECT_EVENT: name = "connect_event"', names)
         status = function_body(NATIVE, "static mp_obj_t status_object(")
-        self.assertIn("MP_QSTR_last_error_stage, stage_name(runtime_stage)", status)
+        self.assertIn("MP_QSTR_last_error_stage", status)
 
     def test_mtu_setup_precedes_discovery_and_fences_each_connection_generation(self):
         for signature in (

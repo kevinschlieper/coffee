@@ -2049,13 +2049,8 @@ static void *heap_caps_calloc(size_t count, size_t size, uint32_t) {
     ++capture_allocations;
     return calloc(count, size);
 }
-static coffee_ble_output_stop_snapshot_t g_ble_scale_snapshot = {};
-extern "C" bool coffee_ble_output_stop_snapshot(
-        coffee_ble_output_stop_snapshot_t *snapshot) {
-    if (snapshot == nullptr) return false;
-    *snapshot = g_ble_scale_snapshot;
-    return true;
-}
+extern "C" void replay_scale_connect(const uint8_t *address);
+extern "C" bool coffee_test_timer_take(coffee_bookoo_timer_event_t *event);
 static uint32_t s_pump_worker_wakes;
 static coffee_control_core_t s_control_core = {};
 static bool s_control_core_enabled;
@@ -2063,12 +2058,8 @@ static uint32_t s_control_path_owner_id;
 static uint64_t s_control_now_us;
 static uint32_t s_preinfusion_stop_calls;
 void pump_strength_notify_worker() { ++s_pump_worker_wakes; }
-static coffee_bookoo_timer_event_queue_t g_timer_events = {};
-static bool g_capture_timer_events;
 bool coffee_ble_brew_timer_event(const coffee_bookoo_timer_event_t *event) {
-    if (g_capture_timer_events)
-        assert(coffee_bookoo_timer_event_queue_push(&g_timer_events, event));
-    return true;
+    return coffee_scale_timer_event(event, 5000000, 0x103);
 }
 static uint32_t s_cancelled_auto_stop_owner = 0;
 extern "C" bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id) {
@@ -4227,8 +4218,6 @@ enum BloomBoundaryCase {
     ORIGINAL_STOP, MACHINE_END, STOP_PENDING
 };
 static bool native_preinfusion_flow_case() {
-    coffee_bookoo_timer_event_queue_init(&g_timer_events);
-    g_capture_timer_events = true;
     reset_brew_decision_scratch();
     FakeQueue queue = {};
     queue.capacity = 64;
@@ -4294,13 +4283,7 @@ static bool native_preinfusion_flow_case() {
     s_control_path_owner_id = COFFEE_BREW_OUTPUT_OWNER_ID;
     TelemetryState state = {};
     const uint8_t address[6] = {1,2,3,4,5,6};
-    g_ble_scale_snapshot = {};
-    g_ble_scale_snapshot.selected = 1;
-    g_ble_scale_snapshot.connected = 1;
-    g_ble_scale_snapshot.ready = 1;
-    g_ble_scale_snapshot.address_type = 1;
-    g_ble_scale_snapshot.sample_generation = 1;
-    memcpy(g_ble_scale_snapshot.address, address, sizeof(address));
+    replay_scale_connect(address);
     telemetry_sync_scale_readiness(&state, 110000);
     uint32_t sequence = 0;
     for (uint64_t at = 200000; at < 1000000; at += 100000)
@@ -4327,12 +4310,12 @@ static bool native_preinfusion_flow_case() {
         s_pump.state.desired_percent == before_brew_owner);
     // START precedes the pump owner's recipe/phase publication. It must not
     // mistake that uninitialized owner for a recipe without preinfusion.
-    assert(g_timer_events.count == 0);
+    assert(!coffee_test_timer_take(nullptr));
     publish_and_brew_step(&state);
     assert(s_pump.state.shot_active &&
         s_pump.state.desired_percent == 60);
     coffee_bookoo_timer_event_t timer_event = {};
-    assert(coffee_bookoo_timer_event_queue_pop(&g_timer_events, &timer_event));
+    assert(coffee_test_timer_take(&timer_event));
     assert(timer_event.phase == COFFEE_BOOKOO_TIMER_PHASE_SHOT_START &&
         (timer_event.flags & COFFEE_BOOKOO_TIMER_EVENT_START_READY) == 0 &&
         timer_event.shot_start_us == 1000000);
@@ -4346,7 +4329,7 @@ static bool native_preinfusion_flow_case() {
         live_scale_sample(&state.shot_recorder, address, ++sequence, at,
             at < 7500000 ? 0 : static_cast<int32_t>((at - 7500000) / 10000));
         publish_and_brew_step(&state);
-        if (at < 7500000) assert(g_timer_events.count == 0);
+        if (at < 7500000) assert(!coffee_test_timer_take(nullptr));
         uint8_t original[5];
         make_brew_path_lcc_frame(false, false, original);
         coffee_control_event_t output = {};
@@ -4360,11 +4343,11 @@ static bool native_preinfusion_flow_case() {
     }
     coffee_shot_live_summary_t live = {};
     state.shot_recorder.live_summary(&live);
-    assert(coffee_bookoo_timer_event_queue_pop(&g_timer_events, &timer_event));
+    assert(coffee_test_timer_take(&timer_event));
     assert(timer_event.phase == COFFEE_BOOKOO_TIMER_PHASE_START &&
         timer_event.phase_boundary_us == 7500000 &&
         timer_event.phase_at_us == 7500000);
-    assert(g_timer_events.count == 0);
+    assert(!coffee_test_timer_take(nullptr));
     assert(live.preinfusion.bloom_start_us == 1500000 &&
         live.preinfusion.normal_brew_start_us == 7500000 && live.has_cup_onset &&
         live.scale_eligible && live.has_last_weight_delta);
@@ -4386,11 +4369,11 @@ static bool native_preinfusion_flow_case() {
         COFFEE_SHOT_THERMAL_CLOSE_NONE);
     state.cycle.seed().native_shot_timer_owned = false;
     publish_shot_live_status(&state);
-    assert(coffee_bookoo_timer_event_queue_pop(&g_timer_events, &timer_event));
+    assert(coffee_test_timer_take(&timer_event));
     assert(timer_event.phase == COFFEE_BOOKOO_TIMER_PHASE_END &&
         timer_event.phase_at_us == g_now_us);
-    assert(g_timer_events.count == 0);
-    g_capture_timer_events = false;
+    assert(!coffee_test_timer_take(nullptr));
+    replay_scale_connect(nullptr);
     s_control_core_enabled = false;
     s_control_path_owner_id = 0;
     s_recipes.seed_status().recording_pending = false;

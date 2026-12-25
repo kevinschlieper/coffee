@@ -34,6 +34,8 @@ const char *coffee_scale_att_rx_diag_bucket(uint8_t bucket);
  * Caller holds the existing native owner lock around both updates. */
 void coffee_scale_att_rx_diag_dispatch(uint16_t connection_handle, uint8_t opcode);
 void coffee_scale_att_rx_diag_notify_pullup_failure(uint16_t connection_handle, int result);
+#ifndef __XTENSA__
 void coffee_scale_att_rx_diag_snapshot(coffee_scale_att_rx_diag_t *out);
+#endif
 
 #endif

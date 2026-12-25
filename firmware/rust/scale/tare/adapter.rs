@@ -1,5 +1,7 @@
 //! One tare state for both radio command receipts and sample verification.
-use super::{Input, MaybeUninit, Tare, View};
+use super::Tare;
+#[cfg(not(target_arch = "xtensa"))]
+use super::{Input, MaybeUninit, View};
 use core::cell::UnsafeCell;
 
 struct Slot(UnsafeCell<Tare>);
@@ -14,6 +16,7 @@ pub(in crate::scale) unsafe fn locked<T>(f: impl FnOnce(&mut Tare) -> T) -> T {
     f(unsafe { &mut *STATE.0.get() })
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_tare_step(
     op: u8,

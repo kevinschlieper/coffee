@@ -1,9 +1,14 @@
 //! Scale lifecycle ABI. The caller holds owner_mux for each operation.
 //! Only values are copied out. A timer or NimBLE call never holds a loan.
+#[cfg(not(target_arch = "xtensa"))]
 mod discovery;
 mod probe;
-use super::lifecycle::{Owner, STARTUP_US, Snapshot};
-use core::{cell::UnsafeCell, mem::MaybeUninit};
+use super::lifecycle::Owner;
+#[cfg(not(target_arch = "xtensa"))]
+use super::lifecycle::{STARTUP_US, Snapshot};
+use core::cell::UnsafeCell;
+#[cfg(not(target_arch = "xtensa"))]
+use core::mem::MaybeUninit;
 
 struct State(UnsafeCell<Owner>);
 // SAFETY: all accesses occur under the BLE owner lock. The single-threaded
@@ -31,11 +36,13 @@ pub(super) fn manager<T>(f: impl FnOnce(&mut Owner) -> T) -> T {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_lifecycle_snapshot_locked(out: &mut MaybeUninit<Snapshot>) {
     out.write(unsafe { locked(|o| o.view) });
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_scale_startup_timeout_us() -> u64 {
     STARTUP_US
@@ -237,6 +244,7 @@ unsafe extern "C" fn coffee_scale_missed_locked(advertisement: bool, at: u64) {
     unsafe { locked(|o| o.losses.missed(advertisement, at)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_drops_locked(
     callbacks: &mut MaybeUninit<u32>,
@@ -260,11 +268,13 @@ unsafe extern "C" fn coffee_scale_detach_losses_locked(
     unsafe { locked(|o| o.losses.detach(cursor, first, last)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_link_locked() -> super::lifecycle::link::View {
     unsafe { locked(|o| o.link_view()) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_sample_locked(out: &mut MaybeUninit<super::Snapshot>) {
     out.write(unsafe { locked(|o| o.snapshot()) });
@@ -376,6 +386,7 @@ unsafe extern "C" fn coffee_scale_recover_locked(
     unsafe { locked(|o| o.recover_link(error, now, retry)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 use crate::snapshots::RadioHandles;
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -390,6 +401,7 @@ unsafe extern "C" fn coffee_scale_ready_locked(received: u64) -> u16 {
     unsafe { locked(|o| o.link.stream_ready(received)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_gatt_status_locked(
     handles: &mut MaybeUninit<RadioHandles>,
@@ -412,6 +424,7 @@ unsafe extern "C" fn coffee_scale_ingress_locked(connection: u16, attribute: u16
     unsafe { locked(|o| o.ingress(connection, attribute)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_notifications_locked(
     out: &mut MaybeUninit<super::lifecycle::notification::Counters>,

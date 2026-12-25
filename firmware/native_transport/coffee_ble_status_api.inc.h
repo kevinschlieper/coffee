@@ -14,438 +14,317 @@ static mp_obj_t candidate_object(const scale_candidate_t *candidate,
     return item;
 }
 
-bool coffee_ble_output_stop_snapshot(
-        coffee_ble_output_stop_snapshot_t *output) {
-    if (output == NULL) return false;
-    memset(output, 0, sizeof(*output));
-    coffee_scale_snapshot_t sample;
-    memset(&sample, 0, sizeof(sample));
-    portENTER_CRITICAL(&owner_mux);
-    ble_addr_t selected;
-    if (coffee_scale_selected_locked(&selected)) {
-        output->selected = 1U;
-        output->address_type = selected.type;
-        memcpy(output->address, selected.val, sizeof(output->address));
-    }
-    const coffee_scale_link_view_t radio = coffee_scale_link_locked();
-    output->connected = radio.connected && !radio.disconnecting;
-    output->ready = radio.ready;
-    output->connection_generation = radio.generation;
-    coffee_scale_sample_locked(&sample);
-    output->sample_valid = sample.valid ? 1U : 0U;
-    output->sample_generation = sample.generation;
-    output->sample_sequence = sample.sequence;
-    output->sample_received_us = sample.received_us;
-    portEXIT_CRITICAL(&owner_mux);
-    return true;
-}
-
 static mp_obj_t status_object(void) {
-    coffee_scale_timeout(ESP_ERR_TIMEOUT);
-    coffee_scale_lifecycle_snapshot_t lifecycle_snapshot;
-    scale_candidate_t candidate_copy[COFFEE_BLE_MAX_CANDIDATES];
-    uint8_t count;
-    uint32_t generation;
-    uint32_t event_drops, adv_drops;
-    uint32_t notify_callbacks, notify_matches, notify_rejections;
-    uint32_t notify_copy_failures, notify_handoff_failures;
-    uint16_t service_start, service_end, notify_definition, notify_value;
-    uint16_t notify_end, command_value, cccd_handle;
-    uint16_t last_notify_conn, last_notify_attr, last_notify_length_copy;
-#ifdef COFFEE_BLE_ATT_RX_DIAG
-    uint32_t att_ingress_count;
-    uint16_t att_ingress_conn, att_ingress_attr;
-    coffee_scale_att_rx_diag_t att_rx_copy;
-    coffee_scale_readback_t readback;
-    coffee_scale_diag_probe_t diagnostic_probe_copy;
-    uint16_t diagnostic_att_mtu_copy, diagnostic_command_cccd_copy;
-    coffee_scale_link_diag_status_t link_summary;
-#endif
-    gatt_phase_t current_gatt_phase;
-    notify_reason_t current_notify_reason;
-    int32_t runtime_error;
-    coffee_scale_owner_stage_t runtime_stage;
-    bool selected;
-    ble_addr_t selected_address;
-    bool is_connected;
-    uint8_t retry_count;
-    coffee_tare_view_t tare;
-    uint32_t current_connection_generation;
-    coffee_bookoo_timer_status_t brew_timer_status;
-    uint32_t brew_timer_event_drops;
-    uint64_t gatt_ready_at_us_copy;
-    uint64_t stage_started, start_started;
-    coffee_scale_snapshot_t snapshot;
-    coffee_scale_memory_t memory;
-    uint32_t internal_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    uint32_t internal_largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    uint32_t psram_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    uint32_t psram_largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    portENTER_CRITICAL(&owner_mux);
-    coffee_scale_lifecycle_snapshot_locked(&lifecycle_snapshot);
-    const coffee_scale_lifecycle_t owner = lifecycle_snapshot.status;
-    count = coffee_scale_candidates_locked(candidate_copy, &generation);
-    coffee_scale_drops_locked(&event_drops, &adv_drops);
-    coffee_scale_notifications_t notices;
-    coffee_scale_notifications_locked(&notices);
-    notify_callbacks = notices.callbacks;
-    notify_matches = notices.matches;
-    notify_rejections = notices.rejections;
-    notify_copy_failures = notices.copies_failed;
-    notify_handoff_failures = notices.handoffs_failed;
-    coffee_radio_handles_t handles;
-    current_gatt_phase = (gatt_phase_t)coffee_scale_gatt_status_locked(&handles, &gatt_ready_at_us_copy);
-    service_start = handles.service_start;
-    service_end = handles.service_end;
-    notify_definition = handles.notify_definition;
-    notify_value = handles.notify;
-    notify_end = handles.notify_end;
-    command_value = handles.command;
-    cccd_handle = handles.cccd;
-    last_notify_conn = notices.connection;
-    last_notify_attr = notices.attribute;
-    last_notify_length_copy = notices.length;
-#ifdef COFFEE_BLE_ATT_RX_DIAG
-    att_ingress_count = notices.ingress;
-    att_ingress_conn = notices.ingress_connection;
-    att_ingress_attr = notices.ingress_attribute;
-    coffee_scale_att_rx_diag_snapshot(&att_rx_copy);
-    coffee_scale_readback_snapshot_locked(&readback);
-    coffee_scale_probe_snapshot_locked(&diagnostic_probe_copy,
-        &diagnostic_att_mtu_copy, &diagnostic_command_cccd_copy);
-    coffee_scale_link_diag_status(&link_summary);
-#endif
-    current_notify_reason = (notify_reason_t)notices.reason;
-    runtime_error = lifecycle_snapshot.runtime_error;
-    runtime_stage = lifecycle_snapshot.runtime_stage;
-    selected = coffee_scale_selected_locked(&selected_address);
-    const coffee_scale_link_view_t radio = coffee_scale_link_locked();
-    is_connected = radio.connected && !radio.disconnecting;
-    current_connection_generation = radio.generation;
-    retry_count = owner.reconnect_attempts;
-    coffee_tare_step(COFFEE_TARE_CMD_READ, NULL, &tare);
-    brew_timer_event_drops = coffee_timer_snapshot(&brew_timer_status);
-    stage_started = lifecycle_snapshot.stage_us;
-    start_started = lifecycle_snapshot.startup_us;
-    coffee_scale_sample_locked(&snapshot);
-    coffee_scale_memory_locked(&memory);
-    portEXIT_CRITICAL(&owner_mux);
-    uint64_t now_us = (uint64_t)esp_timer_get_time();
-    uint64_t stage_age_ms = now_us >= stage_started ?
-        (now_us - stage_started) / 1000ULL : 0;
-    uint64_t startup_elapsed_ms = start_started != 0 && now_us >= start_started ?
-        (now_us - start_started) / 1000ULL : 0;
-    uint64_t age_ms = snapshot.valid && now_us >= snapshot.received_us ?
-        (now_us - snapshot.received_us) / 1000ULL : UINT64_MAX;
+    coffee_scale_report_t report = {0};
+    uint32_t deadline_ms = coffee_scale_report(ESP_ERR_TIMEOUT, &report);
     mp_obj_t result = mp_obj_new_dict(0);
-    put(result, MP_QSTR_state, state_name(owner.state));
-    put(result, MP_QSTR_stage, stage_name(owner.stage));
-    put(result, MP_QSTR_stage_age_ms, mp_obj_new_int_from_ull(stage_age_ms));
+    put(result, MP_QSTR_state, state_name(report.lifecycle.status.state));
+    put(result, MP_QSTR_stage, stage_name(report.lifecycle.status.stage));
+    put(result, MP_QSTR_stage_age_ms, mp_obj_new_int_from_ull(report.stage_age));
     put(result, MP_QSTR_startup_elapsed_ms,
-        start_started == 0 ? mp_const_none : mp_obj_new_int_from_ull(startup_elapsed_ms));
+        report.lifecycle.startup_us == 0 ? mp_const_none : mp_obj_new_int_from_ull(report.startup_age));
     put(result, MP_QSTR_startup_deadline_ms,
-        mp_obj_new_int(coffee_scale_startup_timeout_us() / 1000ULL));
-    put(result, MP_QSTR_start_requested, mp_obj_new_bool(owner.start_requested));
-    put(result, MP_QSTR_error_code, mp_obj_new_int(owner.error_code));
-    put(result, MP_QSTR_last_error_code, mp_obj_new_int(runtime_error));
-    put(result, MP_QSTR_last_error_stage, stage_name(runtime_stage));
-    put(result, MP_QSTR_connected, mp_obj_new_bool(is_connected));
+        mp_obj_new_int(deadline_ms));
+    put(result, MP_QSTR_start_requested, mp_obj_new_bool(report.lifecycle.status.start_requested));
+    put(result, MP_QSTR_error_code, mp_obj_new_int(report.lifecycle.status.error_code));
+    put(result, MP_QSTR_last_error_code, mp_obj_new_int(report.lifecycle.runtime_error));
+    put(result, MP_QSTR_last_error_stage, stage_name(report.lifecycle.runtime_stage));
+    put(result, MP_QSTR_connected, mp_obj_new_bool(report.connected));
     put(result, MP_QSTR_gatt_phase,
-        mp_obj_new_str(gatt_phase_name(current_gatt_phase),
-                       strlen(gatt_phase_name(current_gatt_phase))));
-    put(result, MP_QSTR_gatt_service_start_handle, mp_obj_new_int(service_start));
-    put(result, MP_QSTR_gatt_service_end_handle, mp_obj_new_int(service_end));
+        mp_obj_new_str(gatt_phase_name(report.phase),
+                       strlen(gatt_phase_name(report.phase))));
+    put(result, MP_QSTR_gatt_service_start_handle, mp_obj_new_int(report.handles.service_start));
+    put(result, MP_QSTR_gatt_service_end_handle, mp_obj_new_int(report.handles.service_end));
     put(result, MP_QSTR_gatt_notify_definition_handle,
-        mp_obj_new_int(notify_definition));
-    put(result, MP_QSTR_gatt_notify_value_handle, mp_obj_new_int(notify_value));
-    put(result, MP_QSTR_gatt_notify_end_handle, mp_obj_new_int(notify_end));
-    put(result, MP_QSTR_gatt_command_value_handle, mp_obj_new_int(command_value));
-    put(result, MP_QSTR_gatt_cccd_handle, mp_obj_new_int(cccd_handle));
+        mp_obj_new_int(report.handles.notify_definition));
+    put(result, MP_QSTR_gatt_notify_value_handle, mp_obj_new_int(report.handles.notify));
+    put(result, MP_QSTR_gatt_notify_end_handle, mp_obj_new_int(report.handles.notify_end));
+    put(result, MP_QSTR_gatt_command_value_handle, mp_obj_new_int(report.handles.command));
+    put(result, MP_QSTR_gatt_cccd_handle, mp_obj_new_int(report.handles.cccd));
     put(result, MP_QSTR_notification_callbacks_seen,
-        mp_obj_new_int_from_uint(notify_callbacks));
+        mp_obj_new_int_from_uint(report.notices.callbacks));
     put(result, MP_QSTR_notification_route_matches,
-        mp_obj_new_int_from_uint(notify_matches));
+        mp_obj_new_int_from_uint(report.notices.matches));
     put(result, MP_QSTR_notification_route_rejections,
-        mp_obj_new_int_from_uint(notify_rejections));
+        mp_obj_new_int_from_uint(report.notices.rejections));
     put(result, MP_QSTR_notification_copy_failures,
-        mp_obj_new_int_from_uint(notify_copy_failures));
+        mp_obj_new_int_from_uint(report.notices.copies_failed));
     put(result, MP_QSTR_notification_handoff_failures,
-        mp_obj_new_int_from_uint(notify_handoff_failures));
+        mp_obj_new_int_from_uint(report.notices.handoffs_failed));
 #ifdef COFFEE_BLE_ATT_RX_DIAG
     put(result, MP_QSTR_att_notify_ingress_count,
-        mp_obj_new_int_from_uint(att_ingress_count));
+        mp_obj_new_int_from_uint(report.notices.ingress));
     put(result, MP_QSTR_att_notify_ingress_connection_handle,
-        mp_obj_new_int(att_ingress_conn));
+        mp_obj_new_int(report.notices.ingress_connection));
     put(result, MP_QSTR_att_notify_ingress_attribute_handle,
-        mp_obj_new_int(att_ingress_attr));
+        mp_obj_new_int(report.notices.ingress_attribute));
     mp_obj_t att_rx = mp_obj_new_dict(0);
     put(att_rx, MP_QSTR_att_rx_total,
-        mp_obj_new_int_from_uint(att_rx_copy.all));
+        mp_obj_new_int_from_uint(report.diagnostics.receive.all));
     put(att_rx, MP_QSTR_att_rx_notify,
-        mp_obj_new_int_from_uint(att_rx_copy.notify));
+        mp_obj_new_int_from_uint(report.diagnostics.receive.notify));
     put(att_rx, MP_QSTR_att_rx_indicate,
-        mp_obj_new_int_from_uint(att_rx_copy.indicate));
+        mp_obj_new_int_from_uint(report.diagnostics.receive.indicate));
     put(att_rx, MP_QSTR_att_rx_multi_notify,
-        mp_obj_new_int_from_uint(att_rx_copy.multi_notify));
+        mp_obj_new_int_from_uint(report.diagnostics.receive.multi_notify));
     put(att_rx, MP_QSTR_att_rx_gatt_response,
-        mp_obj_new_int_from_uint(att_rx_copy.gatt_response));
+        mp_obj_new_int_from_uint(report.diagnostics.receive.gatt_response));
     put(att_rx, MP_QSTR_att_rx_other,
-        mp_obj_new_int_from_uint(att_rx_copy.other));
+        mp_obj_new_int_from_uint(report.diagnostics.receive.other));
     put(att_rx, MP_QSTR_att_rx_notify_pullup_failures,
-        mp_obj_new_int_from_uint(att_rx_copy.notify_pullup_failures));
+        mp_obj_new_int_from_uint(report.diagnostics.receive.notify_pullup_failures));
     put(att_rx, MP_QSTR_att_rx_last_connection_handle,
-        att_rx_copy.all == 0 ? mp_const_none :
-        mp_obj_new_int(att_rx_copy.last_connection_handle));
+        report.diagnostics.receive.all == 0 ? mp_const_none :
+        mp_obj_new_int(report.diagnostics.receive.last_connection_handle));
     put(att_rx, MP_QSTR_att_rx_last_opcode,
-        att_rx_copy.all == 0 ? mp_const_none :
-        mp_obj_new_int(att_rx_copy.last_opcode));
+        report.diagnostics.receive.all == 0 ? mp_const_none :
+        mp_obj_new_int(report.diagnostics.receive.last_opcode));
     put(att_rx, MP_QSTR_att_rx_last_bucket,
-        att_rx_copy.all == 0 ? mp_const_none :
-        mp_obj_new_str(coffee_scale_att_rx_diag_bucket(att_rx_copy.last_bucket),
-                       strlen(coffee_scale_att_rx_diag_bucket(att_rx_copy.last_bucket))));
+        report.diagnostics.receive.all == 0 ? mp_const_none :
+        mp_obj_new_str(coffee_scale_att_rx_diag_bucket(report.diagnostics.receive.last_bucket),
+                       strlen(coffee_scale_att_rx_diag_bucket(report.diagnostics.receive.last_bucket))));
     put(att_rx, MP_QSTR_att_rx_pullup_connection_handle,
-        att_rx_copy.notify_pullup_failures == 0 ? mp_const_none :
-        mp_obj_new_int(att_rx_copy.notify_pullup_connection_handle));
+        report.diagnostics.receive.notify_pullup_failures == 0 ? mp_const_none :
+        mp_obj_new_int(report.diagnostics.receive.notify_pullup_connection_handle));
     put(att_rx, MP_QSTR_att_rx_pullup_result,
-        att_rx_copy.notify_pullup_failures == 0 ? mp_const_none :
-        mp_obj_new_int(att_rx_copy.notify_pullup_result));
+        report.diagnostics.receive.notify_pullup_failures == 0 ? mp_const_none :
+        mp_obj_new_int(report.diagnostics.receive.notify_pullup_result));
     put(result, MP_QSTR_att_rx, att_rx);
     put(result, MP_QSTR_cccd_readback_started,
-        mp_obj_new_bool(readback.started));
+        mp_obj_new_bool(report.diagnostics.readback.started));
     put(result, MP_QSTR_cccd_readback_result_seen,
-        mp_obj_new_bool(readback.seen));
+        mp_obj_new_bool(report.diagnostics.readback.seen));
     put(result, MP_QSTR_cccd_readback_status,
-        mp_obj_new_int(readback.status));
+        mp_obj_new_int(report.diagnostics.readback.status));
     put(result, MP_QSTR_cccd_readback_copy_status,
-        mp_obj_new_int(readback.copy_status));
+        mp_obj_new_int(report.diagnostics.readback.copy_status));
     put(result, MP_QSTR_cccd_readback_length,
-        mp_obj_new_int(readback.length));
+        mp_obj_new_int(report.diagnostics.readback.length));
     put(result, MP_QSTR_cccd_readback_connection_handle,
-        mp_obj_new_int(readback.connection));
+        mp_obj_new_int(report.diagnostics.readback.connection));
     put(result, MP_QSTR_cccd_readback_attribute_handle,
-        mp_obj_new_int(readback.attribute));
+        mp_obj_new_int(report.diagnostics.readback.attribute));
     put(result, MP_QSTR_cccd_readback_byte0,
-        mp_obj_new_int(readback.value[0]));
+        mp_obj_new_int(report.diagnostics.readback.value[0]));
     put(result, MP_QSTR_cccd_readback_byte1,
-        mp_obj_new_int(readback.value[1]));
-    put(result, MP_QSTR_att_mtu, diagnostic_att_mtu_copy == 0 ?
-        mp_const_none : mp_obj_new_int(diagnostic_att_mtu_copy));
+        mp_obj_new_int(report.diagnostics.readback.value[1]));
+    put(result, MP_QSTR_att_mtu, report.diagnostics.mtu == 0 ?
+        mp_const_none : mp_obj_new_int(report.diagnostics.mtu));
     put(result, MP_QSTR_diagnostic_command_cccd_handle,
-        diagnostic_command_cccd_copy == 0 ? mp_const_none :
-        mp_obj_new_int(diagnostic_command_cccd_copy));
+        report.diagnostics.descriptor == 0 ? mp_const_none :
+        mp_obj_new_int(report.diagnostics.descriptor));
     mp_obj_t diagnostic = mp_obj_new_dict(0);
     put(diagnostic, MP_QSTR_admitted, mp_obj_new_bool(
-        diagnostic_probe_copy.kind != COFFEE_SCALE_DIAG_PROBE_NONE));
+        report.diagnostics.probe.kind != COFFEE_SCALE_DIAG_PROBE_NONE));
     put(diagnostic, MP_QSTR_kind, mp_obj_new_str(
-        diagnostic_probe_kind_name(diagnostic_probe_copy.kind),
-        strlen(diagnostic_probe_kind_name(diagnostic_probe_copy.kind))));
+        diagnostic_probe_kind_name(report.diagnostics.probe.kind),
+        strlen(diagnostic_probe_kind_name(report.diagnostics.probe.kind))));
     put(diagnostic, MP_QSTR_state, mp_obj_new_str(
-        diagnostic_probe_state_name(diagnostic_probe_copy.state),
-        strlen(diagnostic_probe_state_name(diagnostic_probe_copy.state))));
+        diagnostic_probe_state_name(report.diagnostics.probe.state),
+        strlen(diagnostic_probe_state_name(report.diagnostics.probe.state))));
     put(diagnostic, MP_QSTR_request_id,
-        mp_obj_new_int_from_uint(diagnostic_probe_copy.request_id));
+        mp_obj_new_int_from_uint(report.diagnostics.probe.request_id));
     put(diagnostic, MP_QSTR_connection_generation,
-        mp_obj_new_int_from_uint(diagnostic_probe_copy.generation));
+        mp_obj_new_int_from_uint(report.diagnostics.probe.generation));
     put(diagnostic, MP_QSTR_connection_handle,
-        mp_obj_new_int(diagnostic_probe_copy.connection));
+        mp_obj_new_int(report.diagnostics.probe.connection));
     put(diagnostic, MP_QSTR_status,
-        mp_obj_new_int(diagnostic_probe_copy.status));
+        mp_obj_new_int(report.diagnostics.probe.status));
     put(diagnostic, MP_QSTR_value,
-        mp_obj_new_int(diagnostic_probe_copy.value));
+        mp_obj_new_int(report.diagnostics.probe.value));
     put(result, MP_QSTR_diagnostic_probe, diagnostic);
     mp_obj_t link_status = mp_obj_new_dict(0);
     put(link_status, MP_QSTR_capacity,
         mp_obj_new_int(COFFEE_SCALE_LINK_DIAG_CAPACITY));
-    put(link_status, MP_QSTR_count, mp_obj_new_int(link_summary.count));
+    put(link_status, MP_QSTR_count, mp_obj_new_int(report.diagnostics.link.count));
     put(link_status, MP_QSTR_overwritten,
-        mp_obj_new_int_from_uint(link_summary.overwritten));
+        mp_obj_new_int_from_uint(report.diagnostics.link.overwritten));
     put(link_status, MP_QSTR_next_sequence,
-        mp_obj_new_int_from_uint(link_summary.next_sequence));
+        mp_obj_new_int_from_uint(report.diagnostics.link.next_sequence));
     mp_obj_t pending_termination = mp_obj_new_dict(0);
     put(pending_termination, MP_QSTR_active,
-        mp_obj_new_bool(link_summary.pending_active));
-    if (link_summary.pending_active) {
+        mp_obj_new_bool(report.diagnostics.link.pending_active));
+    if (report.diagnostics.link.pending_active) {
         const char *origin = coffee_scale_link_diag_origin_name(
-            link_summary.pending_origin);
+            report.diagnostics.link.pending_origin);
         put(pending_termination, MP_QSTR_origin,
             mp_obj_new_str(origin, strlen(origin)));
         put(pending_termination, MP_QSTR_requested_reason,
-            mp_obj_new_int(link_summary.pending_reason));
+            mp_obj_new_int(report.diagnostics.link.pending_reason));
         put(pending_termination, MP_QSTR_conn_handle,
-            mp_obj_new_int(link_summary.pending_connection_handle));
+            mp_obj_new_int(report.diagnostics.link.pending_connection_handle));
         put(pending_termination, MP_QSTR_generation,
-            mp_obj_new_int_from_uint(link_summary.pending_generation));
+            mp_obj_new_int_from_uint(report.diagnostics.link.pending_generation));
         put(pending_termination, MP_QSTR_sequence,
-            mp_obj_new_int_from_uint(link_summary.pending_sequence));
+            mp_obj_new_int_from_uint(report.diagnostics.link.pending_sequence));
     }
     put(link_status, MP_QSTR_pending_termination, pending_termination);
     put(result, MP_QSTR_link_diagnostics, link_status);
 #endif
     put(result, MP_QSTR_last_notification_connection_handle,
-        mp_obj_new_int(last_notify_conn));
+        mp_obj_new_int(report.notices.connection));
     put(result, MP_QSTR_last_notification_attribute_handle,
-        mp_obj_new_int(last_notify_attr));
+        mp_obj_new_int(report.notices.attribute));
     put(result, MP_QSTR_last_notification_length,
-        mp_obj_new_int(last_notify_length_copy));
+        mp_obj_new_int(report.notices.length));
     put(result, MP_QSTR_last_notification_reason,
-        mp_obj_new_str(notify_reason_name(current_notify_reason),
-                       strlen(notify_reason_name(current_notify_reason))));
-    put(result, MP_QSTR_reconnect_attempts, mp_obj_new_int(retry_count));
+        mp_obj_new_str(notify_reason_name(report.notices.reason),
+                       strlen(notify_reason_name(report.notices.reason))));
+    put(result, MP_QSTR_reconnect_attempts, mp_obj_new_int(report.lifecycle.status.reconnect_attempts));
     put(result, MP_QSTR_connection_generation,
-        mp_obj_new_int_from_uint(current_connection_generation));
-    put(result, MP_QSTR_scan_generation, mp_obj_new_int_from_uint(generation));
+        mp_obj_new_int_from_uint(report.generation));
+    put(result, MP_QSTR_scan_generation, mp_obj_new_int_from_uint(report.scan));
     mp_obj_t candidate_list = mp_obj_new_list(0, NULL);
-    for (uint8_t index = 0; index < count; index++) {
+    for (uint8_t index = 0; index < report.count; index++) {
         mp_obj_list_append(candidate_list,
-                           candidate_object(&candidate_copy[index], index,
-                                            generation));
+                           candidate_object(&report.rows[index], index,
+                                            report.scan));
     }
     put(result, MP_QSTR_candidates, candidate_list);
     put(result, MP_QSTR_selected_device, mp_const_none);
-    if (selected) {
+    if (report.selected) {
         char address[18];
-        format_address(selected_address.val, address);
+        format_address(report.peer.val, address);
         mp_obj_t device = mp_obj_new_dict(0);
         put(device, MP_QSTR_address, mp_obj_new_str(address, 17));
-        put(device, MP_QSTR_address_type, mp_obj_new_int(selected_address.type));
+        put(device, MP_QSTR_address_type, mp_obj_new_int(report.peer.type));
         put(result, MP_QSTR_selected_device, device);
     }
-    put(result, MP_QSTR_sample_valid, mp_obj_new_bool(snapshot.valid));
-    put(result, MP_QSTR_sample_fresh, mp_obj_new_bool(snapshot.valid &&
-        age_ms <= COFFEE_BLE_SAMPLE_FRESH_MS));
-    put(result, MP_QSTR_sample_age_ms, snapshot.valid ?
-        mp_obj_new_int_from_ull(age_ms) : mp_const_none);
-    put(result, MP_QSTR_sample_received_us, snapshot.valid ?
-        mp_obj_new_int_from_ull(snapshot.received_us) : mp_const_none);
-    put(result, MP_QSTR_sample_sequence, mp_obj_new_int_from_uint(snapshot.sequence));
-    put(result, MP_QSTR_sample_generation, mp_obj_new_int_from_uint(snapshot.generation));
-    put(result, MP_QSTR_weight_cg, snapshot.valid ?
-        mp_obj_new_int(snapshot.decoded.weight_cg) : mp_const_none);
-    put(result, MP_QSTR_filtered_weight_cg, snapshot.valid ?
-        mp_obj_new_int(snapshot.filtered_weight_cg) : mp_const_none);
-    put(result, MP_QSTR_reported_flow_cg_s, snapshot.valid ?
-        mp_obj_new_int(snapshot.decoded.flow_cg_s) : mp_const_none);
-    put(result, MP_QSTR_scale_timer_ms, snapshot.valid ?
-        mp_obj_new_int_from_uint(snapshot.decoded.scale_timer_ms) : mp_const_none);
-    put(result, MP_QSTR_display_unit_code, snapshot.valid ?
-        mp_obj_new_int(snapshot.decoded.display_unit_code) : mp_const_none);
-    put(result, MP_QSTR_battery_percent, snapshot.valid ?
-        mp_obj_new_int(snapshot.decoded.battery_percent) : mp_const_none);
-    put(result, MP_QSTR_smoothing, snapshot.valid ?
-        mp_obj_new_int(snapshot.decoded.smoothing) : mp_const_none);
-    put(result, MP_QSTR_raw_byte_18, snapshot.valid ?
-        mp_obj_new_int(snapshot.decoded.raw_byte_18) : mp_const_none);
-    put(result, MP_QSTR_invalid_frames, mp_obj_new_int_from_uint(snapshot.invalid_frames));
+    put(result, MP_QSTR_sample_valid, mp_obj_new_bool(report.sample.valid));
+    put(result, MP_QSTR_sample_fresh, mp_obj_new_bool(report.fresh));
+    put(result, MP_QSTR_sample_age_ms, report.sample.valid ?
+        mp_obj_new_int_from_ull(report.sample_age) : mp_const_none);
+    put(result, MP_QSTR_sample_received_us, report.sample.valid ?
+        mp_obj_new_int_from_ull(report.sample.received_us) : mp_const_none);
+    put(result, MP_QSTR_sample_sequence, mp_obj_new_int_from_uint(report.sample.sequence));
+    put(result, MP_QSTR_sample_generation, mp_obj_new_int_from_uint(report.sample.generation));
+    put(result, MP_QSTR_weight_cg, report.sample.valid ?
+        mp_obj_new_int(report.sample.decoded.weight_cg) : mp_const_none);
+    put(result, MP_QSTR_filtered_weight_cg, report.sample.valid ?
+        mp_obj_new_int(report.sample.filtered_weight_cg) : mp_const_none);
+    put(result, MP_QSTR_reported_flow_cg_s, report.sample.valid ?
+        mp_obj_new_int(report.sample.decoded.flow_cg_s) : mp_const_none);
+    put(result, MP_QSTR_scale_timer_ms, report.sample.valid ?
+        mp_obj_new_int_from_uint(report.sample.decoded.scale_timer_ms) : mp_const_none);
+    put(result, MP_QSTR_display_unit_code, report.sample.valid ?
+        mp_obj_new_int(report.sample.decoded.display_unit_code) : mp_const_none);
+    put(result, MP_QSTR_battery_percent, report.sample.valid ?
+        mp_obj_new_int(report.sample.decoded.battery_percent) : mp_const_none);
+    put(result, MP_QSTR_smoothing, report.sample.valid ?
+        mp_obj_new_int(report.sample.decoded.smoothing) : mp_const_none);
+    put(result, MP_QSTR_raw_byte_18, report.sample.valid ?
+        mp_obj_new_int(report.sample.decoded.raw_byte_18) : mp_const_none);
+    put(result, MP_QSTR_invalid_frames, mp_obj_new_int_from_uint(report.sample.invalid_frames));
     put(result, MP_QSTR_stale_generation_frames,
-        mp_obj_new_int_from_uint(snapshot.stale_generation_frames));
-    put(result, MP_QSTR_lost_frames, mp_obj_new_int_from_uint(snapshot.lost_frames));
-    put(result, MP_QSTR_callback_event_drops, mp_obj_new_int_from_uint(event_drops));
-    put(result, MP_QSTR_advertisement_drops, mp_obj_new_int_from_uint(adv_drops));
+        mp_obj_new_int_from_uint(report.sample.stale_generation_frames));
+    put(result, MP_QSTR_lost_frames, mp_obj_new_int_from_uint(report.sample.lost_frames));
+    put(result, MP_QSTR_callback_event_drops, mp_obj_new_int_from_uint(report.events));
+    put(result, MP_QSTR_advertisement_drops, mp_obj_new_int_from_uint(report.advertisements));
     mp_obj_t tare_object = mp_obj_new_dict(0);
-    put(tare_object, MP_QSTR_request_id, mp_obj_new_int_from_uint(tare.id));
-    put(tare_object, MP_QSTR_state, mp_obj_new_str(tare_state_string((tare_state_t)tare.state),
-                                            strlen(tare_state_string((tare_state_t)tare.state))));
+    put(tare_object, MP_QSTR_request_id, mp_obj_new_int_from_uint(report.tare.id));
+    put(tare_object, MP_QSTR_state, mp_obj_new_str(tare_state_string((tare_state_t)report.tare.state),
+                                            strlen(tare_state_string((tare_state_t)report.tare.state))));
     put(tare_object, MP_QSTR_acknowledged_request_id,
-        mp_obj_new_int_from_uint(tare.acknowledged));
-    put(tare_object, MP_QSTR_transport_status, mp_obj_new_int(tare.result));
-    put(tare_object, MP_QSTR_started_us, tare.started_us == 0 ? mp_const_none :
-        mp_obj_new_int_from_ull(tare.started_us));
-    put(tare_object, MP_QSTR_completed_us, tare.completed_us == 0 ? mp_const_none :
-        mp_obj_new_int_from_ull(tare.completed_us));
+        mp_obj_new_int_from_uint(report.tare.acknowledged));
+    put(tare_object, MP_QSTR_transport_status, mp_obj_new_int(report.tare.result));
+    put(tare_object, MP_QSTR_started_us, report.tare.started_us == 0 ? mp_const_none :
+        mp_obj_new_int_from_ull(report.tare.started_us));
+    put(tare_object, MP_QSTR_completed_us, report.tare.completed_us == 0 ? mp_const_none :
+        mp_obj_new_int_from_ull(report.tare.completed_us));
     put(result, MP_QSTR_tare, tare_object);
     mp_obj_t brew_timer = mp_obj_new_dict(0);
     const char *brew_timer_state = coffee_bookoo_timer_state_name(
-        brew_timer_status.state);
+        report.timer.state);
     const char *brew_timer_command = coffee_bookoo_timer_command_name(
-        brew_timer_status.last_command);
+        report.timer.last_command);
     const char *brew_timer_physical =
-        brew_timer_status.last_command == COFFEE_BOOKOO_TIMER_COMMAND_NONE ?
+        report.timer.last_command == COFFEE_BOOKOO_TIMER_COMMAND_NONE ?
             "not_attempted" : "unconfirmed";
     put(brew_timer, MP_QSTR_state,
         mp_obj_new_str(brew_timer_state, strlen(brew_timer_state)));
     put(brew_timer, MP_QSTR_command,
         mp_obj_new_str(brew_timer_command, strlen(brew_timer_command)));
     put(brew_timer, MP_QSTR_reset_state, mp_obj_new_str(
-        coffee_bookoo_timer_command_state_name(brew_timer_status.reset_state),
+        coffee_bookoo_timer_command_state_name(report.timer.reset_state),
         strlen(coffee_bookoo_timer_command_state_name(
-            brew_timer_status.reset_state))));
+            report.timer.reset_state))));
     put(brew_timer, MP_QSTR_start_state, mp_obj_new_str(
-        coffee_bookoo_timer_command_state_name(brew_timer_status.start_state),
+        coffee_bookoo_timer_command_state_name(report.timer.start_state),
         strlen(coffee_bookoo_timer_command_state_name(
-            brew_timer_status.start_state))));
+            report.timer.start_state))));
     put(brew_timer, MP_QSTR_stop_state, mp_obj_new_str(
-        coffee_bookoo_timer_command_state_name(brew_timer_status.stop_state),
+        coffee_bookoo_timer_command_state_name(report.timer.stop_state),
         strlen(coffee_bookoo_timer_command_state_name(
-            brew_timer_status.stop_state))));
+            report.timer.stop_state))));
     put(brew_timer, MP_QSTR_reason, mp_obj_new_str(
-        coffee_bookoo_timer_reason_name(brew_timer_status.reason),
-        strlen(coffee_bookoo_timer_reason_name(brew_timer_status.reason))));
-    put(brew_timer, MP_QSTR_shot_id, brew_timer_status.shot_id[0] == '\0' ?
-        mp_const_none : mp_obj_new_str(brew_timer_status.shot_id,
-            strlen(brew_timer_status.shot_id)));
+        coffee_bookoo_timer_reason_name(report.timer.reason),
+        strlen(coffee_bookoo_timer_reason_name(report.timer.reason))));
+    put(brew_timer, MP_QSTR_shot_id, report.timer.shot_id[0] == '\0' ?
+        mp_const_none : mp_obj_new_str(report.timer.shot_id,
+            strlen(report.timer.shot_id)));
     put(brew_timer, MP_QSTR_lifecycle_epoch,
-        mp_obj_new_int_from_uint(brew_timer_status.lifecycle_epoch));
+        mp_obj_new_int_from_uint(report.timer.lifecycle_epoch));
     put(brew_timer, MP_QSTR_connection_generation,
-        mp_obj_new_int_from_uint(brew_timer_status.connection_generation));
+        mp_obj_new_int_from_uint(report.timer.connection_generation));
     put(brew_timer, MP_QSTR_request_id,
-        mp_obj_new_int_from_uint(brew_timer_status.request_id));
+        mp_obj_new_int_from_uint(report.timer.request_id));
     put(brew_timer, MP_QSTR_last_transport_status,
-        mp_obj_new_int(brew_timer_status.transport_status));
+        mp_obj_new_int(report.timer.transport_status));
     put(brew_timer, MP_QSTR_physical_confirmation,
         mp_obj_new_str(brew_timer_physical, strlen(brew_timer_physical)));
     put(brew_timer, MP_QSTR_phase_at_us,
-        brew_timer_status.phase_at_us == 0 ? mp_const_none :
-        mp_obj_new_int_from_ull(brew_timer_status.phase_at_us));
+        report.timer.phase_at_us == 0 ? mp_const_none :
+        mp_obj_new_int_from_ull(report.timer.phase_at_us));
     put(brew_timer, MP_QSTR_phase_boundary_us,
-        brew_timer_status.phase_boundary_us == 0 ? mp_const_none :
-        mp_obj_new_int_from_ull(brew_timer_status.phase_boundary_us));
+        report.timer.phase_boundary_us == 0 ? mp_const_none :
+        mp_obj_new_int_from_ull(report.timer.phase_boundary_us));
     put(brew_timer, MP_QSTR_machine_end_us,
-        brew_timer_status.machine_end_us == 0 ? mp_const_none :
-        mp_obj_new_int_from_ull(brew_timer_status.machine_end_us));
+        report.timer.machine_end_us == 0 ? mp_const_none :
+        mp_obj_new_int_from_ull(report.timer.machine_end_us));
     put(brew_timer, MP_QSTR_submitted_us,
-        brew_timer_status.submitted_us == 0 ? mp_const_none :
-        mp_obj_new_int_from_ull(brew_timer_status.submitted_us));
+        report.timer.submitted_us == 0 ? mp_const_none :
+        mp_obj_new_int_from_ull(report.timer.submitted_us));
     put(brew_timer, MP_QSTR_last_completed_us,
-        brew_timer_status.completed_us == 0 ? mp_const_none :
-        mp_obj_new_int_from_ull(brew_timer_status.completed_us));
+        report.timer.completed_us == 0 ? mp_const_none :
+        mp_obj_new_int_from_ull(report.timer.completed_us));
     put(brew_timer, MP_QSTR_connection_ready_at_us,
-        gatt_ready_at_us_copy == 0 ? mp_const_none :
-        mp_obj_new_int_from_ull(gatt_ready_at_us_copy));
+        report.ready_at == 0 ? mp_const_none :
+        mp_obj_new_int_from_ull(report.ready_at));
     put(brew_timer, MP_QSTR_event_queue_drops,
-        mp_obj_new_int_from_uint(brew_timer_event_drops));
+        mp_obj_new_int_from_uint(report.timer_drops));
     put(result, MP_QSTR_brew_timer, brew_timer);
     mp_obj_t resources = mp_obj_new_dict(0);
     put(resources, MP_QSTR_internal_free_bytes,
-        mp_obj_new_int_from_uint(internal_free));
+        mp_obj_new_int_from_uint(report.internal.free_bytes));
     put(resources, MP_QSTR_internal_largest_free_block,
-        mp_obj_new_int_from_uint(internal_largest));
-    put(resources, MP_QSTR_psram_free_bytes, mp_obj_new_int_from_uint(psram_free));
+        mp_obj_new_int_from_uint(report.internal.largest));
+    put(resources, MP_QSTR_psram_free_bytes, mp_obj_new_int_from_uint(report.external.free_bytes));
     put(resources, MP_QSTR_psram_largest_free_block,
-        mp_obj_new_int_from_uint(psram_largest));
+        mp_obj_new_int_from_uint(report.external.largest));
     put(resources, MP_QSTR_start_internal_free_bytes,
-        mp_obj_new_int_from_uint(memory.internal.free_bytes));
+        mp_obj_new_int_from_uint(report.memory.internal.free_bytes));
     put(resources, MP_QSTR_start_internal_largest_free_block,
-        mp_obj_new_int_from_uint(memory.internal.largest));
+        mp_obj_new_int_from_uint(report.memory.internal.largest));
     put(resources, MP_QSTR_start_psram_free_bytes,
-        mp_obj_new_int_from_uint(memory.external.free_bytes));
+        mp_obj_new_int_from_uint(report.memory.external.free_bytes));
     put(resources, MP_QSTR_start_psram_largest_free_block,
-        mp_obj_new_int_from_uint(memory.external.largest));
-    bool init_checked = memory.nimble.attempted || memory.nimble.complete;
-    bool init_returned = memory.nimble.attempted && memory.nimble.complete;
+        mp_obj_new_int_from_uint(report.memory.external.largest));
+    bool init_checked = report.memory.nimble.attempted || report.memory.nimble.complete;
+    bool init_returned = report.memory.nimble.attempted && report.memory.nimble.complete;
     put(resources, MP_QSTR_nimble_init_attempted,
-        mp_obj_new_bool(memory.nimble.attempted));
+        mp_obj_new_bool(report.memory.nimble.attempted));
     put(resources, MP_QSTR_nimble_init_complete,
-        mp_obj_new_bool(memory.nimble.complete));
-    put(resources, MP_QSTR_nimble_init_result, memory.nimble.complete ?
-        mp_obj_new_int(memory.nimble.result) : mp_const_none);
+        mp_obj_new_bool(report.memory.nimble.complete));
+    put(resources, MP_QSTR_nimble_init_result, report.memory.nimble.complete ?
+        mp_obj_new_int(report.memory.nimble.result) : mp_const_none);
     put(resources, MP_QSTR_nimble_init_dma_free_before_bytes, init_checked ?
-        mp_obj_new_int_from_uint(memory.nimble.before_free) : mp_const_none);
+        mp_obj_new_int_from_uint(report.memory.nimble.before_free) : mp_const_none);
     put(resources, MP_QSTR_nimble_init_dma_largest_before_bytes, init_checked ?
-        mp_obj_new_int_from_uint(memory.nimble.before_largest) : mp_const_none);
+        mp_obj_new_int_from_uint(report.memory.nimble.before_largest) : mp_const_none);
     put(resources, MP_QSTR_nimble_init_dma_free_after_bytes, init_returned ?
-        mp_obj_new_int_from_uint(memory.nimble.after_free) : mp_const_none);
+        mp_obj_new_int_from_uint(report.memory.nimble.after_free) : mp_const_none);
     put(resources, MP_QSTR_nimble_init_dma_largest_after_bytes, init_returned ?
-        mp_obj_new_int_from_uint(memory.nimble.after_largest) : mp_const_none);
+        mp_obj_new_int_from_uint(report.memory.nimble.after_largest) : mp_const_none);
     put(resources, MP_QSTR_host_task_stack_bytes,
         mp_obj_new_int(NIMBLE_HS_STACK_SIZE));
 #if defined(CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL) && \

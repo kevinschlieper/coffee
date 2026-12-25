@@ -9,7 +9,6 @@ use super::{
 use core::{
     cell::UnsafeCell,
     ffi::c_void,
-    mem::MaybeUninit,
     ptr::NonNull,
     sync::atomic::{AtomicU32, Ordering},
 };
@@ -92,8 +91,14 @@ pub(super) fn publish(sample: Controller) {
     manager(|_| unsafe { (*STATS.0.get()).nimble = sample });
 }
 
+// SAFETY: caller holds owner_mux for this detached snapshot.
+pub(super) unsafe fn stats() -> Memory {
+    unsafe { *STATS.0.get() }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_scale_memory_locked(out: &mut MaybeUninit<Memory>) {
+unsafe extern "C" fn coffee_scale_memory_locked(out: &mut core::mem::MaybeUninit<Memory>) {
     out.write(unsafe { *STATS.0.get() });
 }
 

@@ -912,6 +912,7 @@ pub(super) fn receipt(
         && coffee_bookoo_timer_complete(Some(owner), pending, result, now)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 fn snapshot(owner: &Owner, queue: &Queue, out: &mut MaybeUninit<Status>) -> u32 {
     out.write(owner.status);
     queue.dropped

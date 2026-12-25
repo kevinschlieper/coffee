@@ -11,6 +11,7 @@ use core::mem::MaybeUninit;
 unsafe extern "C" fn coffee_scale_configure_locked(device: &Peer) -> bool {
     unsafe { locked(|o| o.configure(*device)) }
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_selected_locked(out: Option<&mut MaybeUninit<Peer>>) -> bool {
     let Some(peer) = (unsafe { locked(|o| o.search.selected()) }) else {
@@ -32,6 +33,7 @@ unsafe extern "C" fn coffee_scale_peer_locked(kind: &mut u8, address: &mut [u8; 
     unsafe { locked(|o| o.peer(kind, address)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_candidates_locked(
     out: &mut [MaybeUninit<Candidate>; 8],

@@ -107,7 +107,9 @@ _Static_assert(sizeof(coffee_scale_link_diag_status_t) == 24U &&
  * with owner_mux; snapshot sorting is performed after the detached copy. */
 void coffee_scale_link_diag_init(void);
 bool coffee_scale_link_diag_current_locked(uint16_t handle, uint32_t generation, bool pending);
+#ifndef __XTENSA__
 void coffee_scale_link_diag_status(coffee_scale_link_diag_status_t *out);
+#endif
 uint32_t coffee_scale_link_diag_record(const coffee_scale_link_diag_event_t *event);
 void coffee_scale_link_diag_record_termination(
     uint64_t time_us,

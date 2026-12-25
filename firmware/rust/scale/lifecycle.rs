@@ -90,8 +90,8 @@ impl Status {
 #[repr(C)]
 pub(super) struct Snapshot {
     pub(super) status: Status,
-    startup: u64,
-    since: u64,
+    pub(super) startup: u64,
+    pub(super) since: u64,
     runtime_stage: u32,
     runtime_error: i32,
 }

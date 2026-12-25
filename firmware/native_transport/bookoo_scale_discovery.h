@@ -23,15 +23,15 @@ enum { SCALE_IDLE, SCALE_SCAN, SCALE_CONNECT, SCALE_STOP_SCAN, SCALE_STOP_SELECT
 uint8_t coffee_scale_configure(uint8_t kind, const uint8_t text[17]);
 #ifndef __XTENSA__
 bool coffee_scale_configure_locked(const ble_addr_t *peer);
-#endif
 bool coffee_scale_selected_locked(ble_addr_t *out);
+#endif
 // Both outputs are zero when no peer is attached.
 #ifndef __XTENSA__
 bool coffee_scale_peer_locked(uint8_t *type, uint8_t address[6]);
 void coffee_scale_dial_started_locked(uint32_t generation, const ble_addr_t *peer);
-#endif
 uint8_t coffee_scale_candidates_locked(scale_candidate_t out[COFFEE_BLE_MAX_CANDIDATES],
     uint32_t *generation);
+#endif
 enum { SCALE_REFUSED, SCALE_FULL, SCALE_QUEUED, SCALE_BUSY, SCALE_INVALID };
 bool coffee_scale_request_queue_ready(void);
 uint8_t coffee_scale_scan(void);

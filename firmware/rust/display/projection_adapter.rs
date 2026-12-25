@@ -6,7 +6,10 @@ use crate::snapshots::{
     DisplayProjection, DisplayTransition, Frame, PlanPage, StageLabels, Statistics,
 };
 
-use crate::snapshots::{MachineSnapshot, PressureStatus, PumpStatus, Scale, Snapshot, Status};
+use crate::snapshots::{MachineSnapshot, PressureStatus, PumpStatus, Snapshot, Status};
+
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+use crate::scale::coffee_ble_output_stop_snapshot;
 
 unsafe extern "C" {
     safe fn coffee_data_plane_snapshot(out: &mut MachineSnapshot) -> bool;
@@ -14,7 +17,8 @@ unsafe extern "C" {
     safe fn coffee_brew_runtime_status(out: &mut Status);
     safe fn coffee_data_plane_pump_strength_status(out: &mut PumpStatus) -> bool;
     safe fn coffee_data_plane_pressure_status(out: &mut PressureStatus) -> bool;
-    safe fn coffee_ble_output_stop_snapshot(out: &mut Scale) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+    safe fn coffee_ble_output_stop_snapshot(out: &mut crate::snapshots::Scale) -> bool;
     fn coffee_display_recipes_locked(start: &mut u64) -> *const Recipes;
     safe fn coffee_display_wall() -> i64;
     fn coffee_display_wifi(network: *mut core::ffi::c_void) -> bool;

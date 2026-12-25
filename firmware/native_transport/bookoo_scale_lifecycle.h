@@ -69,8 +69,8 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
-uint64_t coffee_scale_startup_timeout_us(void);
 #ifndef __XTENSA__
+uint64_t coffee_scale_startup_timeout_us(void);
 bool coffee_scale_lifecycle_begin_attempt_locked(uint32_t generation);
 bool coffee_scale_lifecycle_pending_locked(uint32_t generation);
 #endif
@@ -80,7 +80,9 @@ typedef struct {
     uint16_t handle, command;
     bool connected, disconnecting, terminating, ready;
 } coffee_scale_link_view_t;
+#ifndef __XTENSA__
 coffee_scale_link_view_t coffee_scale_link_locked(void);
+#endif
 typedef struct {
     uint32_t callbacks, matches, rejections, copies_failed, handoffs_failed, ingress;
     uint16_t connection, attribute, length, ingress_connection, ingress_attribute;
@@ -93,8 +95,8 @@ void coffee_scale_receive(uint32_t generation, uint16_t connection,
 bool coffee_scale_packet_copy(void *packet, uint8_t *out, size_t count);
 uint64_t coffee_scale_received_us(void);
 void coffee_scale_signal_manager(void);
-void coffee_scale_notifications_locked(coffee_scale_notifications_t *out);
 #ifndef __XTENSA__
+void coffee_scale_notifications_locked(coffee_scale_notifications_t *out);
 bool coffee_scale_finish_connection_locked(uint16_t handle, uint32_t generation, bool success);
 bool coffee_scale_record_mtu_locked(uint16_t handle, uint32_t generation,
     uint16_t channel, uint16_t att, uint16_t mtu, uint64_t received);
@@ -110,13 +112,9 @@ enum {
 #ifndef __XTENSA__
 uint8_t coffee_scale_recover_locked(int32_t error, uint64_t now, bool retry);
 void coffee_scale_missed_locked(bool advertisement, uint64_t received_us);
-#endif
 void coffee_scale_drops_locked(uint32_t *callbacks, uint32_t *advertisements);
-#ifndef __XTENSA__
 void coffee_scale_detach_losses_locked(uint32_t *cursor, uint64_t *first, uint64_t *last);
-#endif
 void coffee_scale_lifecycle_snapshot_locked(coffee_scale_lifecycle_snapshot_t *out);
-#ifndef __XTENSA__
 coffee_scale_owner_state_t coffee_scale_lifecycle_state_locked(void);
 #endif
 bool coffee_scale_lifecycle_request_start_locked(uint64_t now);

@@ -1,7 +1,11 @@
 //! Detached values only. As with other lifecycle operations, every
 //! call requires the BLE owner lock.
-use super::{MaybeUninit, locked};
-use crate::scale::probe::{Probe, ReadResult};
+#[cfg(not(target_arch = "xtensa"))]
+use super::MaybeUninit;
+use super::locked;
+#[cfg(not(target_arch = "xtensa"))]
+use crate::scale::probe::Probe;
+use crate::scale::probe::ReadResult;
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
@@ -59,6 +63,7 @@ unsafe extern "C" fn coffee_scale_probe_reject_locked(id: u32, error: i32) {
     unsafe { locked(|o| o.probe.reject(id, error)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_probe_snapshot_locked(
     out: &mut MaybeUninit<Probe>,
@@ -130,6 +135,7 @@ unsafe extern "C" fn coffee_scale_readback_result_locked(
     unsafe { locked(|o| o.read_result(generation, *result, attribute, submission)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_readback_snapshot_locked(out: &mut MaybeUninit<ReadResult>) {
     out.write(unsafe { locked(|o| o.readback.result) });

@@ -81,9 +81,13 @@ unsafe extern "C" {
     pub(super) safe fn session_renew(session: &Session, epoch: u32) -> bool;
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) use crate::scale::coffee_ble_output_stop_snapshot as ble_output_stop_snapshot;
+
 unsafe extern "C" {
     #[link_name = "coffee_data_plane_stop_input_snapshot"]
     pub(super) safe fn stop_input_snapshot(generation: u32, dest: &mut StopInput) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_ble_output_stop_snapshot"]
     pub(super) safe fn ble_output_stop_snapshot(dest: &mut Scale) -> bool;
     #[link_name = "coffee_data_plane_brew_runtime_snapshot"]

@@ -151,7 +151,8 @@ DIAGNOSTIC_IMPORTS = {
 DIAGNOSTIC_CLIENTS = set(DIAGNOSTIC_IMPORTS)
 IO_CLIENTS = ({"coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
               | HISTORY | FLOW | WORKSPACE | {"coffee_command_submit",
-                  "coffee_scale_tare", "coffee_scale_configure", "coffee_scale_timer_event"})
+                  "coffee_scale_tare", "coffee_scale_configure", "coffee_scale_timer_event",
+                  "coffee_scale_report", "coffee_ble_output_stop_snapshot"})
 # The two ordinary restart branches share the existing platform graph.
 # The terminal reset and Wi-Fi hook use separate walks and budgets.
 SHUTDOWN = {"esp_sync_timekeeping_timers", "vTaskSuspendAll"}
