@@ -476,15 +476,12 @@ impl Manager<'_> {
             *self.gatt = Gatt::default();
         }
         let event = &self.turn.link;
-        let ops = Some(&self.driver.gatt);
+        let ops = &self.driver.gatt;
         let g = &mut *self.gatt;
         if matches!(kind, PROBE_BEGIN | PROBE_DESCRIPTOR | PROBE_SUBSCRIBE) {
             self.turn.result = match kind {
-                PROBE_BEGIN => {
-                    coffee_scale_gatt_command_probe_begin(Some(g), event.request_id, ops)
-                }
-                PROBE_DESCRIPTOR => coffee_scale_gatt_command_probe_descriptor_event(
-                    Some(g),
+                PROBE_BEGIN => g.probe(event.request_id, ops),
+                PROBE_DESCRIPTOR => g.probe_descriptor(
                     event.status,
                     cfg.done,
                     event.source,
@@ -494,11 +491,7 @@ impl Manager<'_> {
                     ops,
                 ),
                 _ => {
-                    let ok = coffee_scale_gatt_command_probe_subscription_result(
-                        Some(g),
-                        event.request_id,
-                        event.status,
-                    );
+                    let ok = g.probe_subscribed(event.request_id, event.status);
                     if !ok && event.status == 0 {
                         -1
                     } else {
@@ -517,13 +510,12 @@ impl Manager<'_> {
             LINK_BEGIN => {
                 if event.mtu != 0 {
                     let evidence = evidence(cfg, event, self.turn.observed_us);
-                    coffee_scale_gatt_setup_begin_peer_mtu(
-                        Some(g),
+                    g.begin_peer(
                         event.connection,
                         event.generation,
                         self.turn.now_us,
                         SETUP_TIMEOUT_US,
-                        Some(&evidence),
+                        &evidence,
                         cfg.cid,
                         MIN_MTU,
                         cfg.invalid,
@@ -531,21 +523,19 @@ impl Manager<'_> {
                         ops,
                     )
                 } else {
-                    coffee_scale_gatt_setup_begin_wait_peer_mtu(
-                        Some(g),
+                    g.exchange(
                         event.connection,
                         event.generation,
                         self.turn.now_us,
                         SETUP_TIMEOUT_US,
-                        cfg.already,
+                        Some(cfg.already),
                         ops,
                     )
                 }
             }
             LINK_MTU | LINK_PEER => {
                 let setup = if kind == LINK_MTU {
-                    coffee_scale_gatt_setup_mtu_result(
-                        Some(g),
+                    g.mtu_result(
                         event.connection,
                         event.generation,
                         event.received_us,
@@ -554,20 +544,19 @@ impl Manager<'_> {
                         MIN_MTU,
                         cfg.invalid,
                         cfg.timeout,
-                        ops,
+                        Some(ops),
                     )
                 } else {
                     let seen = evidence(cfg, event, self.turn.observed_us);
-                    coffee_scale_gatt_setup_peer_mtu_result(
-                        Some(g),
+                    g.peer_mtu(
                         event.connection,
                         event.generation,
-                        Some(&seen),
+                        &seen,
                         cfg.cid,
                         MIN_MTU,
                         cfg.invalid,
                         cfg.timeout,
-                        ops,
+                        Some(ops),
                     )
                 };
                 if setup == STALE {
@@ -575,8 +564,7 @@ impl Manager<'_> {
                 }
                 if setup == ERROR { g.error() } else { 0 }
             }
-            LINK_SERVICE => coffee_scale_gatt_service_event(
-                Some(g),
+            LINK_SERVICE => g.service(
                 event.status,
                 cfg.done,
                 event.uuid,
@@ -584,8 +572,7 @@ impl Manager<'_> {
                 event.end,
                 ops,
             ),
-            LINK_CHARACTERISTIC => coffee_scale_gatt_characteristic_event(
-                Some(g),
+            LINK_CHARACTERISTIC => g.characteristic(
                 event.status,
                 cfg.done,
                 event.uuid,
@@ -596,8 +583,7 @@ impl Manager<'_> {
                 cfg.write_flag,
                 ops,
             ),
-            LINK_DESCRIPTOR => coffee_scale_gatt_descriptor_event(
-                Some(g),
+            LINK_DESCRIPTOR => g.descriptor(
                 event.status,
                 cfg.done,
                 event.source,
@@ -606,7 +592,7 @@ impl Manager<'_> {
                 ops,
             ),
             LINK_SUBSCRIBE => {
-                let valid = coffee_scale_gatt_subscription_result(Some(g), event.status);
+                let valid = g.subscribed(event.status);
                 self.turn.result = event.status;
                 if valid {
                     self.stream_ready();
@@ -629,11 +615,7 @@ impl Manager<'_> {
 
     pub(super) fn expire(&mut self) {
         self.io(CLOCK);
-        if coffee_scale_gatt_setup_expire(
-            Some(&mut self.gatt),
-            self.turn.now_us,
-            self.turn.config.timeout,
-        ) {
+        if self.gatt.expire(self.turn.now_us, self.turn.config.timeout) {
             self.turn.result = self.gatt.error();
             self.retry();
         }

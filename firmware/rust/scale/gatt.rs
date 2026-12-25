@@ -1,9 +1,7 @@
 //! The BLE manager owns this state. NimBLE operations enqueue results
 //! for later processing and must not re-enter the manager synchronously.
-#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
+#![forbid(unsafe_code)]
 use super::gatt_adapter::Ops;
-#[cfg(not(target_arch = "xtensa"))]
-use core::mem::MaybeUninit;
 
 pub(super) const SERVICE_UUID: u16 = 0x0ffe;
 const NOTIFY_UUID: u16 = 0xff11;
@@ -106,8 +104,17 @@ impl Evidence {
         observed: 0,
     };
 
+    pub(super) fn matches(&self, conn: u16, generation: u32, att: u16, minimum: u16) -> bool {
+        self.valid
+            && generation != 0
+            && self.conn == conn
+            && self.generation == generation
+            && self.cid == att
+            && self.mtu >= minimum
+    }
+
     pub(super) fn peer(&self, handle: u16, generation: u32, att: u16) -> (u16, u64) {
-        if coffee_scale_gatt_mtu_evidence_matches(Some(self), handle, generation, att, 23) {
+        if self.matches(handle, generation, att, 23) {
             (self.mtu, self.observed)
         } else {
             (0, 0)
@@ -177,8 +184,7 @@ impl Gatt {
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_notification_route(
+pub(super) fn notification_route(
     ready: bool,
     connection: u16,
     notify: u16,
@@ -199,61 +205,19 @@ pub extern "C" fn coffee_scale_notification_route(
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_scale_gatt_init(out: Option<&mut MaybeUninit<Gatt>>) {
-    if let Some(out) = out {
-        out.write(Gatt::default());
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_scale_gatt_mtu_evidence_reset(out: Option<&mut MaybeUninit<Evidence>>) {
-    if let Some(out) = out {
-        out.write(Evidence::EMPTY);
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_scale_gatt_mtu_evidence_record(
-    e: Option<&mut Evidence>,
-    conn: u16,
-    generation: u32,
-    current: u32,
-    cid: u16,
-    att: u16,
-    status: i32,
-    mtu: u16,
-    minimum: u16,
-    observed: u64,
-) -> bool {
-    if generation != current || status != 0 || mtu < minimum || cid != att {
-        return false;
-    }
-    e.is_some_and(|e| e.record(conn, generation, cid, mtu, observed))
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_mtu_evidence_matches(
-    e: Option<&Evidence>,
-    conn: u16,
-    generation: u32,
-    att: u16,
-    minimum: u16,
-) -> bool {
-    e.is_some_and(|e| {
-        e.valid
-            && generation != 0
-            && e.conn == conn
-            && e.generation == generation
-            && e.cid == att
-            && e.mtu >= minimum
-    })
-}
-
 impl Gatt {
+    #[cfg(not(target_arch = "xtensa"))]
+    pub(super) fn route(&self, conn: u16, attribute: u16, has_mbuf: bool) -> u32 {
+        notification_route(
+            self.phase == READY,
+            self.conn,
+            self.handles.notify,
+            conn,
+            attribute,
+            has_mbuf,
+        )
+    }
+
     fn fail(&mut self, code: i32) -> i32 {
         self.phase = FAILED;
         if code == 0 { -1 } else { code }
@@ -327,207 +291,165 @@ impl Gatt {
     }
 }
 
-fn exchange(
-    g: Option<&mut Gatt>,
-    conn: u16,
-    generation: u32,
-    now: u64,
-    timeout: u64,
-    already: Option<i32>,
-    ops: Option<&Ops>,
-) -> i32 {
-    let (Some(g), Some(driver)) = (g, ops) else {
-        return -1;
-    };
-    if already == Some(0) || !g.prepare(conn, generation, now, timeout) {
-        return -1;
-    }
-    let result = driver.exchange(conn, generation);
-    if already == Some(result) {
-        // Keep the original deadline while waiting for the peer event.
-        g.setup = PEER_PENDING;
-        return 0;
-    }
-    if result != 0 {
-        g.setup_failed(result);
-    }
-    result
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_scale_gatt_setup_begin(
-    g: Option<&mut Gatt>,
-    conn: u16,
-    generation: u32,
-    now: u64,
-    timeout: u64,
-    ops: Option<&Ops>,
-) -> i32 {
-    exchange(g, conn, generation, now, timeout, None, ops)
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_setup_begin_wait_peer_mtu(
-    g: Option<&mut Gatt>,
-    conn: u16,
-    generation: u32,
-    now: u64,
-    timeout: u64,
-    already: i32,
-    ops: Option<&Ops>,
-) -> i32 {
-    exchange(g, conn, generation, now, timeout, Some(already), ops)
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_setup_mtu_result(
-    g: Option<&mut Gatt>,
-    conn: u16,
-    generation: u32,
-    at: u64,
-    status: i32,
-    mtu: u16,
-    minimum: u16,
-    invalid: i32,
-    timeout: i32,
-    ops: Option<&Ops>,
-) -> u32 {
-    let Some(g) = g else { return STALE };
-    g.apply_mtu(
-        MTU_PENDING,
-        conn,
-        generation,
-        at,
-        status,
-        mtu,
-        minimum,
-        invalid,
-        timeout,
-        ops,
-    )
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_setup_peer_mtu_result(
-    g: Option<&mut Gatt>,
-    conn: u16,
-    generation: u32,
-    e: Option<&Evidence>,
-    att: u16,
-    minimum: u16,
-    invalid: i32,
-    timeout: i32,
-    ops: Option<&Ops>,
-) -> u32 {
-    let (Some(g), Some(e)) = (g, e) else {
-        return STALE;
-    };
-    if !coffee_scale_gatt_mtu_evidence_matches(Some(e), conn, generation, att, minimum) {
-        return STALE;
-    }
-    g.apply_mtu(
-        PEER_PENDING,
-        conn,
-        generation,
-        e.observed,
-        0,
-        e.mtu,
-        minimum,
-        invalid,
-        timeout,
-        ops,
-    )
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_setup_begin_peer_mtu(
-    g: Option<&mut Gatt>,
-    conn: u16,
-    generation: u32,
-    now: u64,
-    wait: u64,
-    e: Option<&Evidence>,
-    att: u16,
-    minimum: u16,
-    invalid: i32,
-    timeout: i32,
-    ops: Option<&Ops>,
-) -> i32 {
-    let (Some(g), Some(e)) = (g, e) else {
-        return -1;
-    };
-    if ops.is_none()
-        || !coffee_scale_gatt_mtu_evidence_matches(Some(e), conn, generation, att, minimum)
-        || !g.prepare(conn, generation, now, wait)
-    {
-        return -1;
-    }
-    if g.apply_mtu(
-        MTU_PENDING,
-        conn,
-        generation,
-        now,
-        0,
-        e.mtu,
-        minimum,
-        invalid,
-        timeout,
-        ops,
-    ) == DISCOVERING
-    {
-        0
-    } else {
-        g.error
-    }
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_setup_expire(
-    g: Option<&mut Gatt>,
-    now: u64,
-    error: i32,
-) -> bool {
-    let Some(g) = g else { return false };
-    if !matches!(g.setup, MTU_PENDING | PEER_PENDING) || g.deadline == 0 || now < g.deadline {
-        return false;
-    }
-    g.setup_failed(error);
-    true
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_service_event(
-    g: Option<&mut Gatt>,
-    status: i32,
-    done: i32,
-    uuid: u16,
-    start: u16,
-    end: u16,
-    ops: Option<&Ops>,
-) -> i32 {
-    let (Some(g), Some(o)) = (g, ops) else {
-        return -1;
-    };
-    if g.phase != SERVICE {
-        return -1;
-    }
-    let h = &mut g.handles;
-    if status == 0 {
-        if uuid == SERVICE_UUID && start != 0 && end >= start {
-            h.service_start = start;
-            h.service_end = end;
+impl Gatt {
+    pub(super) fn exchange(
+        &mut self,
+        conn: u16,
+        generation: u32,
+        now: u64,
+        timeout: u64,
+        already: Option<i32>,
+        driver: &Ops,
+    ) -> i32 {
+        if already == Some(0) || !self.prepare(conn, generation, now, timeout) {
+            return -1;
         }
-        return 0;
+        let result = driver.exchange(conn, generation);
+        if already == Some(result) {
+            // Keep the original deadline while waiting for the peer event.
+            self.setup = PEER_PENDING;
+            return 0;
+        }
+        if result != 0 {
+            self.setup_failed(result);
+        }
+        result
     }
-    if status != done || h.service_start == 0 || h.service_end < h.service_start {
-        return g.fail(status);
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn mtu_result(
+        &mut self,
+        conn: u16,
+        generation: u32,
+        at: u64,
+        status: i32,
+        mtu: u16,
+        minimum: u16,
+        invalid: i32,
+        timeout: i32,
+        ops: Option<&Ops>,
+    ) -> u32 {
+        self.apply_mtu(
+            MTU_PENDING,
+            conn,
+            generation,
+            at,
+            status,
+            mtu,
+            minimum,
+            invalid,
+            timeout,
+            ops,
+        )
     }
-    g.phase = CHARACTERISTICS;
-    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-    o.enter(super::lifecycle::CHARACTERISTICS);
-    let result = o.characteristics(g.conn, g.generation, h.service_start, h.service_end);
-    g.submitted(result)
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn peer_mtu(
+        &mut self,
+        conn: u16,
+        generation: u32,
+        e: &Evidence,
+        att: u16,
+        minimum: u16,
+        invalid: i32,
+        timeout: i32,
+        ops: Option<&Ops>,
+    ) -> u32 {
+        if !e.matches(conn, generation, att, minimum) {
+            return STALE;
+        }
+        self.apply_mtu(
+            PEER_PENDING,
+            conn,
+            generation,
+            e.observed,
+            0,
+            e.mtu,
+            minimum,
+            invalid,
+            timeout,
+            ops,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn begin_peer(
+        &mut self,
+        conn: u16,
+        generation: u32,
+        now: u64,
+        wait: u64,
+        e: &Evidence,
+        att: u16,
+        minimum: u16,
+        invalid: i32,
+        timeout: i32,
+        ops: &Ops,
+    ) -> i32 {
+        if !e.matches(conn, generation, att, minimum) || !self.prepare(conn, generation, now, wait)
+        {
+            return -1;
+        }
+        if self.apply_mtu(
+            MTU_PENDING,
+            conn,
+            generation,
+            now,
+            0,
+            e.mtu,
+            minimum,
+            invalid,
+            timeout,
+            Some(ops),
+        ) == DISCOVERING
+        {
+            0
+        } else {
+            self.error
+        }
+    }
+
+    pub(super) fn expire(&mut self, now: u64, error: i32) -> bool {
+        if !matches!(self.setup, MTU_PENDING | PEER_PENDING)
+            || self.deadline == 0
+            || now < self.deadline
+        {
+            return false;
+        }
+        self.setup_failed(error);
+        true
+    }
+
+    pub(super) fn service(
+        &mut self,
+        status: i32,
+        done: i32,
+        uuid: u16,
+        start: u16,
+        end: u16,
+        ops: &Ops,
+    ) -> i32 {
+        if self.phase != SERVICE {
+            return -1;
+        }
+        let h = &mut self.handles;
+        if status == 0 {
+            if uuid == SERVICE_UUID && start != 0 && end >= start {
+                h.service_start = start;
+                h.service_end = end;
+            }
+            return 0;
+        }
+        if status != done || h.service_start == 0 || h.service_end < h.service_start {
+            return self.fail(status);
+        }
+        self.phase = CHARACTERISTICS;
+        #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+        ops.enter(super::lifecycle::CHARACTERISTICS);
+        let result =
+            ops.characteristics(self.conn, self.generation, h.service_start, h.service_end);
+        self.submitted(result)
+    }
 }
 
 fn narrow_range(start: u16, end: &mut u16, next: u16) {
@@ -536,141 +458,107 @@ fn narrow_range(start: u16, end: &mut u16, next: u16) {
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_characteristic_event(
-    g: Option<&mut Gatt>,
-    status: i32,
-    done: i32,
-    uuid: u16,
-    definition: u16,
-    value: u16,
-    props: u16,
-    notify: u16,
-    write: u16,
-    ops: Option<&Ops>,
-) -> i32 {
-    let (Some(g), Some(o)) = (g, ops) else {
-        return -1;
-    };
-    if g.phase != CHARACTERISTICS {
-        return -1;
-    }
-    let h = &mut g.handles;
-    if status == 0 {
-        if definition == 0 || value <= definition {
-            return g.fail(-1);
+impl Gatt {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn characteristic(
+        &mut self,
+        status: i32,
+        done: i32,
+        uuid: u16,
+        definition: u16,
+        value: u16,
+        props: u16,
+        notify: u16,
+        write: u16,
+        ops: &Ops,
+    ) -> i32 {
+        if self.phase != CHARACTERISTICS {
+            return -1;
         }
-        if uuid == NOTIFY_UUID {
-            if props & notify == 0 {
-                return g.fail(-1);
+        let h = &mut self.handles;
+        if status == 0 {
+            if definition == 0 || value <= definition {
+                return self.fail(-1);
             }
-            h.notify_def = definition;
-            h.notify = value;
-        } else if uuid == COMMAND_UUID {
-            if props & write == 0 {
-                return g.fail(-1);
+            if uuid == NOTIFY_UUID {
+                if props & notify == 0 {
+                    return self.fail(-1);
+                }
+                h.notify_def = definition;
+                h.notify = value;
+            } else if uuid == COMMAND_UUID {
+                if props & write == 0 {
+                    return self.fail(-1);
+                }
+                h.command_def = definition;
+                h.command = value;
+                h.command_notify = props & notify != 0;
             }
-            h.command_def = definition;
-            h.command = value;
-            h.command_notify = props & notify != 0;
+            narrow_range(h.notify_def, &mut h.notify_end, definition);
+            narrow_range(h.command_def, &mut h.command_end, definition);
+            return 0;
         }
-        narrow_range(h.notify_def, &mut h.notify_end, definition);
-        narrow_range(h.command_def, &mut h.command_end, definition);
-        return 0;
-    }
-    if status != done || h.notify == 0 || h.command == 0 {
-        return g.fail(status);
-    }
-    if h.notify_end == 0 {
-        h.notify_end = h.service_end;
-    }
-    if h.command_end == 0 {
-        h.command_end = h.service_end;
-    }
-    // NimBLE searches after the characteristic value handle.
-    if h.notify > h.notify_end {
-        return g.fail(-1);
-    }
-    g.phase = DESCRIPTORS;
-    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-    o.enter(super::lifecycle::CCCD);
-    let result = o.descriptors(g.conn, g.generation, h.notify, h.notify_end, 0);
-    g.submitted(result)
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_descriptor_event(
-    g: Option<&mut Gatt>,
-    status: i32,
-    done: i32,
-    source: u16,
-    uuid: u16,
-    handle: u16,
-    ops: Option<&Ops>,
-) -> i32 {
-    let (Some(g), Some(o)) = (g, ops) else {
-        return -1;
-    };
-    if g.phase != DESCRIPTORS {
-        return -1;
-    }
-    let h = &g.handles;
-    if status == 0 {
-        if source == h.notify && uuid == CCCD_UUID && handle > h.notify && handle <= h.notify_end {
-            g.cccd = handle;
+        if status != done || h.notify == 0 || h.command == 0 {
+            return self.fail(status);
         }
-        return 0;
+        if h.notify_end == 0 {
+            h.notify_end = h.service_end;
+        }
+        if h.command_end == 0 {
+            h.command_end = h.service_end;
+        }
+        // NimBLE searches after the characteristic value handle.
+        if h.notify > h.notify_end {
+            return self.fail(-1);
+        }
+        self.phase = DESCRIPTORS;
+        #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+        ops.enter(super::lifecycle::CCCD);
+        let result = ops.descriptors(self.conn, self.generation, h.notify, h.notify_end, 0);
+        self.submitted(result)
     }
-    if status != done || g.cccd == 0 {
-        return g.fail(status);
-    }
-    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-    if !o.enter(super::lifecycle::SUBSCRIBE) {
-        return g.fail(o.invalid_state);
-    }
-    g.phase = SUBSCRIBING;
-    g.submitted(o.subscribe(g.conn, g.generation, g.cccd, 0, &NOTIFICATIONS))
-}
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_subscription_result(g: Option<&mut Gatt>, status: i32) -> bool {
-    let Some(g) = g else { return false };
-    if g.phase != SUBSCRIBING {
-        return false;
+    pub(super) fn descriptor(
+        &mut self,
+        status: i32,
+        done: i32,
+        source: u16,
+        uuid: u16,
+        handle: u16,
+        ops: &Ops,
+    ) -> i32 {
+        if self.phase != DESCRIPTORS {
+            return -1;
+        }
+        let h = &self.handles;
+        if status == 0 {
+            if source == h.notify
+                && uuid == CCCD_UUID
+                && handle > h.notify
+                && handle <= h.notify_end
+            {
+                self.cccd = handle;
+            }
+            return 0;
+        }
+        if status != done || self.cccd == 0 {
+            return self.fail(status);
+        }
+        #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+        if !ops.enter(super::lifecycle::SUBSCRIBE) {
+            return self.fail(ops.invalid_state);
+        }
+        self.phase = SUBSCRIBING;
+        self.submitted(ops.subscribe(self.conn, self.generation, self.cccd, 0, &NOTIFICATIONS))
     }
-    g.phase = if status == 0 { READY } else { FAILED };
-    status == 0
-}
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_scale_gatt_notification_route(
-    g: Option<&Gatt>,
-    conn: u16,
-    attribute: u16,
-    has_mbuf: bool,
-) -> u32 {
-    let Some(g) = g else {
-        return 1;
-    };
-    coffee_scale_notification_route(
-        g.phase == READY,
-        g.conn,
-        g.handles.notify,
-        conn,
-        attribute,
-        has_mbuf,
-    )
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_scale_gatt_notification_matches(
-    g: Option<&Gatt>,
-    conn: u16,
-    attribute: u16,
-) -> bool {
-    coffee_scale_gatt_notification_route(g, conn, attribute, true) == 0
+    pub(super) fn subscribed(&mut self, status: i32) -> bool {
+        if self.phase != SUBSCRIBING {
+            return false;
+        }
+        self.phase = if status == 0 { READY } else { FAILED };
+        status == 0
+    }
 }
 
 const PROBE_DISCOVERING: u32 = 1;
@@ -678,88 +566,82 @@ const PROBE_SUBSCRIBING: u32 = 2;
 const PROBE_COMPLETE: u32 = 3;
 const PROBE_FAILED: u32 = 4;
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_command_probe_begin(
-    g: Option<&mut Gatt>,
-    id: u32,
-    ops: Option<&Ops>,
-) -> i32 {
-    let (Some(g), Some(o)) = (g, ops) else {
-        return -1;
-    };
-    let h = &mut g.handles;
-    if id == 0
-        || g.phase != READY
-        || !h.command_notify
-        || h.command == 0
-        || h.command_end < h.command
-    {
-        return -1;
-    }
-    h.command_cccd = 0;
-    h.probe_id = id;
-    h.probe_phase = PROBE_DISCOVERING;
-    let result = o.descriptors(g.conn, g.generation, h.command, h.command_end, id);
-    if result != 0 {
-        h.probe_phase = PROBE_FAILED;
-    }
-    result
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_command_probe_descriptor_event(
-    g: Option<&mut Gatt>,
-    status: i32,
-    done: i32,
-    source: u16,
-    uuid: u16,
-    handle: u16,
-    id: u32,
-    ops: Option<&Ops>,
-) -> i32 {
-    let (Some(g), Some(o)) = (g, ops) else {
-        return -1;
-    };
-    let h = &mut g.handles;
-    if h.probe_phase != PROBE_DISCOVERING || h.probe_id != id {
-        return -1;
-    }
-    if status == 0 {
-        if source == h.command && uuid == CCCD_UUID && handle > h.command && handle <= h.command_end
+impl Gatt {
+    pub(super) fn probe(&mut self, id: u32, ops: &Ops) -> i32 {
+        let h = &mut self.handles;
+        if id == 0
+            || self.phase != READY
+            || !h.command_notify
+            || h.command == 0
+            || h.command_end < h.command
         {
-            h.command_cccd = handle;
+            return -1;
         }
-        return 0;
+        h.command_cccd = 0;
+        h.probe_id = id;
+        h.probe_phase = PROBE_DISCOVERING;
+        let result = ops.descriptors(self.conn, self.generation, h.command, h.command_end, id);
+        if result != 0 {
+            h.probe_phase = PROBE_FAILED;
+        }
+        result
     }
-    if status != done || h.command_cccd == 0 {
-        h.probe_phase = PROBE_FAILED;
-        return if status == done { -1 } else { status };
-    }
-    h.probe_phase = PROBE_SUBSCRIBING;
-    let result = o.subscribe(g.conn, g.generation, h.command_cccd, id, &NOTIFICATIONS);
-    if result != 0 {
-        h.probe_phase = PROBE_FAILED;
-    }
-    result
-}
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_scale_gatt_command_probe_subscription_result(
-    g: Option<&mut Gatt>,
-    id: u32,
-    status: i32,
-) -> bool {
-    let Some(g) = g else { return false };
-    let h = &mut g.handles;
-    if h.probe_id != id || h.probe_phase != PROBE_SUBSCRIBING {
-        return false;
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn probe_descriptor(
+        &mut self,
+        status: i32,
+        done: i32,
+        source: u16,
+        uuid: u16,
+        handle: u16,
+        id: u32,
+        ops: &Ops,
+    ) -> i32 {
+        let h = &mut self.handles;
+        if h.probe_phase != PROBE_DISCOVERING || h.probe_id != id {
+            return -1;
+        }
+        if status == 0 {
+            if source == h.command
+                && uuid == CCCD_UUID
+                && handle > h.command
+                && handle <= h.command_end
+            {
+                h.command_cccd = handle;
+            }
+            return 0;
+        }
+        if status != done || h.command_cccd == 0 {
+            h.probe_phase = PROBE_FAILED;
+            return if status == done { -1 } else { status };
+        }
+        h.probe_phase = PROBE_SUBSCRIBING;
+        let result = ops.subscribe(
+            self.conn,
+            self.generation,
+            h.command_cccd,
+            id,
+            &NOTIFICATIONS,
+        );
+        if result != 0 {
+            h.probe_phase = PROBE_FAILED;
+        }
+        result
     }
-    h.probe_phase = if status == 0 {
-        PROBE_COMPLETE
-    } else {
-        PROBE_FAILED
-    };
-    status == 0
+
+    pub(super) fn probe_subscribed(&mut self, id: u32, status: i32) -> bool {
+        let h = &mut self.handles;
+        if h.probe_id != id || h.probe_phase != PROBE_SUBSCRIBING {
+            return false;
+        }
+        h.probe_phase = if status == 0 {
+            PROBE_COMPLETE
+        } else {
+            PROBE_FAILED
+        };
+        status == 0
+    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]

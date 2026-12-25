@@ -108,7 +108,7 @@ impl Link {
         attribute: u16,
         present: bool,
     ) -> u32 {
-        crate::scale::gatt::coffee_scale_notification_route(
+        crate::scale::gatt::notification_route(
             ready && self.live.connected && self.live.generation == generation,
             self.handle,
             self.handles.notify,

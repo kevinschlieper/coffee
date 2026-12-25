@@ -20,6 +20,8 @@ mod diagnostics;
 mod diagnostics_adapter;
 mod gatt;
 mod gatt_adapter;
+#[cfg(not(target_arch = "xtensa"))]
+mod gatt_host;
 mod handoff;
 mod handoff_adapter;
 mod lifecycle;
