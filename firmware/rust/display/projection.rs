@@ -12,6 +12,41 @@ use crate::{
     snapshots::{DisplayProjection as State, DisplayTransition as Turn, Frame, Model, copy_text},
 };
 
+// The binding hands over one detached page. Do every conversion before
+// taking the presentation lock, including optional and out-of-range data.
+impl Frame {
+    pub(super) fn timeline(&mut self, input: &crate::snapshots::DisplayTimeline) {
+        fn milliseconds(seconds: f64, fallback: u32) -> u32 {
+            let value = seconds * 1000.0;
+            if (0.0..=u32::MAX as f64).contains(&value) {
+                value as u32
+            } else {
+                fallback
+            }
+        }
+        self.span_ms = if input.span_s > 0.0 {
+            milliseconds(input.span_s, 40_000)
+        } else {
+            40_000
+        };
+        self.observed_ms = milliseconds(input.observed_s, 0);
+        self.bloom_start_ms = milliseconds(input.bloom_start_s, 0);
+        self.bloom_end_ms = milliseconds(input.bloom_end_s, 0);
+        self.pump_start_ms = milliseconds(input.pump_start_s, 0);
+        self.inspected_stage_plus_one =
+            if (0..self.stage_start_ms.len() as i32).contains(&input.inspected_stage) {
+                input.inspected_stage as u8 + 1
+            } else {
+                0
+            };
+        self.graph_mask = if input.graph_mask == -1 {
+            super::model::GRAPH_MASK
+        } else {
+            input.graph_mask as u8
+        };
+    }
+}
+
 impl State {
     pub(super) fn remember(&mut self) {
         self.previous_frame = self.frame;

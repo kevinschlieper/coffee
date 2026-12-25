@@ -149,6 +149,8 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
+        stages = extract_function(read_native_source("coffee_uart.c"),
+                                  "static void coffee_display_stage_times(")
         service_start = source.index('extern "C" bool coffee_display_capture_lock(')
         service_end = source.index('\nextern "C" uint32_t coffee_touch_ticks(', service_start)
         service_code = source[service_start:service_end]
@@ -738,6 +740,24 @@ service_code + r'''
 #define time(unused) g_wall_time
 ''' + task_code + r'''
 #undef time
+// A stage conversion can call __int__ and clear its list. Run the
+// production decoder before passing the page to the display owner.
+namespace stage_inputs {
+using mp_obj_t = int;
+static int values[] = {-1, 2000, 5750};
+static void mp_obj_get_array(mp_obj_t, size_t *count, mp_obj_t **items) {
+    *items = values;
+    *count = 3;
+}
+static int mp_obj_get_int(mp_obj_t v) {
+    if (v != -1) return v;
+    memset(values, 0, sizeof(values));
+    return 0;
+}
+#define mp_raise_ValueError(...) abort()
+''' + stages + r'''
+#undef mp_raise_ValueError
+}
 // End a simulated run inside the adapter. No C++ exception crosses Rust.
 static void *simulated_panel(void *workspace, coffee_display_timing::Exchange *turn) {
     try {
@@ -1148,6 +1168,7 @@ int main() {
     DisplayRenderState planned = {};
     coffee_display_model_init(&planned.model);
     s_snapshot.timer_state = COFFEE_MACHINE_TIMER_READY;
+    coffee_display_timeline_t timeline = {NAN, 1e30, -0.5, INFINITY, NAN, INT32_MAX, -1};
     coffee_display_frame_t navigation_context = {};
     navigation_context.view = COFFEE_DISPLAY_PLAN;
     navigation_context.plan.page = 2;
@@ -1160,8 +1181,12 @@ int main() {
     plan_command.opcode = COFFEE_DISPLAY_UI_PLAN;
     M5Canvas plan_canvas(&M5.Display);
     coffee_display_model_t published = {};
-    coffee_data_plane_display_context(&navigation_context);
+    coffee_data_plane_display_context(&navigation_context, &timeline);
     display_refresh_model(planned);
+    assert(planned.context.span_ms == 40000 && planned.context.observed_ms == 0);
+    assert(!planned.context.bloom_start_ms && !planned.context.bloom_end_ms &&
+        !planned.context.pump_start_ms && !planned.context.inspected_stage_plus_one);
+    assert(planned.context.graph_mask == 31);
     assert(planned.frame.view == COFFEE_DISPLAY_PLAN);
     assert(coffee_data_plane_display_model(&published));
     assert(published.frame.view == COFFEE_DISPLAY_READY);
@@ -1185,7 +1210,7 @@ int main() {
     ++navigation_context.plan.page;
     display_refresh_model(planned);
     assert(planned.frame.plan.page == 2);
-    coffee_data_plane_display_context(&navigation_context);
+    coffee_data_plane_display_context(&navigation_context, &timeline);
     display_refresh_model(planned);
     assert(planned.frame.plan.page == 3);
     assert(!coffee_display_unchanged(&planned));
@@ -1203,7 +1228,7 @@ int main() {
     // A stock timer can run without an active recording. The previous
     // request and the currently selected plan do not describe that timer.
     navigation_context = {};
-    coffee_data_plane_display_context(&navigation_context);
+    coffee_data_plane_display_context(&navigation_context, &timeline);
     s_status.shot_live = {};
     s_status.shot_live.completed.available = 1;
     strcpy(s_status.shot_live.completed.shot_id, "previous-shot");
@@ -1225,7 +1250,7 @@ int main() {
     assert(stock.frame.view == COFFEE_DISPLAY_READY && stock.model.window_count == 0);
     s_snapshot = {};
     navigation_context = {};
-    coffee_data_plane_display_context(&navigation_context);
+    coffee_data_plane_display_context(&navigation_context, &timeline);
 
     M5.Speaker.reset();
     s_snapshot = {};
@@ -1421,8 +1446,12 @@ int main() {
     s_status = {};
     s_recipes.seed_status().request = {};
     navigation_context = {};
+    timeline = {42.125, 19.25, 4.5, 6.25, 0.125, 1, 5};
+    stage_inputs::coffee_display_stage_times(1, 3, &navigation_context);
+    assert(!stage_inputs::values[2]);
+    navigation_context.stage_end_ms = 19250;
     navigation_context.view = COFFEE_DISPLAY_HISTORY;
-    coffee_data_plane_display_context(&navigation_context);
+    coffee_data_plane_display_context(&navigation_context, &timeline);
     s_brew_status.brew_path_flushing = 1;
     DisplayRenderState flushing = {};
     coffee_display_model_init(&flushing.model);
@@ -1444,9 +1473,15 @@ int main() {
     s_brew_status.brew_path_flushing = 0;
     display_refresh_model(flushing);
     assert(flushing.frame.value[COFFEE_DISPLAY_FIELD_flushing] == 0.0);
+    assert(flushing.frame.stage_count == 3 && flushing.frame.stage_entries == 3);
+    assert(flushing.frame.stage_start_ms[1] == 2000 && flushing.frame.stage_start_ms[2] == 5750);
+    assert(flushing.frame.inspected_stage_plus_one == 2 && flushing.frame.stage_end_ms == 19250);
+    assert(flushing.frame.span_ms == 42125 && flushing.frame.observed_ms == 19250);
+    assert(flushing.frame.bloom_start_ms == 4500 && flushing.frame.bloom_end_ms == 6250);
+    assert(flushing.frame.pump_start_ms == 125 && flushing.frame.graph_mask == 5);
     assert(flushing.frame.view == COFFEE_DISPLAY_HISTORY);
     navigation_context = {};
-    coffee_data_plane_display_context(&navigation_context);
+    coffee_data_plane_display_context(&navigation_context, &timeline);
 
     using namespace coffee_shot_sounds;
     coffee_capture_record_t record = {};

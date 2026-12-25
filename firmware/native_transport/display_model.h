@@ -102,6 +102,13 @@ typedef struct {
     char names[COFFEE_RECIPE_PROFILE_STAGES][COFFEE_DISPLAY_UI_TEXT_BYTES];
 } coffee_display_stage_labels_t;
 
+// Typed workspace input. Rust converts seconds and optional selection
+// to the bounded fields used by the projection and history renderer.
+typedef struct {
+    double span_s, observed_s, bloom_start_s, bloom_end_s, pump_start_s;
+    int32_t inspected_stage, graph_mask;
+} coffee_display_timeline_t;
+
 typedef struct {
     double value[COFFEE_DISPLAY_FIELD_COUNT];
     char recipe_name[COFFEE_DISPLAY_UI_TEXT_BYTES];
@@ -189,7 +196,8 @@ void coffee_display_model_observe(coffee_display_model_t *, const coffee_display
 void coffee_display_graph_extend(coffee_display_frame_t *, uint32_t);
 #endif
 bool coffee_data_plane_display_model(coffee_display_model_t *model);
-void coffee_data_plane_display_context(const coffee_display_frame_t *frame);
+void coffee_data_plane_display_context(coffee_display_frame_t *frame,
+                                       const coffee_display_timeline_t *timeline);
 void coffee_data_plane_display_profile(coffee_display_profile_t *profile);
 #ifdef __cplusplus
 }

@@ -162,12 +162,14 @@ unsafe impl Sync for State {}
 static STATE: State = State(UnsafeCell::new(Publication::EMPTY));
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_data_plane_display_context(context: Option<&Frame>) {
-    if let Some(context) = context {
-        super::presentation_adapter::with_lock(|| unsafe {
-            (&mut *STATE.0.get()).set_context(context)
-        });
-    }
+extern "C" fn coffee_data_plane_display_context(
+    context: &mut Frame,
+    timeline: &crate::snapshots::DisplayTimeline,
+) {
+    context.timeline(timeline);
+    super::presentation_adapter::with_lock(|| unsafe {
+        (&mut *STATE.0.get()).set_context(context)
+    });
 }
 
 #[unsafe(no_mangle)]

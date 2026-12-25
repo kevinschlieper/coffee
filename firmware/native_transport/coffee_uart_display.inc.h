@@ -548,6 +548,23 @@ static mp_obj_t coffee_uart_display_model(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(coffee_uart_display_model_obj, coffee_uart_display_model);
 
+static void coffee_display_stage_times(mp_obj_t starts, int stages,
+                                       coffee_display_frame_t *context) {
+    size_t count;
+    mp_obj_t *entries;
+    mp_obj_get_array(starts, &count, &entries);
+    if (stages < 1 || (unsigned)stages > COFFEE_RECIPE_PROFILE_STAGES || count > (size_t)stages)
+        mp_raise_ValueError(MP_ERROR_TEXT("invalid stage count"));
+    // A numeric conversion can resize the source list. Keep the bounded
+    // object references rooted on the VM stack for this call.
+    mp_obj_t items[COFFEE_RECIPE_PROFILE_STAGES];
+    if (count) memcpy(items, entries, count * sizeof(*items));
+    context->stage_entries = count;
+    context->stage_count = stages;
+    for (size_t i = 0; i < count; ++i)
+        context->stage_start_ms[i] = mp_obj_get_int(items[i]);
+}
+
 static mp_obj_t coffee_uart_display_context(mp_obj_t object) {
     if (!mp_obj_is_type(object, &mp_type_dict)) mp_raise_TypeError(MP_ERROR_TEXT("display context must be a dictionary"));
     coffee_display_frame_t context = {0};
@@ -656,36 +673,28 @@ static mp_obj_t coffee_uart_display_context(mp_obj_t object) {
         mp_obj_get_array(names, &count, &entries);
         if (count > COFFEE_RECIPE_PROFILE_STAGES)
             mp_raise_ValueError(MP_ERROR_TEXT("too many stage names"));
+        // Consume names before another dictionary lookup can run Python.
+        for (size_t i = 0; i < count; ++i)
+            coffee_display_ui_text(entries[i], context.stage_labels.names[i], sizeof(context.stage_labels.names[i]));
         coffee_display_ui_text(coffee_display_member(object, "stage_recipe_id"),
             context.stage_labels.recipe_id, sizeof(context.stage_labels.recipe_id));
         context.stage_labels.revision = mp_obj_get_int(coffee_display_member(object, "stage_recipe_revision"));
-        for (size_t i = 0; i < count; ++i)
-            coffee_display_ui_text(entries[i], context.stage_labels.names[i], sizeof(context.stage_labels.names[i]));
     }
     mp_obj_t reason = coffee_display_member(object, "review_stop");
     if (reason != mp_const_none)
         coffee_display_ui_text(reason, context.review_stop, sizeof(context.review_stop));
     mp_obj_t selected = coffee_display_member(object, "inspected_stage");
-    if (selected != mp_const_none) context.inspected_stage_plus_one = mp_obj_get_int(selected) + 1;
+    coffee_display_timeline_t timeline;
+    timeline.inspected_stage = selected == mp_const_none ? -1 : mp_obj_get_int(selected);
     mp_obj_t starts = coffee_display_member(object, "stage_start_ms");
     if (starts != mp_const_none) {
-        size_t count;
-        mp_obj_t *entries;
-        mp_obj_get_array(starts, &count, &entries);
-        int stages = mp_obj_get_int(coffee_display_member(object, "stage_count"));
-        if (stages < 1 || stages > COFFEE_RECIPE_PROFILE_STAGES || count > (size_t)stages)
-            mp_raise_ValueError(MP_ERROR_TEXT("invalid stage count"));
-        context.stage_entries = count;
-        context.stage_count = stages;
-        for (size_t i = 0; i < count; ++i)
-            context.stage_start_ms[i] = mp_obj_get_int(entries[i]);
+        const int stages = mp_obj_get_int(coffee_display_member(object, "stage_count"));
+        coffee_display_stage_times(starts, stages, &context);
         context.stage_end_ms = mp_obj_get_int(coffee_display_member(object, "stage_end_ms"));
     }
-    context.graph_mask = mask == mp_const_none ? 31 : mp_obj_get_int(mask);
-    double span = coffee_ready_number(coffee_display_member(object, "trace_target_s"));
-    double observed = coffee_ready_number(coffee_display_member(object, "trace_observed_span_s"));
-    context.span_ms = isfinite(span) && span > 0 ? span * 1000 : 40000;
-    context.observed_ms = isfinite(observed) && observed >= 0 ? observed * 1000 : 0;
+    timeline.graph_mask = mask == mp_const_none ? -1 : mp_obj_get_int(mask);
+    timeline.span_s = coffee_ready_number(coffee_display_member(object, "trace_target_s"));
+    timeline.observed_s = coffee_ready_number(coffee_display_member(object, "trace_observed_span_s"));
     mp_obj_t dismissed = coffee_display_member(object, "dismissed_result_start_us");
     if (dismissed != mp_const_none) {
         if (mp_obj_is_small_int(dismissed)) context.dismissed_result_start_us = mp_obj_get_int(dismissed);
@@ -694,12 +703,9 @@ static mp_obj_t coffee_uart_display_context(mp_obj_t object) {
                 (byte *)&context.dismissed_result_start_us))
             mp_raise_ValueError(MP_ERROR_TEXT("invalid result identity"));
     }
-    double start = coffee_ready_number(coffee_display_member(object, "bloom_start_s"));
-    double end = coffee_ready_number(coffee_display_member(object, "bloom_end_s"));
-    double pump = coffee_ready_number(coffee_display_member(object, "pump_start_s"));
-    context.bloom_start_ms = isfinite(start) ? start * 1000 : 0;
-    context.bloom_end_ms = isfinite(end) ? end * 1000 : 0;
-    context.pump_start_ms = isfinite(pump) ? pump * 1000 : 0;
+    timeline.bloom_start_s = coffee_ready_number(coffee_display_member(object, "bloom_start_s"));
+    timeline.bloom_end_s = coffee_ready_number(coffee_display_member(object, "bloom_end_s"));
+    timeline.pump_start_s = coffee_ready_number(coffee_display_member(object, "pump_start_s"));
     coffee_display_graph_clear(&context.graph);
     const char *trace_names[] = {"trace", "pump_trace", "pressure_trace", "weight_trace"};
     uint8_t *traces[] = {context.graph.trace, context.graph.pump_trace, context.graph.pressure_trace, context.graph.weight_trace};
@@ -712,7 +718,7 @@ static mp_obj_t coffee_uart_display_context(mp_obj_t object) {
         if (buffer.len != sizes[i]) mp_raise_ValueError(MP_ERROR_TEXT("invalid display trace length"));
         memcpy(traces[i], buffer.buf, sizes[i]);
     }
-    coffee_data_plane_display_context(&context);
+    coffee_data_plane_display_context(&context, &timeline);
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(coffee_uart_display_context_obj, coffee_uart_display_context);

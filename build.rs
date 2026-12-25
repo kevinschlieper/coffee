@@ -172,6 +172,7 @@ const RECORDS: &[(&str, &str)] = &[
     ("display_plan", "PlanPage"),
     ("display_goal", "Goal"),
     ("display_stage_labels", "StageLabels"),
+    ("display_timeline", "DisplayTimeline"),
     ("display_frame", "Frame"),
     ("display_observation", "Observation"),
     ("display_window", "Window"),
