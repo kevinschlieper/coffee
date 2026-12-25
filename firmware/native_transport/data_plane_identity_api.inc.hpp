@@ -26,16 +26,6 @@ extern "C" bool coffee_capture_send(const coffee_capture_record_t *record,
 
 #include "sensor_ingress.hpp"
 
-extern "C" bool coffee_data_plane_pressure_status(
-    coffee_pressure_status_t *status) {
-    if (status == nullptr) return false;
-    portENTER_CRITICAL(&s_lock);
-    *status = s_pressure_status;
-    portEXIT_CRITICAL(&s_lock);
-    coffee_pressure_status_refresh(status, now_us());
-    return true;
-}
-
 extern "C" bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot) {
     if (snapshot == nullptr) return false;
     portENTER_CRITICAL(&s_lock);

@@ -143,8 +143,6 @@ QueueHandle_t s_shot_event_queue = nullptr;
 QueueHandle_t s_shot_job_queue = nullptr;
 ShotRecipes s_recipes;
 PumpOwner s_pump;
-coffee_pump_link_status_t s_pump_link_status = {};
-coffee_pressure_status_t s_pressure_status = {};
 QueueHandle_t s_log_queue = nullptr;
 QueueHandle_t s_ota_queue = nullptr;
 TaskHandle_t s_pump_strength_task = nullptr;
@@ -258,7 +256,7 @@ extern "C" void coffee_start_heap(InternalHeapSample *out) {
 
 extern "C" void coffee_start_initialize() {
     portENTER_CRITICAL(&s_lock);
-    coffee_drive_init(&s_pump, &s_pump_link_status);
+    coffee_drive_start_locked(&s_pump);
     portEXIT_CRITICAL(&s_lock);
 }
 

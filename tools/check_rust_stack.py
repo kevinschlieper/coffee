@@ -232,7 +232,7 @@ DIRECT_IMPORTS = {
     "coffee_record_random", "coffee_record_send",
     "coffee_data_plane_brew_request_snapshot",
     "coffee_data_plane_brew_runtime_snapshot", "coffee_data_plane_snapshot",
-    "coffee_data_plane_pump_strength_status", "coffee_data_plane_pressure_status",
+    "coffee_data_plane_pump_strength_status",
     "coffee_display_recipes_locked",
     "coffee_data_plane_pump_strength_auto_stop_admit",
     "coffee_data_plane_pump_strength_auto_stop_cancel",
@@ -250,7 +250,7 @@ CALLBACKS = {"coffee::display::worker::invoke"}
 CALLBACKS.add("coffee::display::touch::invoke")
 CALLBACKS.update("coffee::pump::port::" + name for name in (
     "create", "attach", "release", "read", "write", "probe",
-    "clock", "pressure", "serial", "power", "selection", "publish", "exchange",
+    "clock", "serial", "power", "selection", "exchange",
 ))
 CALLBACKS.update("coffee::scale::gatt::" + name for name in (
     "request", "characteristics", "descriptors", "subscribe",
@@ -344,14 +344,14 @@ ROOTS = OTA_COMMON | {
     "coffee_brew_runtime_status",
     "coffee_brew_runtime_revocation",
     "coffee_machine_profile_decode",
-    "coffee_drive_status", "coffee_pump_view", "coffee_pump_project",
+    "coffee_drive_status_locked", "coffee_pump_view", "coffee_pump_project",
     "coffee_pump_calibration_valid", "coffee_drive_configure",
     "coffee_observe_input", "coffee_observe_signals", "coffee_panel_sound_locked",
     "coffee_observe_projection", "coffee_observe_drive", "coffee_observe_live",
     "coffee_observe_begin", "coffee_observe_invalidate", "coffee_observe_run",
     "coffee_observe_prepare", "coffee_observe_publish", "coffee_observe_stop", "coffee_observe_flow",
     "coffee_drive_admit", "coffee_drive_cancel", "coffee_drive_telemetry",
-    "coffee_drive_init", "coffee_drive_state",
+    "coffee_drive_start_locked", "coffee_drive_state",
     "coffee_drive_observe_idle", "coffee_drive_worker_created",
     "coffee_identity_bind_locked", "coffee_identity_matches_locked", "coffee_identity_copy_locked",
     "coffee_wake_request_locked",
@@ -436,7 +436,8 @@ ROOTS = OTA_COMMON | {
     "coffee_cycle_scale_drained", "coffee_cycle_pressure_drained",
     "coffee_telemetry_route", "coffee_brew_startup_prime_safe",
     "coffee_brew_steam_input_safe", "coffee_brew_steam_pump_exit_suppressed",
-    "coffee_pump_task", "coffee_pump_link_pending",
+    "coffee_pressure_read_locked", "coffee_data_plane_pressure_status",
+    "coffee_pump_task", "coffee_pump_link_pending_locked",
     PRESSURE, "coffee_pressure_status_refresh",
     "coffee_scale_handoff_push",
 }

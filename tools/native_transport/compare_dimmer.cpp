@@ -41,6 +41,16 @@ static coffee_pump_link_status_t s_pump_link_status;
 static coffee_pressure_status_t s_pressure_status;
 #ifdef REFERENCE
 static unsigned s_status;
+#else
+extern "C" void coffee_slot_lock(bool enter) {
+    if (enter) {portENTER_CRITICAL(nullptr);} else {portEXIT_CRITICAL(nullptr);}
+}
+static void read_pump_publication() {
+    coffee_slot_lock(true);
+    coffee_test_pump_link(&s_pump_link_status,false);
+    coffee_pressure_read_locked(&s_pressure_status);
+    coffee_slot_lock(false);
+}
 #endif
 
 enum Scenario { CALIBRATE, SHOT, IDLE, CHANGE, INTERRUPT, BUSY, RACE, CANCEL, RESET,
@@ -362,6 +372,9 @@ constexpr unsigned waits_per_run = 6;
 void ulTaskNotifyTake(bool, TickType_t timeout) {
     assert(!locked && !run.primed && run.receipts == run.reserves);
     const auto &s = s_pump_strength;
+#ifndef REFERENCE
+    read_pump_publication();
+#endif
     const auto &l = s_pump_link_status;
     const auto &p = s_pressure_status;
     std::printf("%d %d %u %u %u %u %llu %016llx | %u %u %u %u %u %u %u %u %u %u %u %u [%s] [%s] | "
@@ -418,6 +431,10 @@ static void exercise(Scenario scenario, Fault fault, uint8_t selected, uint8_t m
     run.level = 55;
     s_pump_link_status = {};
     s_pressure_status = {};
+#ifndef REFERENCE
+    coffee_test_pressure(&s_pressure_status);
+    coffee_test_pump_link(&s_pump_link_status,true);
+#endif
     auto &s = s_pump_strength;
     coffee_pump_strength_init(&s);
     coffee_pump_strength_worker_available(&s, true, nullptr);
@@ -449,6 +466,7 @@ static void exercise(Scenario scenario, Fault fault, uint8_t selected, uint8_t m
         return (op == COFFEE_DIMMER_WAIT && run.waits == waits_per_run) ? -1 : result;
     };
     coffee_pump_task(&driver);
+    read_pump_publication();
     assert(!run.installed && !expected_bus.live && !expected_device.live && !adc_device.live);
 #endif
     assert(!locked && run.waits == waits_per_run);
@@ -511,6 +529,7 @@ static void test_lifetime(bool *failure, bool reopen) {
         return run.waits == waits_per_run ? -1 : result;
     };
     coffee_pump_task(&driver);
+    read_pump_publication();
     assert(run.waits == waits_per_run && !run.installed && !expected_bus.live);
     if (failure) assert(s_pump_link_status.interface_mode == UART);
 }

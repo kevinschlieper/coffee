@@ -320,7 +320,7 @@ def build_dimmer(binary, root, archive=None, reference=False):
     else:
         # Use the shared publication guard. Keep an instrumented capture
         # sink so the comparison can see every reservation and receipt.
-        extra = rust_link_args(feature="record-host", discard_unused=True)
+        extra = rust_link_args(feature="dimmer-host", discard_unused=True)
     subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O2",
                     "-ffp-contract=off", "-I", native, "-I", tests / "port",
                     tests / "compare_dimmer.cpp", *extra, "-o", binary],

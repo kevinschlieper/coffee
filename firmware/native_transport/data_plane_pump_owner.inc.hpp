@@ -20,12 +20,6 @@ extern "C" void pump_power_sample(coffee_pump_power_t *sample) {
             sizeof(sample->ts), kPumpPowerI2cFrequencyHz)) sample->flags |= COFFEE_PUMP_POWER_DIAG_TS_VALID;
 }
 
-extern "C" void pump_link_publish(const coffee_pump_link_status_t *link) {
-    portENTER_CRITICAL(&s_lock);
-    s_pump_link_status = *link;
-    portEXIT_CRITICAL(&s_lock);
-}
-
 // UNKNOWN reads a preference. A missing key (-1) and a failed read (-2)
 // are distinct. A write returns a boolean only after the NVS commit.
 extern "C" int32_t pump_preference(uint8_t requested) {
@@ -101,14 +95,6 @@ extern "C" coffee_pressure_io_result_t pump_pressure_read_conversion(
         output, 3, kPressureI2cResponseTimeoutMs);
 }
 
-extern "C" void pump_pressure_publish(const coffee_pressure_status_t *status,
-                           const coffee_pressure_event_t *event) {
-    portENTER_CRITICAL(&s_lock);
-    s_pressure_status = *status;
-    portEXIT_CRITICAL(&s_lock);
-    if (event != nullptr) (void)coffee_data_plane_pressure_event(event);
-}
-
 TickType_t pump_timeout(uint64_t micros) {
     if (micros == UINT64_MAX) return portMAX_DELAY;
     if (micros == 0) return 0;
@@ -139,6 +125,6 @@ extern "C" uint64_t pump_clock() { return now_us(); }
 
 constexpr coffee_pump_driver_t s_port_driver = {
     pump_port_driver(), pump_pressure_start_conversion, pump_pressure_read_conversion,
-    pump_pressure_publish, pump_clock, pump_uart, pump_preference, pump_power_sample,
-    pump_link_publish, pump_exchange,
+    pump_clock, pump_uart, pump_preference, pump_power_sample,
+    pump_exchange,
 };

@@ -198,7 +198,10 @@ typedef struct {
 } coffee_pump_link_status_t;
 
 #ifdef __cplusplus
-extern "C" void coffee_pump_link_pending(coffee_pump_link_status_t *link);
+extern "C" void coffee_pump_link_pending_locked();
+#ifndef ESP_PLATFORM
+extern "C" void coffee_test_pump_link(coffee_pump_link_status_t *, bool seed);
+#endif
 #endif
 
 typedef struct {

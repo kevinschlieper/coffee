@@ -38,16 +38,16 @@ PUMP_TABLE = (
     "coffee_bus_create", "coffee_bus_attach", "coffee_bus_remove", "coffee_bus_destroy",
     "coffee_bus_reset_pins", "coffee_bus_read", "coffee_bus_write", "coffee_bus_probe",
     0x103, "pump_pressure_start_conversion", "pump_pressure_read_conversion",
-    "pump_pressure_publish", "pump_clock", "pump_uart", "pump_preference",
-    "pump_power_sample", "pump_link_publish", "pump_exchange",
+    "pump_clock", "pump_uart", "pump_preference",
+    "pump_power_sample", "pump_exchange",
 )
 PUMP_CALLBACKS = {
     "coffee::pump::port::" + key: {PUMP_TABLE[slot] for slot in slots}
     for key, slots in (
         ("create", [0]), ("attach", [1]), ("release", [2, 3, 4]), ("read", [5]),
-        ("write", [6]), ("probe", [7]), ("pressure", [11]), ("clock", [12]),
-        ("serial", [13]), ("selection", [14]), ("power", [15]),
-        ("publish", [16]), ("exchange", [17]),
+        ("write", [6]), ("probe", [7]), ("clock", [11]),
+        ("serial", [12]), ("selection", [13]), ("power", [14]),
+        ("exchange", [15]),
     )
 }
 PUMP_CALLBACKS[xt.PRESSURE] = set(PUMP_TABLE[9:11])
@@ -104,7 +104,7 @@ LAUNCHERS = {f"coffee_start_{operation}": f"coffee_{worker}_task" for operation,
     ("storage", "storage"), ("reader", "telemetry"), ("touch", "touch"),
     ("display", "display"), ("pump", "pump"),
 )}
-CLIENTS = {"coffee_data_plane_start_error", "coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
+CLIENTS = {"coffee_data_plane_pressure_status", "coffee_data_plane_start_error", "coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
            "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
            "coffee_uart_copy_current_stop_input",
            "coffee_data_plane_control_owner_wait", "coffee_data_plane_control_owner_wake",
@@ -504,6 +504,7 @@ def verify(rust):
     for name, required in (
             (PREPARE_ROWS, {"coffee_slot_lock", "coffee_slot_alloc", "coffee_slot_free"}),
             (ROLLBACK_ROWS, {"coffee_slot_lock", "coffee_slot_free"}),
+            ("coffee_data_plane_pressure_status", {"coffee_slot_lock", "coffee_slot_clock"}),
             ("coffee_data_plane_start_error", {"coffee_slot_lock"}),
             ("coffee_data_plane_resource_submit", {"coffee_slot_lock"}),
             ("coffee_data_plane_flow_debug_capture_status", {"coffee_slot_lock"}),
@@ -888,7 +889,7 @@ def verify(rust):
     guarded = {graph[pc]["name"] for pc in reachable(prime)}
     if not {"coffee_brew_enter", "coffee_brew_leave"} <= guarded:
         raise ValueError("unverified pump priming path")
-    required = {*PUMP_CALLBACKS, "i2c_master_transmit", "i2c_master_transmit_receive",
+    required = {*PUMP_CALLBACKS, "coffee_slot_lock", "coffee_sensor_send_pressure", "i2c_master_transmit", "i2c_master_transmit_receive",
                 "i2c_master_receive", "i2c_del_master_bus", "uart_driver_delete", "nvs_commit"}
     if missing := required - {graph[pc]["name"] for pc in pump}:
         raise ValueError(f"missing pump owner calls to {sorted(missing)}")

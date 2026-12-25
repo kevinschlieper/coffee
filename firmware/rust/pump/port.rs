@@ -1,6 +1,7 @@
 //! One task owns both transports on the shared pins. Only commands and
 //! detached readings cross the board boundary.
 mod dimmer;
+pub(super) mod readings;
 mod startup;
 mod worker;
 
@@ -63,21 +64,17 @@ type Clock = extern "C" fn() -> u64;
 type Uart = extern "C" fn(u8, *const u8, u32) -> i32;
 type Selection = extern "C" fn(u8) -> i32;
 type Power = extern "C" fn(&mut PumpPower);
-type Publish = extern "C" fn(&Link);
 type Exchange = extern "C" fn(u8, &mut PumpTurn) -> i32;
-type Pressure = extern "C" fn(&Status, Option<&Event>);
 
 #[repr(C)]
 pub struct Driver {
     bus: BusDriver,
     start: unsafe extern "C" fn(Context) -> i32,
     receive: unsafe extern "C" fn(Context, *mut u8) -> i32,
-    pressure: Pressure,
     clock: Clock,
     uart: Uart,
     selection: Selection,
     power: Power,
-    publish: Publish,
     exchange: Exchange,
 }
 
@@ -234,18 +231,9 @@ extern "C" fn power(f: Power, sample: &mut PumpPower) {
     f(sample)
 }
 #[inline(never)]
-extern "C" fn publish(f: Publish, link: &Link) {
-    f(link)
-}
-#[inline(never)]
 extern "C" fn exchange(f: Exchange, op: u8, turn: &mut PumpTurn) -> i32 {
     f(op, turn)
 }
-#[inline(never)]
-extern "C" fn pressure(f: Pressure, status: &Status, event: Option<&Event>) {
-    f(status, event)
-}
-
 struct Buffers {
     turn: PumpTurn,
     link: Link,
@@ -263,7 +251,24 @@ unsafe impl Sync for Slot {}
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static SLOT: Slot = Slot(UnsafeCell::new(MaybeUninit::uninit()));
 
-#[unsafe(no_mangle)]
+// Only the firmware and the worker replay link the task entry. Unit
+// libraries for storage and codec tests have no sensor queue or task lock.
+#[cfg_attr(
+    any(
+        target_arch = "xtensa",
+        feature = "dimmer-host",
+        feature = "machine-host"
+    ),
+    unsafe(no_mangle)
+)]
+#[cfg_attr(
+    not(any(
+        target_arch = "xtensa",
+        feature = "dimmer-host",
+        feature = "machine-host"
+    )),
+    allow(dead_code)
+)]
 pub extern "C" fn coffee_pump_task(driver: &Driver) {
     if ACTIVE.swap(true, Ordering::Acquire) {
         return;
@@ -334,7 +339,7 @@ impl Pump<'_> {
     }
 
     fn publish(&self) {
-        publish(self.driver.publish, &self.io.link);
+        readings::link(&self.io.link);
     }
 
     fn sample(&mut self) {
@@ -360,8 +365,7 @@ impl Pump<'_> {
         // SAFETY: all three required outputs are supplied. Acquisition
         // initializes both records on every such call.
         unsafe {
-            pressure(
-                self.driver.pressure,
+            readings::sample(
                 b.status.assume_init_ref(),
                 emitted.then(|| b.event.assume_init_ref()),
             );

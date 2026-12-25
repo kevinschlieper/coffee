@@ -85,43 +85,19 @@ impl Default for Event {
     }
 }
 
-#[derive(Default, Clone, Copy)]
-#[repr(C)]
-struct I2cDiagnostics {
-    last_error_us: u64,
-    start_errors: u32,
-    read_errors: u32,
-    last_error_code: i32,
-    last_operation: u8,
-}
+pub(crate) use crate::snapshots::{
+    PressureDiagnostics as I2cDiagnostics, PressureStatus as Status,
+};
 
-#[derive(Default, Clone, Copy)]
-#[repr(C)]
-pub struct Status {
-    state: u8,
-    bus_available: u8,
-    connected: u8,
-    pub(crate) sample_valid: u8,
-    pub(crate) sample_fresh: u8,
-    has_sample: u8,
-    has_filtered_pressure: u8,
-    reserved: u8,
-    sequence: u32,
-    pub(crate) sample_sequence: u32,
-    generation: u32,
-    quality_flags: u32,
-    sample_age_ms: u32,
-    pub(crate) received_us: u64,
-    quality_received_us: u64,
-    adc_code: i16,
-    calibration_version: u16,
-    sensor_voltage_uv: i32,
-    raw_pressure_millibar: i32,
-    pub(crate) filtered_pressure_millibar: i32,
-    consecutive_errors: u32,
-    last_reason: u8,
-    reserved2: [u8; 3],
-    i2c: I2cDiagnostics,
+impl Default for I2cDiagnostics {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+impl Default for Status {
+    fn default() -> Self {
+        Self::EMPTY
+    }
 }
 
 #[derive(Default)]

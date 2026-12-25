@@ -574,7 +574,6 @@ ShotRecipes s_recipes;
 #include "coffee_text.h"
 static PumpOwner s_pump;
 static BrewObservationOwner s_brew_observations;
-coffee_pressure_status_t s_pressure_status = {};
 static int queue_token = 0;
 QueueHandle_t s_shot_event_queue = &queue_token;
 coffee_data_plane_status_t s_status = {};
@@ -641,7 +640,6 @@ static void reset_fixture() {
     s_recipes.seed_status() = {};
     coffee_identity_bind_locked(nullptr, nullptr, nullptr, nullptr, nullptr);
     coffee_pump_strength_init(&s_pump.state);
-    s_pressure_status = {};
     coffee_pump_strength_worker_available(&s_pump.state, true, nullptr);
     s_pump.stop = {};
     coffee_event_reset();
@@ -2424,7 +2422,6 @@ uint32_t control_owner_wake_calls = 0;
 extern "C" void coffee_data_plane_control_owner_wake(void) {
     ++control_owner_wake_calls;
 }
-coffee_pressure_status_t s_pressure_status = {};
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
 ShotRecipes s_recipes;

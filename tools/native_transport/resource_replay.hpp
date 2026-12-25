@@ -147,7 +147,7 @@ extern "C" void coffee_startup_diagnostics_started() { assert(!published_workers
 extern "C" void coffee_startup_diagnostics_flush() {}
 extern "C" void coffee_start_initialize() {
     portENTER_CRITICAL(&s_lock);
-    coffee_drive_init(&s_pump, &s_pump_link_status);
+    coffee_drive_start_locked(&s_pump);
     portEXIT_CRITICAL(&s_lock);
 }
 extern "C" bool coffee_start_capture_lock() { return true; }

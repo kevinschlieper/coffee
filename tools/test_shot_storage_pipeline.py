@@ -1848,7 +1848,6 @@ static coffee_brew_input_t s_brew_input = {};
 static coffee_brew_pump_measurements_t s_brew_pump_measurements = {};
 coffee_pressure_status_t s_pressure_status = {};
 [[maybe_unused]] static PumpOwner s_pump;
-coffee_pump_link_status_t s_pump_link_status = {};
 static uint32_t s_test_critical_exits = 0U;
 static uint32_t s_test_stale_measurement_exit = 0U;
 static bool s_test_bump_measurement_on_exit = false;
@@ -3148,6 +3147,7 @@ static bool live_summary_publication_case(bool flow_enabled_first,
     s_pressure_status.sample_fresh = 1;
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.filtered_pressure_millibar = 1000;
+    coffee_test_pressure(&s_pressure_status);
     coffee_pump_strength_init(&s_pump.state);
     coffee_pump_strength_worker_available(&s_pump.state, true, nullptr);
     coffee_pump_flow_learning_state_default(&s_pump.state.flow_settings,
@@ -3231,6 +3231,7 @@ static bool live_summary_publication_case(bool flow_enabled_first,
     g_now_us = 1100000;
     s_pressure_status.sample_sequence = 1;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     if (s_status.shot_live.phase != COFFEE_SHOT_LIVE_MACHINE ||
         s_status.shot_live.start_monotonic_us != 800100 ||
@@ -3242,12 +3243,14 @@ static bool live_summary_publication_case(bool flow_enabled_first,
     g_now_us = 1200000;
     s_pressure_status.sample_sequence = 2;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     live_scale_sample(&state.shot_recorder, address, ++sequence, 1300000,
                       50, 30);
     g_now_us = 1300000;
     s_pressure_status.sample_sequence = 3;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     const uint8_t before_epoch_change = s_pump.state.desired_percent;
     if (!s_pump.state.shot_active || s_pump.state.active_override ||
@@ -3273,6 +3276,7 @@ static bool live_summary_publication_case(bool flow_enabled_first,
     g_now_us = 1350000;
     s_pressure_status.sample_sequence = 4;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     coffee_shot_live_summary_t tare_summary = {};
     coffee_shot_stop_scale_sample_t tare_sample = {};
@@ -3295,6 +3299,7 @@ static bool live_summary_publication_case(bool flow_enabled_first,
     g_now_us = 1400000;
     s_pressure_status.sample_sequence = 5;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     coffee_shot_live_summary_t invalidated_summary = {};
     coffee_shot_stop_scale_sample_t invalidated_sample = {};
@@ -3665,6 +3670,7 @@ static bool auto_stop_handoff_publication_case(bool lifecycle_mismatch) {
     s_pressure_status.sample_fresh = 1;
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.filtered_pressure_millibar = 1000;
+    coffee_test_pressure(&s_pressure_status);
     s_pump.stop = {};
     s_brew_observations = BrewObservationOwner{};
     s_brew_input = {};
@@ -3729,6 +3735,7 @@ static bool auto_stop_handoff_publication_case(bool lifecycle_mismatch) {
     g_now_us = 1100000;
     s_pressure_status.sample_sequence = 1;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     coffee_shot_live_summary_t started = {};
     state.shot_recorder.live_summary(&started);
@@ -3744,12 +3751,14 @@ static bool auto_stop_handoff_publication_case(bool lifecycle_mismatch) {
     g_now_us = 1200000;
     s_pressure_status.sample_sequence = 2;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     live_scale_sample(&state.shot_recorder, address, ++sequence, 1300000,
                       50, 30);
     g_now_us = 1300000;
     s_pressure_status.sample_sequence = 3;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     const uint8_t held_percent = s_pump.state.desired_percent;
     g_now_us = 1310000;
@@ -4033,6 +4042,7 @@ static bool flow_handback_publication_case() {
     s_pressure_status.sample_fresh = 1;
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.filtered_pressure_millibar = 1000;
+    coffee_test_pressure(&s_pressure_status);
     if (!coffee_data_plane_pump_flow_configure(true, 0,
             s_pump.state.flow_revision) ||
         !coffee_data_plane_pump_strength_override(40, nullptr,
@@ -4042,6 +4052,7 @@ static bool flow_handback_publication_case() {
     g_now_us = 1100000;
     s_pressure_status.sample_sequence = 1;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     if (s_pump.state.desired_percent != 40 ||
         !s_pump.state.flow.observed_valid) {
@@ -4058,12 +4069,14 @@ static bool flow_handback_publication_case() {
     g_now_us = 1200000;
     s_pressure_status.sample_sequence = 2;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     live_scale_sample(&state.shot_recorder, address, ++sequence, 1300000,
                       50, 30);
     g_now_us = 1300000;
     s_pressure_status.sample_sequence = 3;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     if (s_pump.state.desired_percent != 40) return false;
 
@@ -4073,6 +4086,7 @@ static bool flow_handback_publication_case() {
     g_now_us = 1350000;
     s_pressure_status.sample_sequence = 4;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     if (!s_pump.state.active_override ||
         s_pump.state.desired_percent != 20) return false;
@@ -4087,6 +4101,7 @@ static bool flow_handback_publication_case() {
     g_now_us = 1450000;
     s_pressure_status.sample_sequence = 5;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_shot_live_status(&state);
     if (s_pump.state.desired_percent != 20 ||
         s_pump.state.flow.last_control_us != 1350000U) {
@@ -4098,6 +4113,7 @@ static bool flow_handback_publication_case() {
     g_now_us = 1650000;
     s_pressure_status.sample_sequence = 6;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     if (s_pump.state.desired_percent != 20 ||
         s_pump.state.flow.ramp_complete ||
@@ -4299,6 +4315,7 @@ static bool native_preinfusion_flow_case() {
         s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.received_us = 1000000;
     s_pressure_status.filtered_pressure_millibar = 2000;
+    coffee_test_pressure(&s_pressure_status);
     s_control_now_us = 1000000;
     g_now_us = 1000000;
     state.shot_recorder.native_start(1000000);
@@ -4326,6 +4343,7 @@ static bool native_preinfusion_flow_case() {
         ++s_pressure_status.sample_sequence;
         s_pressure_status.filtered_pressure_millibar = at < 1500000 ? 2000 :
             at < 7600000 ? 4000 : at < 7900000 ? 6000 : 7000;
+        coffee_test_pressure(&s_pressure_status);
         live_scale_sample(&state.shot_recorder, address, ++sequence, at,
             at < 7500000 ? 0 : static_cast<int32_t>((at - 7500000) / 10000));
         publish_and_brew_step(&state);
@@ -4401,6 +4419,7 @@ static bool preinfusion_dataplane_control_composition_case(
     s_pressure_status.sample_fresh = 1;
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.filtered_pressure_millibar = 2500;
+    coffee_test_pressure(&s_pressure_status);
     memset(&s_recipes.seed_selected().recipe, 0, sizeof(s_recipes.seed_selected().recipe));
     snprintf(s_recipes.seed_selected().recipe.id, sizeof(s_recipes.seed_selected().recipe.id), "bloom-e2e");
     snprintf(s_recipes.seed_selected().recipe.name, sizeof(s_recipes.seed_selected().recipe.name), "Bloom E2E");
@@ -4441,6 +4460,7 @@ static bool preinfusion_dataplane_control_composition_case(
         live_scale_sample(&state.shot_recorder, address, ++scale_sequence,
                           at, 0);
     s_pressure_status.received_us = 1300000U;
+    coffee_test_pressure(&s_pressure_status);
     s_control_now_us = 1400000U;
     if (!parse_gicar_cycle_at(&state, true, 1400000U)) return false;
     g_now_us = 1400000U;
@@ -4498,6 +4518,7 @@ static bool preinfusion_dataplane_control_composition_case(
     }
 
     s_pressure_status.filtered_pressure_millibar = 3000;
+    coffee_test_pressure(&s_pressure_status);
     g_now_us = 1600000U;
     s_control_now_us = g_now_us;
     state.shot_recorder.live_summary(&live);
@@ -4540,6 +4561,7 @@ static bool preinfusion_dataplane_control_composition_case(
 
     s_pressure_status.sample_valid = 0;
     s_pressure_status.sample_fresh = 0;
+    coffee_test_pressure(&s_pressure_status);
     if (!parse_gicar_cycle_at(&state, false, 2090000U)) return false;
     const bool normal_input_processed = process_lcc_control_record(
         &state, boundary == ORIGINAL_PUMP_ON, boundary != ORIGINAL_STOP,
@@ -4617,6 +4639,7 @@ static bool preinfusion_dataplane_control_composition_case(
     s_pressure_status.sample_fresh = 1;
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     live_scale_sample(&state.shot_recorder, address, ++scale_sequence,
                       2300000U, 55);
@@ -4626,6 +4649,7 @@ static bool preinfusion_dataplane_control_composition_case(
     s_pressure_status.sample_fresh = 1;
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     state.shot_recorder.live_summary(&live);
     fprintf(stderr, "preinf-step 6 onset=%u onsetus=%llu last=%llu\n",
@@ -4641,6 +4665,7 @@ static bool preinfusion_dataplane_control_composition_case(
     s_pressure_status.sample_fresh = 1;
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     fprintf(stderr, "preinf-step 7 last=%llu\n",
         (unsigned long long)s_pump.state.flow.last_control_us);
@@ -4656,6 +4681,7 @@ static bool preinfusion_dataplane_control_composition_case(
     s_pressure_status.sample_fresh = 1;
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.received_us = g_now_us;
+    coffee_test_pressure(&s_pressure_status);
     publish_and_brew_step(&state);
     fprintf(stderr, "preinf-step 8 last=%llu reason=%u target=%u\n",
         (unsigned long long)s_pump.state.flow.last_control_us,
@@ -4680,6 +4706,7 @@ static bool preinfusion_dataplane_control_composition_case(
     s_pressure_status.sample_fresh = 0;
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.filtered_pressure_millibar = 2500;
+    coffee_test_pressure(&s_pressure_status);
     memset(&s_recipes.seed_selected().recipe, 0, sizeof(s_recipes.seed_selected().recipe));
     snprintf(s_recipes.seed_selected().recipe.id, sizeof(s_recipes.seed_selected().recipe.id), "bloom-failure");
     snprintf(s_recipes.seed_selected().recipe.name, sizeof(s_recipes.seed_selected().recipe.name),
@@ -4700,6 +4727,7 @@ static bool preinfusion_dataplane_control_composition_case(
     s_control_now_us = 4000000U;
     if (!parse_gicar_cycle_at(&failure_state, false, 4000000U)) return false;
     s_pressure_status.received_us = 4000000U;
+    coffee_test_pressure(&s_pressure_status);
     s_control_now_us = 4100000U;
     const bool failure_start_parsed =
         parse_gicar_cycle_at(&failure_state, true, 4100000U);
@@ -6311,6 +6339,26 @@ int main(int argc, char **argv) {
         assert(idle_manual_handoff_case(true));
         assert(shot_query_owner_notification_case());
         return 0;
+    }
+    // Reading a published sample must compute freshness at read time.
+    // The owner retains the reading even once the stale deadline passes.
+    {
+        const auto saved = g_now_us;
+        coffee_pressure_status_t value = {};
+        value.has_sample = value.sample_valid = value.connected = 1;
+        value.received_us = g_now_us;
+        value.filtered_pressure_millibar = 1372;
+        coffee_test_pressure(&value);
+        value = {};
+        g_now_us += 500000;
+        assert(coffee_data_plane_pressure_status(&value) && value.sample_fresh &&
+               value.sample_age_ms == 500 && value.filtered_pressure_millibar == 1372);
+        ++g_now_us;
+        assert(coffee_data_plane_pressure_status(&value) && !value.sample_fresh &&
+               value.received_us == saved && value.filtered_pressure_millibar == 1372);
+        g_now_us = saved;
+        value = {};
+        coffee_test_pressure(&value);
     }
     coffee_data_plane_set_identity("runtime-carry", "profile-carry", "firmware-carry", "transport-carry");
     if (argc == 3) {

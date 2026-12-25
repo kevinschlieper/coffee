@@ -20,8 +20,7 @@ extern "C" bool coffee_data_plane_pump_strength_status(
     coffee_pump_strength_status_t *status) {
     if (status == nullptr) return false;
     portENTER_CRITICAL(&s_lock);
-    coffee_drive_status(&s_pump, status);
-    status->link = s_pump_link_status;
+    coffee_drive_status_locked(&s_pump, status);
     portEXIT_CRITICAL(&s_lock);
     return true;
 }
@@ -38,7 +37,7 @@ extern "C" bool coffee_data_plane_pump_interface_select(
     request.revision = expected_idle_generation;
     accepted = machine_idle && coffee_drive_command(
         &s_pump, COFFEE_DRIVE_QUEUE_INTERFACE, &request);
-    if (accepted) coffee_pump_link_pending(&s_pump_link_status);
+    if (accepted) coffee_pump_link_pending_locked();
     portEXIT_CRITICAL(&s_lock);
     if (accepted) pump_strength_notify_worker();
     return accepted;

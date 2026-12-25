@@ -381,12 +381,18 @@ public:
 };
 static_assert(sizeof(PumpOwner) == 1288, "pump owner layout");
 extern "C" {
+void coffee_drive_start_locked(PumpOwner *);
+void coffee_drive_status_locked(const PumpOwner *, coffee_pump_strength_status_t *);
+#ifndef ESP_PLATFORM
 void coffee_drive_init(PumpOwner *, coffee_pump_link_status_t *);
+#endif
 bool coffee_drive_worker_created(PumpOwner *, bool);
 bool coffee_identity_bind_locked(PumpOwner *, const char *runtime,
     const char *profile, const char *firmware, const char *transport);
 const coffee_pump_strength_state_t *coffee_drive_state(const PumpOwner *);
+#ifndef ESP_PLATFORM
 void coffee_drive_status(const PumpOwner *, coffee_pump_strength_status_t *);
+#endif
 bool coffee_drive_command(PumpOwner *, uint8_t, const coffee_drive_request_t *,
     coffee_drive_effects_t * = nullptr);
 bool coffee_drive_configure(PumpOwner *, uint32_t, const coffee_pump_flow_settings_t *,

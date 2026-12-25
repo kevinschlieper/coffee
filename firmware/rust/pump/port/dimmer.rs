@@ -81,8 +81,7 @@ impl Link {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_link_pending(link: &mut Link) {
+pub(super) fn pending(link: &mut Link) {
     link.clear(link.interface_mode != I2C);
     link.error(b"");
     link.interface_transition_pending = 1;

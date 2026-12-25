@@ -16,7 +16,7 @@ void publish_shot_live_status(TelemetryState *state) {
         scale_sample.valid ? now_us() : 0U;
 
     portENTER_CRITICAL(&s_lock);
-    pressure = s_pressure_status;
+    coffee_pressure_read_locked(&pressure);
     auto run = s_brew_observations.drive_run_locked();
     run.observing = state->cycle->run.run_active;
     run.observed_generation = state->cycle->run.run_generation;

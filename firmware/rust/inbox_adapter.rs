@@ -122,8 +122,11 @@ pub(crate) mod queue {
         event.is_some_and(submit::scale)
     }
 
+    #[inline(never)]
     #[unsafe(no_mangle)]
-    extern "C" fn coffee_data_plane_pressure_event(event: Option<&PressureEvent>) -> bool {
+    pub(crate) extern "C" fn coffee_data_plane_pressure_event(
+        event: Option<&PressureEvent>,
+    ) -> bool {
         event.is_some_and(submit::pressure)
     }
 }

@@ -545,11 +545,13 @@ int main() {
     s_pump_link_status.i2c_version_transfer_result = 0x107;
     s_pump_link_status.i2c_address_probe_result_valid = 1;
     s_pump_link_status.i2c_address_probe_result = 0x105;
+    coffee_test_pump_link(&s_pump_link_status, true);
     const uint32_t idle_generation = s_pump.state.idle_generation;
 
     assert(coffee_data_plane_pump_interface_select(
         COFFEE_PUMP_INTERFACE_I2C, idle_generation));
     assert(worker_notifications == 1);
+    coffee_test_pump_link(&s_pump_link_status, false);
     assert(s_pump.state.interface_request_pending &&
            s_pump.state.interface_request_mode == COFFEE_PUMP_INTERFACE_I2C &&
            s_pump_link_status.interface_transition_pending);
@@ -570,7 +572,6 @@ int main() {
     assert(coffee_pump_strength_interface_take(&s_pump.state, &mode) == 1 &&
            mode == COFFEE_PUMP_INTERFACE_I2C);
     coffee_pump_strength_interface_finish(&s_pump.state);
-    s_pump_link_status.interface_transition_pending = 0;
 
     s_pump.state.shot_active = 1;
     s_status.shot_live.phase = 1;
@@ -5581,7 +5582,6 @@ extern "C" bool coffee_ble_output_stop_snapshot(
 int s_lock = 0;
 coffee_data_plane_status_t s_status = {};
 BrewObservationOwner s_brew_observations = {};
-coffee_pressure_status_t s_pressure_status = {};
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
 ShotRecipes s_recipes;

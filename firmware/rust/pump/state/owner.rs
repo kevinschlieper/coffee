@@ -24,6 +24,13 @@ pub(crate) struct Owner {
 const _: () = assert!(size_of::<Owner>() == 1288 && align_of::<Owner>() <= 8);
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_drive_start_locked(owner: &mut Owner) {
+    // SAFETY: initialization runs under the publication lock.
+    unsafe { port::readings::with_link(|link| owner.initialize(link)) }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
 extern "C" fn coffee_drive_init(owner: &mut Owner, link: &mut crate::snapshots::Link) {
     owner.initialize(link);
 }
@@ -83,6 +90,15 @@ extern "C" fn coffee_drive_state(owner: &Owner) -> &State {
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_drive_status_locked(owner: &Owner, out: &mut MaybeUninit<PumpStatus>) {
+    coffee_drive_status(owner, out);
+    // SAFETY: projection has fully initialized the output. The same
+    // lock covers the drive and the last published hardware reading.
+    unsafe {
+        port::readings::with_link(|link| out.assume_init_mut().link = *link);
+    }
+}
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 extern "C" fn coffee_drive_status(owner: &Owner, dest: &mut MaybeUninit<PumpStatus>) {
     projection::coffee_pump_status(&owner.drive, dest);
     // The full output has just been initialized by the common projection.

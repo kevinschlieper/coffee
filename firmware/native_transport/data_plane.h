@@ -911,6 +911,10 @@ bool coffee_data_plane_stop_learning_completion(uint32_t expected_sequence,
     coffee_shot_completed_summary_t *summary);
 bool coffee_data_plane_scale_event(const coffee_shot_scale_event_t *event);
 bool coffee_data_plane_pressure_event(const coffee_pressure_event_t *event);
+void coffee_pressure_read_locked(coffee_pressure_status_t *out);
+#ifndef ESP_PLATFORM
+void coffee_test_pressure(const coffee_pressure_status_t *status);
+#endif
 bool coffee_data_plane_pressure_status(coffee_pressure_status_t *status);
 void coffee_rotation_machine_locked(coffee_machine_snapshot_t *snapshot);
 bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot);
