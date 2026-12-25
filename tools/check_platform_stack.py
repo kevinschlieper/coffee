@@ -1030,13 +1030,16 @@ def verify(rust):
     # callback no longer owns either transition.
     touch_calls = {child for pc in inputs if pc in rust["functions"]
                    for child in graph[pc]["callees"]}
-    for name in ("coffee_touch_store_locked", "coffee_rotation_poll_locked"):
+    for name in ("<coffee::display::touch::History>::push",
+                 "<coffee::display::rotation::Rotation>::poll"):
         if not any(pc in touch_calls and fn["name"] == name for pc, fn in rust["functions"].items()):
             raise ValueError(f"missing touch call to {name}")
     for entry, drivers in (("coffee_touch_task", {"coffee_slot_lock", "coffee_slot_clock",
                             "coffee_data_plane_control_owner_wake_ui"}),
-                           ("coffee_data_plane_touch_events", {"coffee_slot_lock"}),
-                           ("coffee_data_plane_display_rotation_request", {"coffee_slot_lock", "coffee_touch_signal"})):
+                           ("coffee_data_plane_touch_events", {"coffee_slot_lock",
+                               "<coffee::display::touch::History>::read"}),
+                           ("coffee_data_plane_display_rotation_request", {"coffee_slot_lock", "coffee_touch_signal",
+                               "<coffee::display::rotation::Rotation>::request"})):
         called = reachable([roots[entry]["address"]])
         if missing := drivers - {graph[pc]["name"] for pc in called}:
             raise ValueError(f"missing {entry} paths to {sorted(missing)}")
@@ -1135,7 +1138,8 @@ def verify(rust):
                 "coffee_display_capture_lock", "coffee_display_capture_unlock",
                 "coffee::display::rotation_adapter::open",
                 "coffee_touch_signal",
-                "coffee_rotation_begin_locked", "coffee_rotation_complete_locked",
+                "<coffee::display::rotation::Rotation>::begin",
+                "<coffee::display::rotation::Rotation>::complete",
                 "coffee_display_querying_here", "coffee_display_utc", "coffee_display_next",
                 "coffee::display::model::initialize", "coffee_display_wall",
                 "coffee_display_refresh", "coffee_data_plane_snapshot",

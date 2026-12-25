@@ -184,6 +184,7 @@ impl Rotation {
             self.applying.is_some() || self.view.geometry.rotation != self.view.requested.rotation;
     }
 
+    #[inline(never)]
     pub(super) fn request(&mut self, rotation: u8, started: bool) -> bool {
         if !started || rotation >= ROTATION_COUNT {
             return false;
@@ -197,6 +198,7 @@ impl Rotation {
         true
     }
 
+    #[inline(never)]
     pub(super) fn poll(&mut self) -> Sampling {
         // The touch worker calls this even if it started after admission.
         // Keep its acknowledgement until it actually sees the release.
@@ -210,6 +212,7 @@ impl Rotation {
         }
     }
 
+    #[inline(never)]
     pub(super) fn begin(&mut self, token: Token, touch: bool) -> bool {
         if self.applying.is_some()
             || !self.view.pending
@@ -222,6 +225,7 @@ impl Rotation {
         true
     }
 
+    #[inline(never)]
     pub(super) fn complete(&mut self, token: Token, succeeded: bool) -> bool {
         if self.applying != Some(token) {
             return false;
@@ -237,5 +241,49 @@ impl Rotation {
         }
         self.reconcile();
         true
+    }
+}
+
+// Only one lock protects both the physical geometry and its touch history.
+// A rotation that loses its token cannot invalidate newer input.
+pub(super) struct Input {
+    pub(super) rotation: Rotation,
+    pub(super) history: super::touch::History,
+}
+
+impl Input {
+    pub(super) const NEW: Self = Self {
+        rotation: Rotation::NEW,
+        history: super::touch::History::NEW,
+    };
+
+    pub(super) fn request(&mut self, rotation: u8, started: bool) -> Disposition {
+        let accepted = self.rotation.request(rotation, started);
+        self.rotation.disposition(accepted)
+    }
+
+    pub(super) fn finish(&mut self, token: Token, succeeded: bool) -> (Disposition, u32) {
+        let accepted = self.rotation.complete(token, succeeded);
+        if accepted && succeeded {
+            self.history.discard();
+        }
+        (
+            self.rotation.disposition(accepted),
+            self.rotation.snapshot().geometry.generation,
+        )
+    }
+
+    pub(super) fn store(&mut self, event: &crate::snapshots::TouchEvent) -> bool {
+        self.history.push(event, self.rotation.snapshot().geometry)
+    }
+
+    pub(super) fn read(
+        &self,
+        after: u32,
+        limit: u8,
+        batch: &mut crate::snapshots::TouchBatch,
+    ) -> bool {
+        self.history
+            .read(after, limit, self.rotation.snapshot().geometry, batch)
     }
 }

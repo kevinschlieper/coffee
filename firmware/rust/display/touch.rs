@@ -90,6 +90,7 @@ impl History {
         self.overwritten = 0;
     }
 
+    #[inline(never)]
     pub(super) fn push(&mut self, event: &TouchEvent, geometry: Geometry) -> bool {
         if self.newest >= u32::MAX - 1 {
             return false;
@@ -110,6 +111,7 @@ impl History {
         true
     }
 
+    #[inline(never)]
     pub(super) fn read(
         &self,
         after: u32,

@@ -1,107 +1,70 @@
 //! The data-plane lock protects rotation and touch publication.
 //! Return only detached copies. No driver call may overlap a loan.
-use super::rotation::{Disposition, Rotation, Sampling, Token, View};
-use super::touch::History;
+use super::rotation::{Disposition, Input, Sampling, Token, View};
 use crate::snapshots::{TouchBatch, TouchEvent};
 use core::{cell::UnsafeCell, mem::MaybeUninit};
 
-struct State(UnsafeCell<Rotation>);
+struct State(UnsafeCell<Input>);
 // SAFETY: all access is serialized by the same data-plane lock.
 unsafe impl Sync for State {}
-static STATE: State = State(UnsafeCell::new(Rotation::NEW));
+static STATE: State = State(UnsafeCell::new(Input::NEW));
 
-unsafe fn locked<T>(f: impl FnOnce(&mut Rotation) -> T) -> T {
+// SAFETY: the caller holds the data-plane lock and has no other loan of Input.
+unsafe fn borrowed<T>(f: impl FnOnce(&mut Input) -> T) -> T {
     f(unsafe { &mut *STATE.0.get() })
 }
 
 #[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_panel_power(awake: bool) {
-    super::handoff::presented(awake);
-}
+mod host;
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_test_take_button() -> bool {
-    super::handoff::take_button()
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+fn locked<T>(f: impl FnOnce(&mut Input) -> T) -> T {
+    super::presentation_adapter::with_lock(|| unsafe { borrowed(f) })
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 #[inline(never)]
 pub(super) fn geometry() -> super::rotation::Geometry {
-    // SAFETY: layout, capture and touch all read the same applied geometry.
-    super::presentation_adapter::with_lock(|| unsafe { locked(|state| state.snapshot().geometry) })
+    locked(|input| input.rotation.snapshot().geometry)
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_rotation_read_locked(out: &mut MaybeUninit<View>) {
-    out.write(unsafe { locked(|state| state.snapshot()) });
-}
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-unsafe extern "C" fn coffee_rotation_init_locked(rotation: u8, started: bool) -> bool {
-    unsafe { locked(|state| state.initialize(rotation, started, super::panel_ready())) }
-}
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 pub(super) fn initial() -> u8 {
-    super::presentation_adapter::locked(|_| unsafe {
-        locked(|state| state.snapshot().requested.rotation)
-    })
+    locked(|input| input.rotation.snapshot().requested.rotation)
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 #[inline(never)]
 pub(super) fn open(rotation: u8, width: i32, height: i32) -> bool {
-    super::presentation_adapter::locked(|_| unsafe {
-        locked(|state| state.opened(rotation, width, height))
-    })
+    locked(|input| input.rotation.opened(rotation, width, height))
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_rotation_open_locked(rotation: u8, width: i32, height: i32) -> bool {
-    unsafe { locked(|state| state.opened(rotation, width, height)) }
-}
-#[unsafe(no_mangle)]
-#[inline(never)]
-unsafe extern "C" fn coffee_rotation_request_locked(rotation: u8, started: bool) -> Disposition {
+fn read(
+    input: &Input,
+    available: bool,
+    after: u32,
+    limit: u8,
+    out: Option<&mut MaybeUninit<TouchBatch>>,
+) -> bool {
+    let Some(out) = out.filter(|_| available && (1..=super::touch::BATCH_MAX).contains(&limit))
+    else {
+        return false;
+    };
+    // SAFETY: the batch contains only integer fields. Initialize the
+    // detached VM reply in place, without a second batch on the stack.
     unsafe {
-        locked(|state| {
-            let accepted = state.request(rotation, started);
-            state.disposition(accepted)
-        })
+        out.as_mut_ptr().write_bytes(0, 1);
+        input.read(after, limit, out.assume_init_mut())
     }
 }
-#[unsafe(no_mangle)]
-#[inline(never)]
-unsafe extern "C" fn coffee_rotation_poll_locked() -> Sampling {
-    unsafe { locked(Rotation::poll) }
-}
-#[unsafe(no_mangle)]
-#[inline(never)]
-unsafe extern "C" fn coffee_rotation_begin_locked(token: &Token, touch: bool) -> bool {
-    unsafe { locked(|state| state.begin(*token, touch)) }
-}
-#[unsafe(no_mangle)]
-#[inline(never)]
-unsafe extern "C" fn coffee_rotation_complete_locked(
-    token: &Token,
-    succeeded: bool,
-    generation: &mut MaybeUninit<u32>,
-) -> Disposition {
-    let disposition = unsafe {
-        locked(|state| {
-            let completed = state.complete(*token, succeeded);
-            generation.write(state.snapshot().geometry.generation);
-            state.disposition(completed)
-        })
-    };
-    if disposition != Disposition::Rejected && succeeded {
-        // Preserve the cursor and loss counter across geometry changes.
-        unsafe { &mut *HISTORY.0.get() }.discard();
+
+// SAFETY: the data-plane lock spans the input transition and UI invalidation.
+unsafe fn finish_locked(token: Token, succeeded: bool) -> (Disposition, u32) {
+    let result = unsafe { borrowed(|input| input.finish(token, succeeded)) };
+    if result.0 != Disposition::Rejected && succeeded {
         unsafe { super::presentation_adapter::invalidate_locked() };
     }
-    disposition
+    result
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
@@ -150,12 +113,16 @@ mod panel {
 
     #[unsafe(no_mangle)]
     extern "C" fn coffee_data_plane_display_rotation_initialize(rotation: u8) -> bool {
-        with_lock(|| unsafe { coffee_rotation_init_locked(rotation, started()) })
+        locked(|input| {
+            input
+                .rotation
+                .initialize(rotation, started(), super::super::panel_ready())
+        })
     }
 
     #[unsafe(no_mangle)]
     extern "C" fn coffee_data_plane_display_rotation_request(rotation: u8) -> bool {
-        let result = with_lock(|| unsafe { coffee_rotation_request_locked(rotation, started()) });
+        let result = locked(|input| input.request(rotation, started()));
         signal(result);
         result != Disposition::Rejected
     }
@@ -166,15 +133,15 @@ mod panel {
         limit: u8,
         out: Option<&mut MaybeUninit<TouchBatch>>,
     ) -> bool {
-        with_lock(|| unsafe { coffee_touch_read_locked(available(), after, limit, out) })
+        locked(|input| read(input, available(), after, limit, out))
     }
 
     pub(in crate::display) fn poll() -> Sampling {
-        with_lock(|| unsafe { coffee_rotation_poll_locked() })
+        locked(|input| input.rotation.poll())
     }
 
     pub(in crate::display) fn store(event: &TouchEvent) -> bool {
-        with_lock(|| unsafe { coffee_touch_store_locked(event) })
+        locked(|input| input.store(event))
     }
 
     #[cfg(not(target_arch = "xtensa"))]
@@ -184,24 +151,22 @@ mod panel {
     }
 
     pub(in crate::display) fn inspect() -> (View, bool) {
-        with_lock(|| unsafe { (locked(|state| state.snapshot()), available()) })
+        locked(|input| (input.rotation.snapshot(), available()))
     }
 
     pub(in crate::display) fn begin(token: Token) -> Option<u8> {
-        with_lock(|| unsafe {
-            coffee_rotation_begin_locked(&token, available())
-                .then(|| locked(|state| state.snapshot().geometry.rotation))
+        locked(|input| {
+            input
+                .rotation
+                .begin(token, available())
+                .then(|| input.rotation.snapshot().geometry.rotation)
         })
     }
 
     pub(in crate::display) fn finish(token: Token, succeeded: bool) -> Option<u32> {
-        let mut generation = MaybeUninit::uninit();
-        let result = with_lock(|| unsafe {
-            coffee_rotation_complete_locked(&token, succeeded, &mut generation)
-        });
+        let (result, generation) = with_lock(|| unsafe { finish_locked(token, succeeded) });
         signal(result);
-        // Completion writes the applied generation on every path.
-        (result != Disposition::Rejected).then(|| unsafe { generation.assume_init() })
+        (result != Disposition::Rejected).then_some(generation)
     }
 }
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
@@ -209,48 +174,14 @@ pub(crate) use panel::install_touch;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 pub(super) use panel::{begin, finish, inspect, poll, store};
 
-struct Events(UnsafeCell<History>);
-// SAFETY: the same lock serializes geometry, startup, sampling and reads.
-// The private history has no addressable C representation.
-unsafe impl Sync for Events {}
-static HISTORY: Events = Events(UnsafeCell::new(History::NEW));
-
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) unsafe fn reset_touch_locked() {
-    unsafe { &mut *HISTORY.0.get() }.reset();
+    unsafe { borrowed(|input| input.history.reset()) };
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) unsafe fn overwritten_locked() -> u32 {
-    unsafe { &*HISTORY.0.get() }.overwritten
-}
-
-#[unsafe(no_mangle)]
-#[inline(never)]
-unsafe extern "C" fn coffee_touch_store_locked(event: &TouchEvent) -> bool {
-    let geometry = unsafe { locked(|state| state.snapshot().geometry) };
-    unsafe { &mut *HISTORY.0.get() }.push(event, geometry)
-}
-
-#[unsafe(no_mangle)]
-#[inline(never)]
-unsafe extern "C" fn coffee_touch_read_locked(
-    available: bool,
-    after: u32,
-    limit: u8,
-    out: Option<&mut MaybeUninit<TouchBatch>>,
-) -> bool {
-    let Some(out) = out.filter(|_| available && (1..=super::touch::BATCH_MAX).contains(&limit))
-    else {
-        return false;
-    };
-    let geometry = unsafe { locked(|state| state.snapshot().geometry) };
-    // All fields are fixed-width integers. Initialize in caller storage
-    // without materializing a batch on the workspace stack.
-    unsafe {
-        out.as_mut_ptr().write_bytes(0, 1);
-        (&*HISTORY.0.get()).read(after, limit, geometry, out.assume_init_mut())
-    }
+    unsafe { borrowed(|input| input.history.overwritten) }
 }
 
 pub(super) unsafe fn status_locked(out: &mut crate::snapshots::DataPlaneStatus) {
@@ -258,7 +189,7 @@ pub(super) unsafe fn status_locked(out: &mut crate::snapshots::DataPlaneStatus) 
     {
         out.touch_input_available = panel::available().into();
     }
-    unsafe { locked(|state| state.status(out)) }
+    unsafe { borrowed(|input| input.rotation.status(out)) }
 }
 
 #[cfg_attr(
@@ -268,5 +199,5 @@ pub(super) unsafe fn status_locked(out: &mut crate::snapshots::DataPlaneStatus) 
 pub(crate) unsafe extern "C" fn rotation_machine_locked(
     out: &mut crate::snapshots::MachineSnapshot,
 ) {
-    unsafe { locked(|state| state.machine(out)) }
+    unsafe { borrowed(|input| input.rotation.machine(out)) }
 }

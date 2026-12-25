@@ -885,7 +885,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                         cycle["callees"].remove(retry)
                     elif change == "touch pause":
                         poll = next(pc for pc, fn in rust["functions"].items()
-                                    if fn["name"] == "coffee_rotation_poll_locked")
+                                    if fn["name"] == "<coffee::display::rotation::Rotation>::poll")
                         caller = next(node for pc, node in rust["platform"]["functions"].items()
                                       if pc in rust["functions"] and poll in node["callees"])
                         caller["callees"].remove(poll)
