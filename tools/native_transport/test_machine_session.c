@@ -260,6 +260,8 @@ static void xTaskNotifyGive(void *task) {
 }
 #include "owner.h"
 #include "coffee_uart_command_native.inc.h"
+#include "profile_fixture.h"
+const char coffee_firmware_version[] = REPLAY_FIRMWARE_STAMP;
 #include "coffee_machine_session.inc.h"
 
 enum { COFFEE_SUPERVISOR_STACK_BYTES = 4096, MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2,

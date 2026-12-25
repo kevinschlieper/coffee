@@ -167,8 +167,13 @@ extern "C" void coffee_layout_unlock() {
 }
 // The installed profile must suppress the legacy NVS read entirely.
 extern "C" int32_t coffee_start_target() { abort(); }
-extern "C" bool coffee_display_capture_lock(uint32_t wait) { return wait == UINT32_MAX; }
-extern "C" void coffee_display_capture_unlock() {}
+static bool capture_held;
+extern "C" bool coffee_display_capture_lock(uint32_t) {
+    assert(!capture_held);
+    capture_held = true;
+    return true;
+}
+extern "C" void coffee_display_capture_unlock() { assert(capture_held); capture_held = false; }
 extern "C" void *coffee_start_reserve(uint8_t kind, void *owner) {
     assert(kind < sizeof(reserved) && !reserved[kind]);
     if (kind == COFFEE_BOOT_JSON) {
@@ -239,8 +244,17 @@ extern "C" bool coffee_start_wait() {
     ++telemetry_waits;
     return true;
 }
-extern "C" void *coffee_start_touch() { static int task; return &task; }
-extern "C" bool coffee_start_display() { return true; }
+static bool touch_started, display_started;
+extern "C" void *coffee_start_touch() {
+    assert(!touch_started);
+    touch_started = true;
+    return &touch_started;
+}
+extern "C" bool coffee_start_display() {
+    assert(!display_started);
+    display_started = true;
+    return true;
+}
 extern "C" void *coffee_start_pump() { return &s_pump; }
 extern "C" bool coffee_start_pump_ready(void *task) {
     return coffee_drive_ready_locked(task != nullptr);

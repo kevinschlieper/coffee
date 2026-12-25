@@ -2106,12 +2106,6 @@ extern "C" bool coffee_storage_test_finished() {
         s_recipes.seed_status().request.valid = 1;
         s_recipes.seed_status().request.requested_us = g_now_us;
         strcpy(s_recipes.seed_status().request.shot_id, "waiting-for-input");
-        coffee_test_install_touch(&s_status);
-        for (int i = 0; i < COFFEE_TOUCH_EVENT_CAPACITY + 3; ++i) {
-            coffee_touch_event_t event = {};
-            event.x = i;
-            assert(coffee_touch_store_locked(&event));
-        }
         {
             assert(coffee_layout_open());
             coffee_display_ui_command_t frame = {};
@@ -2125,7 +2119,6 @@ extern "C" bool coffee_storage_test_finished() {
         assert(snapshot.native_request_requested_monotonic_us == s_recipes.status().request.requested_us);
         assert(snapshot.touch_input_available && snapshot.touch_events_overwritten == 3);
         assert(snapshot.display_ui_available && !snapshot.display_ui_stale && snapshot.display_sampled_at_us == g_now_us);
-        coffee_test_install_touch(nullptr);
         coffee_test_panel_invalidate();
         s_recipes.seed_status().request = {};
         forward_byte(0x42);
@@ -2140,7 +2133,7 @@ extern "C" bool coffee_storage_test_finished() {
     case 8:
         assert(flushes == 1 && !storage.db.ready && !snapshot.storage_queue_depth);
         assert(!snapshot.native_request_valid && !snapshot.native_request_shot_id[0]);
-        assert(!snapshot.touch_input_available && snapshot.display_ui_stale);
+        assert(snapshot.touch_input_available && snapshot.display_ui_stale);
         assert(snapshot.log_files==2 && snapshot.active_path[0]);
         range_job=coffee_data_plane_request_log_range(snapshot.active_path,0,4096);
         assert(range_job);
@@ -4712,6 +4705,7 @@ extern "C" void replay_between_clients() {
     }
 }
 
+#include "panel_replay.hpp"
 #include "pump_replay.hpp"
 
 static bool replay_machine_shot() {
@@ -4722,6 +4716,7 @@ static bool replay_machine_shot() {
     assert(coffee_data_plane_started() && s_shot_event_queue == &queue);
     assert(boot_calls == 3 && published_workers == 1 && launches == 3);
     const auto initial_status = storage_status();
+    panel_replay::start();
     assert(initial_status.touch_input_available);
     assert(initial_status.storage_errors == 2 &&
            strstr(initial_status.storage_error, "allocation failed at storage task"));
@@ -4813,6 +4808,7 @@ static bool replay_machine_shot() {
     request.revision = 2;
     issue(COFFEE_SHOT_REQUEST_RECIPE_SELECT, "\"pump_strength_percent\":65");
     assert(s_recipes.live().recipe.revision == 1 && s_recipes.selected().recipe.revision == 2);
+    panel_replay::rotate_during_shot(edit.id);
     replay_delayed_ack(id);
 
     // A client cursor is independent of the recorder and the brew owner.
@@ -4827,8 +4823,7 @@ static bool replay_machine_shot() {
     // Revoke and replace the client between the second and third bytes.
     // The control core checks that the original frame emerges unmodified.
     assert(coffee_identity_matches_locked("a"));
-    coffee_panel_power(true);
-    assert(coffee_wake_request_locked("a", 30, 0, true));
+    assert(coffee_data_plane_display_ui_wake("a", 30));
     coffee_stop_input_snapshot_t prior = {}, renewed = {};
     assert(coffee_uart_copy_current_stop_input(&prior));
     assert(replay_client_handoff() == 0);
@@ -4836,6 +4831,7 @@ static bool replay_machine_shot() {
     assert(boot_calls == 3 && published_workers == 1 && launches == 3);
     uint64_t deadline;
     assert(coffee_identity_matches_locked("b") && !coffee_wake_take_locked(&deadline));
+    panel_replay::after_attach();
     assert(!s_pump.state.active_override && !s_pump.state.shot_active &&
         s_status.shot_live.phase == COFFEE_SHOT_LIVE_MACHINE && s_recipes.live().recipe.revision == 1);
     for (uint64_t at = 7000000; at < 12000000; at += 1000000) {
@@ -4863,6 +4859,7 @@ static bool replay_machine_shot() {
     assert(coffee_shot_store_shot_detail(&db, id, &shot) == SQLITE_OK);
     assert(shot.status == COFFEE_SHOT_COMPLETE && shot.has_end &&
            shot.start_monotonic_us == 2000100 && shot.end_monotonic_us == 12000100);
+    panel_replay::finish();
     assert(shot.recipe.revision == 1 && shot.recipe.pump_strength_percent == 75);
     assert(!strcmp(shot.identity.runtime_id, "a") &&
            !strcmp(shot.identity.profile_revision, PROFILE_REVISION) &&

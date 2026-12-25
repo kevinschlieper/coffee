@@ -29,8 +29,16 @@ static int xQueueReceive(TelemetryQueue *q, void *item, TickType_t wait) {
     --q->count;
     return pdTRUE;
 }
+static unsigned touch_milestones;
 extern "C" void coffee_startup_diagnostics_worker(const char *stage, const char *task,
         const char *status, const char *error) {
+    if (!strcmp(task, "touch")) {
+        assert(!error && touch_milestones < 2);
+        assert(!strcmp(stage, touch_milestones ? "touch_first_sample_returned" : "touch_task_enter"));
+        assert(!strcmp(status, touch_milestones ? "ok" : "enter"));
+        ++touch_milestones;
+        return;
+    }
     assert(!strcmp(task, "telemetry") && !error && milestones == s_telemetry_startup);
     assert(!strcmp(stage, milestones ? "telemetry_worker_ready" : "telemetry_task_enter"));
     assert(!strcmp(status, milestones ? "ok" : "enter"));

@@ -20,8 +20,10 @@ def profile_fixture(path):
     # The flash operation supplies the release file and its digest, never
     # parsed UART fields or a separately invented revision.
     raw = (ROOT / "firmware/hardware.json").read_bytes()
+    stamp = (ROOT / "firmware/version.txt").read_text().strip()
     digest = hashlib.sha256(raw)
     (path / "profile_fixture.h").write_text(
+        f'#define REPLAY_FIRMWARE_STAMP {json.dumps(stamp)}\n'
         f'#define PROFILE_BYTES_JSON {json.dumps(raw.decode())}\n'
         f'#define PROFILE_DIGEST {{{",".join(map(str, digest.digest()))}}}\n'
         f'#define PROFILE_REVISION "{digest.hexdigest()}"\n')
