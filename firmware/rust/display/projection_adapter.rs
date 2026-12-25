@@ -39,17 +39,7 @@ pub(super) unsafe extern "C" fn coffee_display_refresh(
     coffee_data_plane_pressure_status(&mut state.pressure);
     coffee_ble_output_stop_snapshot(&mut state.scale);
     let mut turn = DisplayTransition::EMPTY;
-    super::presentation_adapter::locked(|_| {
-        // SAFETY: presentation holds the publication lock. No machine
-        // reference survives projection into the display's own frame.
-        unsafe {
-            (&*STATE.0.get()).context(&mut state.context);
-            crate::machine_adapter::locked(|m| {
-                m.recipes
-                    .display(m.status.shot_live.start_monotonic_us, state, &mut turn);
-            });
-        }
-    });
+    read_context(state, &mut turn);
     observe::refresh(
         state,
         &mut turn,
@@ -57,6 +47,23 @@ pub(super) unsafe extern "C" fn coffee_display_refresh(
         || coffee_display_wall(),
         || unsafe { coffee_display_wifi(network) },
     );
+}
+
+// Finish the bounded recipe and context copy before entering the deeper
+// drawing projection. Their stack frames must not overlap on the panel task.
+#[inline(never)]
+fn read_context(state: &mut DisplayProjection, turn: &mut DisplayTransition) {
+    super::presentation_adapter::locked(|_| {
+        // SAFETY: presentation holds the publication lock. No machine
+        // reference survives projection into the display's own frame.
+        unsafe {
+            (&*STATE.0.get()).context(&mut state.context);
+            crate::machine_adapter::locked(|m| {
+                m.recipes
+                    .display(m.status.shot_live.start_monotonic_us, state, turn);
+            });
+        }
+    });
 }
 
 pub(super) fn publish(model: &Model) {

@@ -147,13 +147,14 @@ impl Recipes {
     ) {
         use crate::recorder::constants::LIVE_MACHINE;
         let pending = self.status.recording_pending != 0;
-        state.recipe = if pending {
-            self.requested.recipe
+        let source = if pending {
+            &self.requested
         } else if state.input.shot_live.phase == LIVE_MACHINE {
-            self.live.recipe
+            &self.live
         } else {
-            self.selected.recipe
+            &self.selected
         };
+        state.recipe = source.recipe;
         let progress = &self.status.progress;
         if state.model.machine_start_us != 0
             && state.model.machine_start_us == progress.stopped_shot_us
