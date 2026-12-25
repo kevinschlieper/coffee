@@ -973,6 +973,12 @@ The [clock owner](../firmware/rust/clock.rs) handles network changes,
 time synchronization and recovery from startup errors. The driver runs
 the selected operation on the TCP/IP thread.
 
+[Display admission](../firmware/rust/display/admit.rs) uses the complete
+byte length of a field name. An embedded NUL cannot turn an unknown
+field into a known one. The [parity comparison](../tools/native_transport/compare_display.c)
+checks every generated field ID against the original model. Font names
+and text limits use the same Rust admission rules on the host and target.
+
 The [release index](../firmware/rust/release.rs) compares the full path,
 including any embedded NUL, and checks the asset extent against the immutable
 firmware payload. No VM string is retained. The VM stream holds just a
@@ -1119,8 +1125,14 @@ It also freezes a portrait screenshot during the shot, switches clients
 during forwarding, rejects stale release and denies release during an RGB
 copy. The new client verifies the final pixel before freeing the slot.
 The [UART replay](../tools/native_transport/uart_replay.h)
-uses both worker directions. The event cursor resumes at sequence seven
-after six Gicar frames. The seventh event is an unchanged LCC frame
+starts the same two [Rust workers](../firmware/rust/transport/worker_adapter.rs)
+as the device. Its [scheduler](../tools/native_transport/uart_scheduler.h)
+parks the threads at driver calls. Rust chooses between commands and RX,
+forwards frames and settles receipts. One generated write arrives while
+the queue sender is still inside the platform call. The replay replaces
+the client before returning to that sender, checks the replacement's
+command and verifies the bytes and capture cutoff for both writes.
+The event cursor resumes at sequence seven after six Gicar frames. The seventh event is an unchanged LCC frame
 split across the handoff. Five more Gicar frames restore fresh stop
 input before a final physical button edge ends the original shot.
 

@@ -18,7 +18,7 @@ is the same formatter. There are 11 distinct library entries left to bound.
 
 | Fully traced entry | Allocation | Available | Standard peak | Diagnostic peak | Margin |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| UART worker, each direction | 5,120 | 4,560 | 1,984 | 1,984 | 2,576 |
+| UART worker, each direction | 5,120 | 4,560 | 1,968 | 1,968 | 2,592 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
 | Brew | 4,096 | 3,536 | 1,872 | 1,872 | 1,664 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
@@ -629,8 +629,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 204 | 1,093 | 63 | 141 | 3,534 | 190 |
-| Bluetooth diagnostics | 224 | 1,122 | 67 | 157 | 3,569 | 206 |
+| Standard | 207 | 1,096 | 66 | 141 | 3,538 | 190 |
+| Bluetooth diagnostics | 227 | 1,125 | 70 | 157 | 3,573 | 206 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -976,7 +976,7 @@ The check reads the task creation arguments from the linked
 A parked worker reuses its original stack on every grant.
 
 Each [UART worker](../firmware/rust/transport/worker.rs) uses
-1,456 bytes in Rust and 1,984 bytes including the linked driver calls.
+1,440 bytes in Rust and 1,968 bytes including the linked driver calls.
 The check requires paths through command execution, route publication,
 input processing, service, completion and the platform locks. The worker and client paths share the same route commit under the UART
 state lock.
@@ -1253,22 +1253,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225222916` was built from `0f337cb201c77de399b66ba83981c8e3209dc639`.
+Firmware `20261225224359` was built from `a7cb11897de3785f12cb4c8089e34348aba427fb`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `4b2241d9a296baff0204d5bb9cae94877741e747216fadb5a29b4da460aed913` |
-| `stack-checks/result.json` | `0e4d9e05c1824b1f4d193c7264399bef972246d046bdba7a1f0b73e0cecd034a` |
-| `recovery.elf` | `43ba64bdf5025b1b36dc7aa0d79e094a36320268c8d7004c0f843620454dac7b` |
-| `stack-checks/recovery/result.json` | `7bdfa9d579ec45d4041b9bff08d636f537084fd26b0774f71e73ddf2811bb876` |
+| `micropython.elf` | `36333516397415de8cd92d61a8c322a49f47c563d291aa19c283414748ffccc3` |
+| `stack-checks/result.json` | `025e5d6e5decf3ae391b7a5b7bf1404df9fa38c2c8e4ca2f1c3600ff14757db2` |
+| `recovery.elf` | `7d9aad1b86842fceff0d36250f3273049f30e8e97b2af6c01858f3492afb5f7c` |
+| `stack-checks/recovery/result.json` | `26087b7d3b7ed4fc58f3a14165927975631c75b9e65829ed02f688d8a191c9ae` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225222844` was built from `12f323617c0ee2d62c39788d12b1a0c044fd553c`.
+Firmware `20261225224326` was built from `a2837a8735863b9b0de59898ef136b395fe26c0d`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `5948e75e15a0dde7fb544f91bbde2babdffd1955f060e7d9dc428de8dd0b3d1b` |
-| `stack-checks/result.json` | `3824b8bd44b51cac3a12512baceccc2b4dd343a8ce03144eec5939a21c1d21e1` |
-| `recovery.elf` | `9ac3f7c6014f60e0140d53ced1940ebd5f8b01851bb9a1ad553df8076777fd66` |
-| `stack-checks/recovery/result.json` | `783b39b402a51f6b8cca347a3b34e1e74a33a518960eb2b8df6febcdb249efb4` |
+| `micropython.elf` | `bfbcab98b38576c7ff6c65d21eb839b60fa74e9d2a433af3470bd960e91a52de` |
+| `stack-checks/result.json` | `0f09e002ce7a6ab314813ed1aaa13e6744b533edd7e61f4896c7ce656d9b1896` |
+| `recovery.elf` | `56164fb3fd6cae1fd03323daec887d326e52cfe5e5f6571327dffdbee6a033a0` |
+| `stack-checks/recovery/result.json` | `314e50ad60f24779bfffe4ee4e7a14b6dc00cc6e685cdf04799f3dcac3ccca9b` |
