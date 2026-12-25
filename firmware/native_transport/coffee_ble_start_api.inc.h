@@ -30,11 +30,6 @@ void coffee_scale_timer_stop(void *timer) {
     (void)esp_timer_stop(timer);
 }
 
-void coffee_scale_record_initial(uint64_t at_us, const ble_addr_t *peer) {
-    coffee_submit_scale_quality(COFFEE_SHOT_SCALE_REASON_DEVICE_SELECTION,
-        at_us, 0, 0, peer->type, peer->val, 0, 0);
-}
-
 bool coffee_scale_launch_manager(void) {
     TaskHandle_t task = NULL;
     BaseType_t result = xTaskCreateWithCaps(coffee_scale_task,

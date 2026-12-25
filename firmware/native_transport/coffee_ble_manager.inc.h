@@ -101,11 +101,9 @@ int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn,
 #endif
     case COFFEE_RADIO_RECORD: return coffee_data_plane_scale_event(event);
     case COFFEE_RADIO_REARM:
+        return (int)(uxQueueMessagesWaiting(callback_queue) + uxQueueMessagesWaiting(request_queue));
     case COFFEE_RADIO_REARM_CALLBACKS:
-        if ((callback_queue && uxQueueMessagesWaiting(callback_queue)) ||
-            (command == COFFEE_RADIO_REARM && request_queue && uxQueueMessagesWaiting(request_queue)))
-            wake_manager();
-        break;
+        return (int)uxQueueMessagesWaiting(callback_queue);
     default: return -1;
     }
     return 0;

@@ -729,7 +729,7 @@ pub struct Link {
 
 pub(super) mod adapter;
 
-fn admit(
+pub(super) fn admit(
     owner: &mut Owner,
     events: &mut Queue,
     event: &Event,

@@ -122,7 +122,9 @@ void coffee_scale_drops_locked(uint32_t *callbacks, uint32_t *advertisements);
 void coffee_scale_detach_losses_locked(uint32_t *cursor, uint64_t *first, uint64_t *last);
 #endif
 void coffee_scale_lifecycle_snapshot_locked(coffee_scale_lifecycle_snapshot_t *out);
+#ifndef __XTENSA__
 coffee_scale_owner_state_t coffee_scale_lifecycle_state_locked(void);
+#endif
 bool coffee_scale_lifecycle_request_start_locked(uint64_t now);
 void coffee_scale_lifecycle_start_error_locked(int32_t error, uint64_t now);
 uint64_t coffee_scale_lifecycle_remaining_locked(uint64_t now);

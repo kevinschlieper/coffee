@@ -15,6 +15,7 @@ pub(in crate::scale) unsafe fn locked<T>(f: impl FnOnce(&mut Owner, &mut Queue) 
     f(owner, events)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_timer_admit(
     event: &Event,

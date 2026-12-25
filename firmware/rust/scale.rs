@@ -2,6 +2,10 @@
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 
+#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+mod client;
+#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+mod client_adapter;
 mod diagnostics;
 mod diagnostics_adapter;
 mod gatt;
@@ -318,7 +322,7 @@ fn record(frame: &RawFrame, result: i32, sample: Option<&Snapshot>) -> Option<Ev
     Some(out)
 }
 
-#[cfg(any(target_arch = "xtensa", feature = "sensor-host"))]
+#[cfg(all(not(target_arch = "xtensa"), feature = "sensor-host"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_submit_scale_quality(
     reason: u8,

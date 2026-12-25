@@ -31,8 +31,6 @@ unsafe extern "C" {
     #[link_name = "coffee_scale_received_us"]
     pub(super) safe fn now() -> u64;
     fn coffee_scale_heap(kind: u8, out: &mut Heap);
-    #[link_name = "coffee_scale_record_initial"]
-    pub(super) safe fn record(now: u64, peer: &Peer);
 }
 
 struct Launch(UnsafeCell<Startup>);

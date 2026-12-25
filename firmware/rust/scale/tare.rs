@@ -42,6 +42,8 @@ pub(super) enum Admission {
     Accepted,
     Offline,
     Probing,
+    Pending,
+    NoPrior,
 }
 
 impl Tare {

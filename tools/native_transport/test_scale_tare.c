@@ -7,13 +7,12 @@
 
 typedef struct { uint8_t type, val[6]; } ble_addr_t;
 #include "bookoo_scale_discovery.h"
-enum { REQUEST_TARE = COFFEE_RADIO_LINK_TARE };
 typedef coffee_radio_request_t owner_request_t;
 #include "scale_session.h"
 void coffee_scale_publish(const coffee_scale_snapshot_t *, coffee_scale_snapshot_t *);
 static ble_addr_t connected_device = {1, {1,2,3,4,5,6}};
 static bool locked, full;
-static owner_request_t queued, *request_queue = &queued;
+static owner_request_t queued;
 static int write_result;
 static uint8_t reasons[40];
 static unsigned count;
@@ -22,12 +21,15 @@ static unsigned count;
 enum { pdTRUE = 1, ESP_ERR_INVALID_STATE = 80, BLE_HS_ETIMEOUT = 81,
        TARE_VERIFIED = COFFEE_SCALE_TARE_VERIFIED,
        TARE_TRANSPORT_COMPLETE = COFFEE_SCALE_TARE_TRANSPORT_COMPLETE };
-static int xQueueSend(owner_request_t *out, const owner_request_t *in, int wait) {
-    assert(locked && !wait);
-    if (full) return 0;
-    *out = *in;
-    return pdTRUE;
+bool coffee_scale_send_request_locked(const owner_request_t *item) {
+    assert(locked && item->kind == COFFEE_RADIO_LINK_TARE && item->id != 0);
+    if (full) return false;
+    queued = *item;
+    return true;
 }
+static unsigned signals;
+void coffee_scale_signal_manager(void) { assert(!locked); ++signals; }
+uint64_t coffee_scale_received_us(void) { assert(!locked); return 1000; }
 static bool sensor_locked;
 void coffee_slot_lock(bool enter) {
     assert(!locked && sensor_locked != enter);
@@ -80,7 +82,6 @@ static void drive(int loss) {
     coffee_scale_host_tare(&driver, &turn, loss);
 }
 
-#include "coffee_ble_tare.inc.h"
 #include "coffee_ble_publication.inc.h"
 extern bool coffee_scale_observe_tare(const coffee_scale_snapshot_t *,
     uint64_t, coffee_shot_scale_event_t *);
@@ -100,13 +101,17 @@ static coffee_tare_view_t read_tare(void) {
     return out;
 }
 
+extern uint8_t coffee_test_auto_tare(uint32_t, uint32_t *);
 static int admit(uint32_t acknowledge, bool automatic) {
-    coffee_tare_view_t out;
-    portENTER_CRITICAL(&owner_mux);
-    int status = coffee_scale_admit_tare_locked(acknowledge, 1000, automatic, &out);
-    portEXIT_CRITICAL(&owner_mux);
-    if (!automatic && status == TARE_ACCEPTED)
-        tare_quality(&out, COFFEE_SHOT_SCALE_REASON_TARE_REQUEST, 1000, (int32_t)out.acknowledged);
+    uint32_t ticket = 0;
+    unsigned before = signals;
+    int status = automatic ? coffee_test_auto_tare(acknowledge, &ticket) :
+        coffee_scale_tare(acknowledge, &ticket);
+    if (status == TARE_ACCEPTED) {
+        assert(ticket == queued.id && signals == before + 1);
+    } else {
+        assert(!ticket && signals == before);
+    }
     return status;
 }
 
@@ -136,7 +141,7 @@ int main(void) {
     coffee_scale_probe_commit_locked(COFFEE_SCALE_DIAG_PROBE_MTU, probe);
     assert(admit(0, false) == TARE_PROBING && read_tare().id == 0);
     coffee_scale_probe_reject_locked(probe, 93);
-    assert(admit(1, false) == TARE_REFUSED);
+    assert(admit(1, false) == TARE_NO_PRIOR);
     full = true;
     assert(admit(0, false) == TARE_FULL && read_tare().id == 0);
     full = false;
@@ -158,7 +163,7 @@ int main(void) {
     deliver(2000, 0);
     assert(read_tare().deadline_us == 2502000 && read_tare().sequence == 11);
     assert(count == 3 && reasons[2] == COFFEE_SHOT_SCALE_REASON_TARE_TRANSPORT_COMPLETE);
-    assert(admit(1, false) == TARE_REFUSED);
+    assert(admit(1, false) == TARE_PENDING);
     for (unsigned i = 0; i < 5; ++i) {
         coffee_scale_snapshot_t stale = sample;
         if (i == 0) stale.valid = false;

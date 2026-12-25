@@ -215,7 +215,8 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
         raise ValueError("unexpected worker task creation")
     platform.tasks = linked_tasks
 
-    for entry in sorted(check_platform_stack.IO_CLIENTS):
+    clients = check_platform_stack.IO_CLIENTS | check_platform_stack.DIAGNOSTIC_CLIENTS.intersection(rust)
+    for entry in sorted(clients):
         platform.charge(entry, symbol(entry)[0], 0, check_platform_stack.PRODUCER_CAP, paths)
     for entry in sorted(check_platform_stack.CLIENTS):
         platform.charge(entry, symbol(entry)[0], 0, check_rust_stack.MAX_INTERNAL_BYTES, paths)

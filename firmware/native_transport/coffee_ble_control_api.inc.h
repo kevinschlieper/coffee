@@ -1,58 +1,27 @@
-static int parse_address(const char *text, uint8_t address[6]) {
-    if (text == NULL || strlen(text) != 17) return -1;
-    for (size_t index = 0; index < 6; index++) {
-        size_t offset = index * 3;
-        char high = text[offset], low = text[offset + 1];
-        int hi = high >= '0' && high <= '9' ? high - '0' :
-            high >= 'A' && high <= 'F' ? high - 'A' + 10 :
-            high >= 'a' && high <= 'f' ? high - 'a' + 10 : -1;
-        int lo = low >= '0' && low <= '9' ? low - '0' :
-            low >= 'A' && low <= 'F' ? low - 'A' + 10 :
-            low >= 'a' && low <= 'f' ? low - 'a' + 10 : -1;
-        if (hi < 0 || lo < 0 || (index < 5 && text[offset + 2] != ':')) return -1;
-        address[5 - index] = (uint8_t)((hi << 4) | lo);
-    }
-    return 0;
-}
-
 static mp_obj_t coffee_ble_configure(mp_obj_t address_obj,
                                      mp_obj_t address_type_obj) {
-    const char *address_text = mp_obj_str_get_str(address_obj);
+    size_t length;
+    const char *address_text = mp_obj_str_get_data(address_obj, &length);
     mp_int_t address_type = mp_obj_get_int(address_type_obj);
     if (address_type < 0 || address_type > 1) {
         mp_raise_ValueError(MP_ERROR_TEXT("BLE address type must be 0 or 1"));
     }
-    ble_addr_t address = { .type = (uint8_t)address_type };
-    if (parse_address(address_text, address.val) != 0) {
+    uint8_t text[17];
+    if (length != sizeof(text)) {
         mp_raise_ValueError(MP_ERROR_TEXT("BLE address must use six colon-separated octets"));
     }
-    portENTER_CRITICAL(&owner_mux);
-    if (!coffee_scale_configure_locked(&address)) {
-        portEXIT_CRITICAL(&owner_mux);
+    memcpy(text, address_text, sizeof(text));
+    const uint8_t result = coffee_scale_configure((uint8_t)address_type, text);
+    if (result == SCALE_INVALID) {
+        mp_raise_ValueError(MP_ERROR_TEXT("BLE address must use six colon-separated octets"));
+    }
+    if (result != SCALE_QUEUED) {
         mp_raise_msg(&mp_type_RuntimeError,
             MP_ERROR_TEXT("BLE owner already started with another selection"));
     }
-    portEXIT_CRITICAL(&owner_mux);
-    coffee_submit_scale_quality(COFFEE_SHOT_SCALE_REASON_DEVICE_SELECTION,
-        (uint64_t)esp_timer_get_time(), 0, 0, address.type, address.val, 0, 0);
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(coffee_ble_configure_obj, coffee_ble_configure);
-
-bool coffee_scale_request_queue_ready(void) {
-    return request_queue != NULL;
-}
-
-bool coffee_scale_enqueue_discovery_locked(void) {
-    owner_request_t request = { .kind = REQUEST_DISCOVERY };
-    return xQueueSend(request_queue, &request, 0) == pdTRUE;
-}
-
-void coffee_scale_record_selection(const scale_candidate_t *candidate, uint32_t generation) {
-    coffee_submit_scale_quality(COFFEE_SHOT_SCALE_REASON_DEVICE_SELECTION,
-        (uint64_t)esp_timer_get_time(), generation, 0,
-        candidate->address_type, candidate->address, 0, 0);
-}
 
 static mp_obj_t coffee_ble_scan(void) {
     const uint8_t result = coffee_scale_scan();
@@ -103,30 +72,21 @@ static mp_obj_t coffee_ble_probe(mp_obj_t kind_obj) {
             "probe must be 'mtu' or 'command_notifications'"));
     }
 
-    owner_request_t request = { .kind = REQUEST_DIAG_PROBE,
-        .probe_kind = kind };
-    portENTER_CRITICAL(&owner_mux);
-    if (!coffee_scale_probe_request_locked(kind, !tare_busy_locked() &&
-            request_queue != NULL,
-            &request.id)) {
-        portEXIT_CRITICAL(&owner_mux);
-        mp_raise_msg(&mp_type_RuntimeError,
-            MP_ERROR_TEXT("diagnostic probe requires a ready connection"));
-    }
-    if (!request.id) {
-        portEXIT_CRITICAL(&owner_mux);
+    uint32_t ticket = 0;
+    uint8_t result = coffee_scale_probe((uint8_t)kind, &ticket);
+    if (result == SCALE_BUSY) {
         mp_raise_msg(&mp_type_RuntimeError,
             MP_ERROR_TEXT("a diagnostic probe is already pending"));
     }
-    if (xQueueSend(request_queue, &request, 0) != pdTRUE) {
-        portEXIT_CRITICAL(&owner_mux);
+    if (result == SCALE_FULL) {
         mp_raise_msg(&mp_type_RuntimeError,
             MP_ERROR_TEXT("scale request queue is full"));
     }
-    coffee_scale_probe_commit_locked(kind, request.id);
-    portEXIT_CRITICAL(&owner_mux);
-    wake_manager();
-    return mp_obj_new_int_from_uint(request.id);
+    if (result != SCALE_QUEUED) {
+        mp_raise_msg(&mp_type_RuntimeError,
+            MP_ERROR_TEXT("diagnostic probe requires a ready connection"));
+    }
+    return mp_obj_new_int_from_uint(ticket);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(coffee_ble_probe_obj, coffee_ble_probe);
 #endif
@@ -136,34 +96,21 @@ static mp_obj_t coffee_ble_tare_with_ack(mp_obj_t acknowledge_obj) {
     if (acknowledge < 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("tare acknowledgement id must be nonnegative"));
     }
-    uint64_t request_started_us = (uint64_t)esp_timer_get_time();
-    coffee_tare_view_t view;
-    portENTER_CRITICAL(&owner_mux);
-    uint8_t result = coffee_scale_admit_tare_locked((uint32_t)acknowledge, request_started_us,
-        false, &view);
-    portEXIT_CRITICAL(&owner_mux);
+    uint32_t ticket = 0;
+    uint8_t result = coffee_scale_tare((uint32_t)acknowledge, &ticket);
     if (result == TARE_OFFLINE)
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("scale is not ready for tare"));
     if (result == TARE_PROBING)
         mp_raise_msg(&mp_type_RuntimeError,
             MP_ERROR_TEXT("diagnostic GATT operation is still pending"));
-    if (result == TARE_REFUSED) {
-        bool pending = view.pending;
-        bool no_prior = view.id == 0 && acknowledge != 0;
-        if (pending) {
-            mp_raise_msg(&mp_type_RuntimeError,
-                MP_ERROR_TEXT("previous tare is still pending"));
-        }
-        if (no_prior) {
-            mp_raise_ValueError(MP_ERROR_TEXT("there is no prior tare to acknowledge"));
-        }
-        mp_raise_msg(&mp_type_RuntimeError,
-            MP_ERROR_TEXT("read the previous tare disposition before requesting another"));
-    }
+    if (result == TARE_PENDING)
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("previous tare is still pending"));
+    if (result == TARE_NO_PRIOR)
+        mp_raise_ValueError(MP_ERROR_TEXT("there is no prior tare to acknowledge"));
     if (result == TARE_FULL)
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("scale request queue is full"));
-    tare_quality(&view, COFFEE_SHOT_SCALE_REASON_TARE_REQUEST, request_started_us,
-        (int32_t)view.acknowledged);
-    wake_manager();
-    return mp_obj_new_int_from_uint(view.id);
+    if (result != TARE_ACCEPTED)
+        mp_raise_msg(&mp_type_RuntimeError,
+            MP_ERROR_TEXT("read the previous tare disposition before requesting another"));
+    return mp_obj_new_int_from_uint(ticket);
 }

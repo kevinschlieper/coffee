@@ -67,7 +67,7 @@ impl Startup {
         // lifecycle lock spans allocation, recording or task creation.
         let ports = Ports::open().ok_or(no_memory)?;
         if let Some(peer) = peer {
-            port::record(now, &peer);
+            super::client::selection(now, peer, 0);
         }
         self.arm_and_start(no_memory)?;
         self.queues = Some(ports);

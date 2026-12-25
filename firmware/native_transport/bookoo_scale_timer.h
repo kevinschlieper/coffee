@@ -161,9 +161,10 @@ bool coffee_timer_expire(uint64_t now_us);
 void coffee_timer_connection_lost(uint32_t generation, int32_t status);
 bool coffee_timer_write_pending(void);
 uint64_t coffee_timer_deadline_us(void); /* UINT64_MAX when idle */
-#endif
 bool coffee_timer_admit(const coffee_bookoo_timer_event_t *, bool online, uint64_t now_us,
     uint64_t timeout_us, int32_t invalid_state);
+#endif
+bool coffee_scale_timer_event(const coffee_bookoo_timer_event_t *, uint64_t timeout_us, int32_t invalid_state);
 #ifndef __XTENSA__
 bool coffee_timer_drain(const coffee_timer_link_t *, uint64_t now_us, uint64_t timeout_us);
 uint8_t coffee_timer_prepare(const coffee_timer_link_t *,

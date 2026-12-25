@@ -40,7 +40,7 @@ brew-host = []
 # Exercise the real pump transaction in the storage and data-plane harness.
 pump-host = ["sqlite-host", "wake-host"]
 # Run the scale manager with the real publication and notification paths.
-scale-host = ["wake-host"]
+scale-host = ["wake-host", "sensor-host"]
 # Exercise the latch with the production FreeRTOS adapter or a host semaphore.
 wake-host = []
 # Link the production body reader with the host socket and queue adapters.

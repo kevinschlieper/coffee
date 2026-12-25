@@ -230,10 +230,8 @@ void coffee_scale_readback_snapshot_locked(coffee_scale_readback_t *out);
 /* Hold owner_mux through request, nonblocking send and commit. */
 #ifndef __XTENSA__
 bool coffee_scale_probe_busy_locked(void);
-#endif
 bool coffee_scale_probe_request_locked(uint32_t kind, bool available, uint32_t *id);
 void coffee_scale_probe_commit_locked(uint32_t kind, uint32_t id);
-#ifndef __XTENSA__
 bool coffee_scale_probe_start_locked(uint32_t kind, uint32_t id, bool available, int32_t error,
     uint16_t *connection, uint32_t *generation);
 void coffee_scale_probe_reject_locked(uint32_t id, int32_t error);

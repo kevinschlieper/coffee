@@ -3,6 +3,11 @@
 #include "shot_store.h"
 static int owner_mux, pipeline_mux;
 #include "scale_session.h"
+static unsigned manager_signals;
+void coffee_scale_signal_manager(void) {
+    assert(!owner_mux && !pipeline_mux);
+    ++manager_signals;
+}
 static unsigned signals;
 #define BLE_HS_ETIMEOUT 13
 #define portENTER_CRITICAL(lock) do { assert(!*(lock)); *(lock) = 1; } while (0)

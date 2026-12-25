@@ -9,6 +9,7 @@ unsafe extern "C" fn coffee_scale_probe_busy_locked() -> bool {
     unsafe { locked(|o| o.probe.busy() || o.readback.pending()) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_probe_request_locked(
     kind: u32,
@@ -25,6 +26,7 @@ unsafe extern "C" fn coffee_scale_probe_request_locked(
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_probe_commit_locked(kind: u32, id: u32) {
     unsafe { locked(|o| o.probe_commit(kind, id)) }

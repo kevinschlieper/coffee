@@ -68,11 +68,22 @@ static void vQueueDelete(StaticQueue_t *control) {
 }
 #include "coffee_ble_queues.inc.h"
 
-void coffee_scale_record_initial(uint64_t at, const ble_addr_t *address) {
-    assert(!owned && callback_queue && request_queue && at == requested);
-    assert(!memcmp(address, &peer, sizeof(peer)));
-    ++records;
-    coffee_scale_start(NO_MEMORY);  /* concurrent admission while publishing */
+#define held owned
+#include "scale_sensor.h"
+#undef held
+bool coffee_sensor_send_scale(const coffee_shot_scale_event_t *event, uint32_t *depth) {
+    assert(!owned && !sensor_lock && !event->generation);
+    assert(event->reason == COFFEE_SHOT_SCALE_REASON_DEVICE_SELECTION);
+    assert(event->address_type == peer.type && !memcmp(event->address, peer.val, 6));
+    if (callback_queue) {
+        assert(request_queue && event->received_us == requested);
+        ++records;
+        coffee_scale_start(NO_MEMORY);  /* concurrent admission while publishing */
+    } else {
+        assert(!request_queue && event->received_us == 1);
+    }
+    *depth = records + 1;
+    return true;
 }
 int32_t coffee_scale_timer_create(void **out) {
     assert(!owned && *out == NULL);
@@ -116,9 +127,10 @@ static coffee_scale_lifecycle_t status(void) {
     return view.status;
 }
 int main(void) {
-    coffee_scale_lifecycle_enter();
-    assert(coffee_scale_configure_locked(&peer));
-    coffee_scale_leave();
+    now = 1;
+    assert(coffee_scale_configure(1, (const uint8_t *)"01:02:03:04:05:0g") == SCALE_INVALID);
+    assert(coffee_scale_configure(1, (const uint8_t *)"01:02:03.04:05:06") == SCALE_INVALID);
+    assert(coffee_scale_configure(1, (const uint8_t *)"01:02:03:04:05:06") == SCALE_QUEUED);
     for (fault = ALLOC_EVENTS; fault < SUCCESS; ++fault) {
         requested = ++now;
         coffee_scale_start(NO_MEMORY);
@@ -135,6 +147,7 @@ int main(void) {
     coffee_scale_start(NO_MEMORY);
     assert(armed && live == 2 && launches == 3 && records == 5 && timers == 1);
     assert(status().state == COFFEE_SCALE_QUEUED);
+    assert(coffee_scale_configure(0, (const uint8_t *)"01:02:03:04:05:06") == SCALE_REFUSED);
     unsigned before = allocations;
     coffee_scale_start(NO_MEMORY);
     assert(allocations == before && launches == 3);

@@ -20,7 +20,10 @@ _Static_assert(sizeof(ble_addr_t) == 7 && offsetof(ble_addr_t, type) == 0 &&
 _Static_assert(sizeof(scale_candidate_t) == 33, "scan row layout");
 
 enum { SCALE_IDLE, SCALE_SCAN, SCALE_CONNECT, SCALE_STOP_SCAN, SCALE_STOP_SELECT };
+uint8_t coffee_scale_configure(uint8_t kind, const uint8_t text[17]);
+#ifndef __XTENSA__
 bool coffee_scale_configure_locked(const ble_addr_t *peer);
+#endif
 bool coffee_scale_selected_locked(ble_addr_t *out);
 // Both outputs are zero when no peer is attached.
 bool coffee_scale_peer_locked(uint8_t *type, uint8_t address[6]);
@@ -29,10 +32,8 @@ void coffee_scale_dial_started_locked(uint32_t generation, const ble_addr_t *pee
 #endif
 uint8_t coffee_scale_candidates_locked(scale_candidate_t out[COFFEE_BLE_MAX_CANDIDATES],
     uint32_t *generation);
-enum { SCALE_REFUSED, SCALE_FULL, SCALE_QUEUED };
+enum { SCALE_REFUSED, SCALE_FULL, SCALE_QUEUED, SCALE_BUSY, SCALE_INVALID };
 bool coffee_scale_request_queue_ready(void);
-bool coffee_scale_enqueue_discovery_locked(void);
-void coffee_scale_record_selection(const scale_candidate_t *candidate, uint32_t generation);
 uint8_t coffee_scale_scan(void);
 uint8_t coffee_scale_select(uint8_t id, uint32_t generation, scale_candidate_t *out);
 #ifndef __XTENSA__

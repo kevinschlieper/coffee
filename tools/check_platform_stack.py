@@ -131,9 +131,10 @@ WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_stop
 # the space at entry, including when that caller is the NimBLE host.
 RADIO_INGRESS = {"coffee_scale_receive", "coffee_scale_queue_callback",
                  "coffee_scale_scan", "coffee_scale_select"}
+DIAGNOSTIC_CLIENTS = {"coffee_scale_probe"}
 IO_CLIENTS = ({"coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
               | HISTORY | FLOW | WORKSPACE | {"coffee_command_submit",
-                  "coffee_scale_admit_tare_locked", "coffee_submit_scale_quality"})
+                  "coffee_scale_tare", "coffee_scale_configure", "coffee_scale_timer_event"})
 # The two ordinary restart branches share the existing platform graph.
 # The terminal reset and Wi-Fi hook use separate walks and budgets.
 SHUTDOWN = {"esp_sync_timekeeping_timers", "vTaskSuspendAll"}
@@ -338,7 +339,8 @@ def verify(rust):
         if pc in known or pc in rust["functions"] or type(frame) is not int or frame < 16 or frame % 16:
             raise ValueError(f"unverified storage entry at {pc}")
         known[pc] = frame
-    if set(roots) != DRIVERS or set(graph).intersection(known):
+    clients = IO_CLIENTS | DIAGNOSTIC_CLIENTS.intersection(rust["entry_peaks_bytes"])
+    if set(roots) != (DRIVERS | clients) or set(graph).intersection(known):
         raise ValueError("unexpected driver evidence")
     # Every Rust-to-native edge must survive the join. A closed Rust root
     # already has its separately verified bound. For open nodes, compare
@@ -425,8 +427,8 @@ def verify(rust):
             frame, = [v["frame_bytes"] for v in boundaries.values() if v["name"] == "esp_restart"]
             if not path or prefix != frame or path["available_bytes"] != restart_limit(rust):
                 raise ValueError(f"unverified restart budget for {name}")
-        elif name in CLIENTS | IO_CLIENTS:
-            budget = PRODUCER_CAP if name in IO_CLIENTS else rust["internal_budget_bytes"]
+        elif name in CLIENTS | clients:
+            budget = PRODUCER_CAP if name in clients else rust["internal_budget_bytes"]
             if (not path or prefix != 0 or path["available_bytes"] != budget
                     or rust["functions"].get(addr, {}).get("name") != name):
                 raise ValueError(f"incorrect native client budget for {name}")
@@ -893,11 +895,11 @@ def verify(rust):
     required = {"coffee_scale_buffer", "coffee_scale_free_buffer",
                 "coffee_scale_create_queue", "coffee_scale_delete_queue", "coffee_scale_bind_queues",
                 "coffee_scale_timer_create", "coffee_scale_timer_arm", "coffee_scale_timer_stop",
-                "coffee_scale_launch_manager", "coffee_scale_record_initial", "coffee_scale_heap"}
+                "coffee_scale_launch_manager", "coffee_sensor_send_scale", "coffee_scale_heap"}
     if missing := required - {graph[pc]["name"] for pc in launch}:
         raise ValueError(f"missing radio launch paths to {sorted(missing)}")
     manager = reachable([roots["coffee_scale_task"]["address"]])
-    required = {*RADIO_CALLBACKS, "coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_enqueue_tare_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
+    required = {*RADIO_CALLBACKS, "coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_send_request_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
                 "ble_gattc_write_flat", "ble_hs_hci_cmd_tx", "npl_freertos_sem_pend",
                 "xQueueReceive", "coffee_data_plane_scale_event"}
     if missing := required - {graph[pc]["name"] for pc in manager}:

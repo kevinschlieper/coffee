@@ -56,9 +56,8 @@ static int startup(uint8_t command, coffee_radio_turn_t *turn) {
     return 0;
 }
 
-bool coffee_scale_enqueue_tare_locked(uint32_t ticket, bool automatic) {
-    assert(automatic);
-    (void)ticket;
+bool coffee_scale_send_request_locked(const coffee_radio_request_t *item) {
+    assert(item->automatic && item->kind == COFFEE_RADIO_LINK_TARE && item->id);
     assert(false);
     return false;
 }
@@ -241,7 +240,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn,
         assert(requests == rearms * COFFEE_RADIO_REQUESTS);
         assert(callbacks == rearms * COFFEE_RADIO_CALLBACKS);
         assert(publications == rearms);
-        return 0;
+        return rearms <= 2 ? 3 : 0;
     }
     default: assert(false); return -1;
     }
@@ -267,6 +266,7 @@ int main(void) {
             assert(parked == 1 && started == (expire == 3) && !wakes);
         }
     }
+    assert(manager_signals == 2);
     assert(!parked && rearms == 5 && connections == 2);
     return 0;
 }

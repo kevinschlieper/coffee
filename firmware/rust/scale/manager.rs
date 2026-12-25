@@ -13,6 +13,32 @@ use crate::recorder::constants::{
 use crate::snapshots::RadioTurn;
 include!(concat!(env!("OUT_DIR"), "/radio_commands.rs"));
 
+impl crate::snapshots::RadioRequest {
+    pub(super) fn discovery() -> Self {
+        Self {
+            kind: LINK_DISCOVERY,
+            ..Self::EMPTY
+        }
+    }
+    pub(super) fn tare(id: u32, automatic: bool) -> Self {
+        Self {
+            kind: LINK_TARE,
+            id,
+            automatic: automatic.into(),
+            ..Self::EMPTY
+        }
+    }
+    #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
+    pub(super) fn probe(probe_kind: u8, id: u32) -> Self {
+        Self {
+            kind: LINK_PROBE,
+            id,
+            probe_kind,
+            ..Self::EMPTY
+        }
+    }
+}
+
 pub(super) fn advertisement(kind: u8) -> bool {
     kind == LINK_ADVERTISEMENT
 }
@@ -206,11 +232,14 @@ impl Manager<'_> {
             self.expire();
             self.take_samples(batch);
             self.timer(true);
-            self.io(if super::lifecycle_adapter::write_pending() {
+            let check = if super::lifecycle_adapter::write_pending() {
                 REARM_CALLBACKS
             } else {
                 REARM
-            });
+            };
+            if self.io(check) > 0 {
+                super::start_adapter::signal();
+            }
         }
     }
 }

@@ -70,6 +70,7 @@ unsafe extern "C" fn coffee_scale_lifecycle_take_connection_attempt_locked(
     unsafe { locked(|o| o.take(generation, success)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_lifecycle_state_locked() -> u32 {
     unsafe { locked(|o| o.view.status.state) }
@@ -461,34 +462,6 @@ pub(super) fn recover(error: i32, now: u64, invalid: i32) -> Option<(u16, u32)> 
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-unsafe extern "C" {
-    safe fn coffee_scale_enqueue_tare_locked(ticket: u32, automatic: bool) -> bool;
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_scale_admit_tare_locked(
-    ack: u32,
-    now: u64,
-    automatic: bool,
-    out: &mut MaybeUninit<crate::snapshots::TareView>,
-) -> super::tare::Admission {
-    // SAFETY: the VM holds owner_mux across this call. The queue primitive
-    // copies its arguments without blocking or re-entering either owner.
-    let (result, snapshot) = unsafe {
-        locked(|owner| {
-            super::tare::adapter::locked(|tare| {
-                tare.admit(owner, ack, now, automatic, |id| {
-                    coffee_scale_enqueue_tare_locked(id, automatic)
-                })
-            })
-        })
-    };
-    out.write(snapshot);
-    result
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn write_pending() -> bool {
     // SAFETY: timer receipts and submissions use this same owner lock.
     manager(|_| unsafe {
@@ -516,7 +489,7 @@ pub(super) fn timer_turn(turn: &mut crate::snapshots::RadioTurn, write: bool) ->
         timer::adapter::locked(|timer, queue| {
             tare::adapter::locked(|tare| {
                 timer::service(owner, timer, queue, tare, turn, write, |id| {
-                    coffee_scale_enqueue_tare_locked(id, true)
+                    super::client_adapter::send(&crate::snapshots::RadioRequest::tare(id, true))
                 })
             })
         })

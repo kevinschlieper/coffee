@@ -21,9 +21,9 @@ static uint32_t scan_generation;
 static bool taken;
 static unsigned deferred;
 static unsigned streams, requests, submitted, writes, timer_writes, attempts;
-bool coffee_scale_enqueue_tare_locked(uint32_t ticket, bool automatic) {
-    assert(automatic);
-    assert(owner_mux && scenario == TIMER_EXPIRED && ticket != 0);
+bool coffee_scale_send_request_locked(const coffee_radio_request_t *item) {
+    assert(item->automatic && item->kind == COFFEE_RADIO_LINK_TARE && item->id);
+    assert(owner_mux && scenario == TIMER_EXPIRED);
     ++attempts;
     return false; // a full queue cannot block the timer command
 }
@@ -42,6 +42,9 @@ static void dial(void) {
     portEXIT_CRITICAL(&owner_mux);
 }
 
+bool coffee_scale_request_queue_ready(void) { assert(owner_mux); return true; }
+bool coffee_scale_manager_ready(void) { assert(owner_mux); return true; }
+uint64_t coffee_scale_received_us(void) { assert(!owner_mux); return 11000; }
 static void start_writes(void) {
     portENTER_CRITICAL(&owner_mux);
     coffee_timer_link_t link = coffee_scale_timer_link_locked();
@@ -51,7 +54,11 @@ static void start_writes(void) {
         .phase_at_us = 11000, .shot_id = "local",
     };
     uint8_t payload[6];
-    assert(coffee_timer_admit(&event, true, 11000, 5000, BROKEN));
+    portEXIT_CRITICAL(&owner_mux);
+    unsigned before = manager_signals;
+    assert(coffee_scale_timer_event(&event, 5000, BROKEN));
+    assert(manager_signals == before + 1);
+    portENTER_CRITICAL(&owner_mux);
     if (scenario == TIMER_EXPIRED) {
         portEXIT_CRITICAL(&owner_mux);
         return;

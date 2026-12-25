@@ -13,14 +13,27 @@ static bool copy_ok;
 static bool queue_present, queue_accepts;
 static unsigned sends, recorded;
 bool coffee_scale_request_queue_ready(void) { assert(held == 1); return queue_present; }
-bool coffee_scale_enqueue_discovery_locked(void) {
+static uint8_t expected_probe;
+static uint32_t expected_id;
+bool coffee_scale_send_request_locked(const coffee_radio_request_t *item) {
     assert(held == 1 && queue_present);
+    if (expected_probe) {
+        assert(item->kind == COFFEE_RADIO_LINK_PROBE && item->probe_kind == expected_probe);
+        assert(item->id == expected_id);
+    } else {
+        assert(item->kind == COFFEE_RADIO_LINK_DISCOVERY && !item->id);
+    }
     ++sends;
     return queue_accepts;
 }
-void coffee_scale_record_selection(const scale_candidate_t *candidate, uint32_t generation) {
-    assert(!held && generation == 1 && candidate->address_type == 0 && candidate->rssi == -36);
-    ++recorded;
+#include "scale_sensor.h"
+bool coffee_sensor_send_scale(const coffee_shot_scale_event_t *event, uint32_t *depth) {
+    assert(!held && !sensor_lock && event->generation == 1 && event->address_type == 0);
+    assert(event->reason == COFFEE_SHOT_SCALE_REASON_DEVICE_SELECTION);
+    assert(event->quality_flags == COFFEE_SHOT_SCALE_QUALITY_DEVICE_SELECTION);
+    assert(event->received_us == 400 && !memcmp(event->address, (uint8_t[]){1,2,3,4,5,6}, 6));
+    *depth = ++recorded;
+    return true;
 }
 void coffee_scale_lifecycle_enter(void) { assert(!held); held = 1; }
 void coffee_scale_leave(void) { assert(held == 1); held = 0; }
@@ -259,14 +272,19 @@ static void probe(void) {
     uint16_t handle = 0, value = 0, descriptor = 0;
     coffee_scale_diag_probe_t view;
     reconnect();
-    assert(!coffee_scale_probe_request_locked(mtu, true, &id));
+    queue_present = queue_accepts = true;
+    assert(coffee_scale_probe(mtu, &id) == SCALE_REFUSED);
     scale_connect_as(7, 2);
     coffee_scale_handles_locked(&(coffee_radio_handles_t){ .mtu = 247 });
-    assert(!coffee_scale_probe_request_locked(mtu, false, &id));
-    assert(coffee_scale_probe_request_locked(mtu, true, &id) && id == 1);
-    coffee_scale_probe_commit_locked(mtu, id);
-    assert(coffee_scale_probe_busy_locked());
-    assert(coffee_scale_probe_request_locked(command, true, &id) && !id);
+    queue_present = false;
+    assert(coffee_scale_probe(mtu, &id) == SCALE_REFUSED);
+    assert(!sends && !signals);
+    queue_present = true;
+    expected_probe = mtu;
+    expected_id = 1;
+    assert(coffee_scale_probe(mtu, &id) == SCALE_QUEUED && id == 1);
+    assert(coffee_scale_probe_busy_locked() && signals == 1);
+    assert(coffee_scale_probe(command, &id) == SCALE_BUSY && signals == 1 && sends == 1);
     assert(coffee_scale_probe_start_locked(mtu, 1, true, -1, &handle, &generation));
     assert(handle == 7 && generation == 2);
     assert(coffee_scale_probe_generation_locked(1, 7) == 2);
@@ -276,12 +294,15 @@ static void probe(void) {
     assert(coffee_scale_probe_finish_locked(1, 7, 2, 0, 247));
 
     // Queue full. The last result stays visible and the next ID is unchanged.
-    assert(coffee_scale_probe_request_locked(command, true, &id) && id == 2);
+    expected_probe = command;
+    expected_id = 2;
+    queue_accepts = false;
+    assert(coffee_scale_probe(command, &id) == SCALE_FULL && sends == 2 && signals == 1);
     coffee_scale_probe_snapshot_locked(&view, &value, &descriptor);
     assert(view.state == COFFEE_SCALE_DIAG_STATE_COMPLETE && view.request_id == 1);
     assert(view.value == 247 && value == 247 && !descriptor && !view.status);
-    assert(coffee_scale_probe_request_locked(command, true, &id) && id == 2);
-    coffee_scale_probe_commit_locked(command, id);
+    queue_accepts = true;
+    assert(coffee_scale_probe(command, &id) == SCALE_QUEUED && id == 2 && signals == 2);
     assert(coffee_scale_probe_start_locked(command, 2, true, -1, &handle, &generation));
     assert(!coffee_scale_probe_generation_locked(1, 7));
     assert(!coffee_scale_probe_finish_locked(1, 7, 2, 0, 23));
@@ -300,8 +321,9 @@ static void probe(void) {
     scale_connect_as(7, 3);
     coffee_scale_probe_snapshot_locked(&view, &value, &descriptor);
     assert(!descriptor && !value && view.state == COFFEE_SCALE_DIAG_STATE_UNKNOWN);
-    assert(coffee_scale_probe_request_locked(mtu, true, &id) && id == 3);
-    coffee_scale_probe_commit_locked(mtu, id);
+    expected_probe = mtu;
+    expected_id = 3;
+    assert(coffee_scale_probe(mtu, &id) == SCALE_QUEUED && id == 3 && signals == 3);
     assert(coffee_scale_probe_start_locked(mtu, id, true, -1, &handle, &generation));
     assert(!coffee_scale_probe_finish_locked(2, 7, 2, 0, 17));
     assert(coffee_scale_probe_finish_locked(3, 7, 3, 0, 247));
@@ -315,7 +337,7 @@ static void probe(void) {
     assert(coffee_scale_readback_begin_locked(7, 12) == 3);
     assert(!coffee_scale_readback_begin_locked(7, 12));
     assert(coffee_scale_probe_busy_locked());
-    assert(!coffee_scale_probe_request_locked(mtu, true, &id));
+    assert(coffee_scale_probe(mtu, &id) == SCALE_REFUSED && signals == 3);
     coffee_scale_readback_t response = { .connection = 7, .attribute = 11 };
     coffee_scale_readback_result_locked(3, &response, true, false);
     coffee_scale_readback_result_locked(3, &response, false, false);

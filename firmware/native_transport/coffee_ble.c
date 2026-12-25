@@ -80,14 +80,6 @@ typedef enum {
 } callback_event_kind_t;
 
 typedef enum {
-    REQUEST_DISCOVERY = COFFEE_RADIO_LINK_DISCOVERY,
-    REQUEST_TARE = COFFEE_RADIO_LINK_TARE,
-#ifdef COFFEE_BLE_ATT_RX_DIAG
-    REQUEST_DIAG_PROBE = COFFEE_RADIO_LINK_PROBE,
-#endif
-} request_kind_t;
-
-typedef enum {
     WRITE_SUBSCRIBE = COFFEE_RADIO_SUBSCRIBE_WRITE,
     WRITE_TARE = COFFEE_RADIO_TARE_WRITE,
     WRITE_BREW_TIMER = COFFEE_RADIO_TIMER_RECEIPT,
@@ -184,7 +176,6 @@ static void startup_deadline_callback(void *argument);
 
 #include "coffee_ble_gatt_setup.inc.h"
 
-#include "coffee_ble_tare.inc.h"
 
 #include "coffee_ble_manager.inc.h"
 
