@@ -212,6 +212,11 @@ and both queues intact. The [run owner](../firmware/rust/transport/run.rs)
 publishes the supervisor phase and worker mask. Command admission checks
 the phase, generation and worker lease under the queue handle lock.
 
+The [control buffer adapter](../firmware/rust/control/buffer_adapter.rs)
+initializes the native core, plans and polls directly in their destination
+slots. The [wire decoder](../firmware/rust/control/wire.rs) works on bounded
+slices and cannot retain the caller's input.
+
 The [control core](../firmware/rust/control/mod.rs) derives both UART
 routes while it still holds the control lock. Rust publishes them together
 under the shorter state lock. Startup priming can inspect the reply port
@@ -465,6 +470,9 @@ error. The transaction verifies the partition before selecting it for boot.
   hold separate short locks. Calculation runs between them. Publication
   checks shot identity, request, observations, generations, revisions and
   override state again, preserving concurrent edits and acknowledgments.
+  The [preinfusion controller](../firmware/rust/brew/preinfusion.rs)
+  handles pressure, bloom deadlines and stop failure on that same
+  candidate. The C comparison entry points exist only on the host.
   The same owner admits an [automatic stop](../firmware/rust/pump/state/stop.rs)
   against the current shot, run and epoch. It rejects manual changes while
   the stop is pending. A fresh stock frame after admission must show both
@@ -504,6 +512,12 @@ error. The transaction verifies the partition before selecting it for boot.
   permits database startup or retry. Update journal recovery, log pruning
   to 100 MiB, capture and database startup report failures independently.
   A remount restores the services without repeating cold boot checkpoints.
+- The recorder initializes one reusable slot from a
+  [typed payload](../firmware/rust/snapshots/event_adapter.rs). Its tag
+  and both unions are private. The queue copies the complete event before
+  reuse. Storage can read a thermal sample, scale sample, terminal reason
+  and preinfusion details or a profile transition only under the matching
+  tag.
 - The [queue producer](../firmware/rust/recorder/queue.rs) binds a pump
   sample to the active shot and reserves three places for the start,
   terminal and final scale update. A missing reading leaves a sequence
@@ -756,8 +770,11 @@ error. The transaction verifies the partition before selecting it for boot.
   replacement is accepted. A failed mailbox read cannot wake a blank panel.
   The panel and mixer execute on separate stacks.
   The [composition loop](../firmware/rust/display/compose_adapter.rs)
-  selects the retained page, prepares thermal traces and dispatches
-  drawing operations. The [worker](../firmware/rust/display/worker.rs)
+  borrows the admitted commands and selects the retained page. The first
+  chart decodes samples in the task's scratch buffers. Subsequent charts
+  reuse them and choose their own shot windows. The [renderer](../firmware/rust/display/canvas.rs)
+  receives typed slices. Only the synchronous [preview adapter](../firmware/rust/display/canvas_adapter.rs)
+  borrows foreign sample arrays. The [worker](../firmware/rust/display/worker.rs)
   reads a detached sound snapshot and retains speaker readiness. It
   sequences cue playback, volume changes and recovery from a failed
   speaker start. The M5 adapter reports the result of each device call.
@@ -790,8 +807,11 @@ probe and updates optional diagnostic history before a manual scan can
 resume. A host reset records the old peer and pending tare outcome before
 invalidating the link. A late reset cannot overwrite an earlier failure.
 
-Only the manager drains the notification ring. Its sample batch and loss
-counters stay private. It releases the pipeline lock before taking the
+Only the manager drains the notification ring. It borrows the
+[GATT state](../firmware/rust/scale/gatt.rs) exclusively for each
+transition. The [sample processor](../firmware/rust/scale/samples.rs)
+consumes each notification and closes the batch before delivering
+losses. Its sample batch and loss counters stay private. It releases the pipeline lock before taking the
 lifecycle lock, copies the peer and callback loss interval together and
 releases that lock before recording. A critical callback overrun fails
 the manager and retains the loss interval for the recorder.
@@ -900,7 +920,7 @@ raising a Python exception.
 | --- | --- |
 | [Protocol](../firmware/rust/control/codec_adapter.rs) | Validation and decoding borrow the input through a single call. Repair uses a local copy. Making a frame and decoding signals finish writing native outputs before Python allocates a result. The [codec](../firmware/rust/control/codec.rs) uses the same descriptors, checksum and signal decoder as the forwarding path. |
 | [Generated UART commands](../firmware/rust/transport/submit.rs) and [control injection](../firmware/rust/control/request_adapter.rs) | The producer copies bytes into a fixed transfer before queue admission. Injection copies the frame into the control owner's request. Neither completion uses the caller's payload. |
-| [Brew](../firmware/native_transport/coffee_uart_brew_api.inc.h) and [machine event filters](../firmware/native_transport/coffee_uart_data_api.inc.h) | The binding copies the fixed-size configuration or baseline before issuing a request. Each event read uses its own batch. The caller receives a new baseline. |
+| [Brew](../firmware/native_transport/coffee_uart_brew_api.inc.h) and [machine event filters](../firmware/native_transport/coffee_uart_data_api.inc.h) | The binding copies the fixed-size configuration or baseline before issuing a request. Each event read uses its own batch. The [Rust filter](../firmware/rust/transport/capture/subscription.rs) returns the selected batch index, time and field changes with the updated baseline. No event pointer crosses into the VM. |
 | [Display](../firmware/native_transport/coffee_uart_layout.inc.h) | Stage and graph data go into bounded native fields. Chart previews read exact lists or tuples of built-in numbers and box copied batches only after painting returns. |
 | [Update streams](../firmware/rust/ota/stream_adapter.rs) | The normal and restore paths convert numeric arguments before acquiring the prefix. Rust copies up to 512 bytes into owned storage. Only the socket descriptor and native data survive admission. |
 | [Recipe program](../firmware/native_transport/coffee_uart_recipe_api.inc.h) | Obtain the buffer before borrowing the immutable document string. Rust copies both during the call. |

@@ -22,10 +22,10 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
 | Brew | 4,096 | 3,536 | 1,872 | 1,872 | 1,664 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
-| Telemetry | 4,096 | 3,536 | 1,648 | 1,648 | 1,888 |
+| Telemetry | 4,096 | 3,536 | 1,680 | 1,680 | 1,856 |
 | Scale manager | 4,096 | 3,536 | 2,608 | 2,656 | 880 |
 | Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
-| Display | 4,096 | 3,536 | 2,880 | 2,880 | 656 |
+| Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
 | M5 speaker mixer | 3,072 | 2,512 | 1,824 | 1,824 | 688 |
 | Recovery `app_main` | 8,704 | 6,016 | 3,536 | 3,536 | 2,480 |
 
@@ -640,8 +640,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 216 | 1,111 | 74 | 142 | 3,543 | 191 |
-| Bluetooth diagnostics | 236 | 1,140 | 78 | 158 | 3,578 | 207 |
+| Standard | 217 | 1,110 | 74 | 143 | 3,541 | 191 |
+| Bluetooth diagnostics | 237 | 1,139 | 78 | 159 | 3,576 | 207 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -667,10 +667,13 @@ follows the PSRAM allocation and the inlined constructor at the
 start of the driver block. It checks that all three references used by failure
 cleanup start empty.
 The [composition entry](../firmware/rust/display/compose_adapter.rs)
-uses the entire 880-byte Rust allowance. The first diagnostic build of
-the loop reached 1,040 bytes. Reusing the label buffer, separating
-formatting from hashing and writing the thermal view in caller storage
-brought the next-command path to 800 bytes. The sound snapshot uses
+uses the entire 880-byte Rust allowance. Keeping the panel conversion and
+chart buffers on nested calls measured 1,136 bytes. The compositor now
+prepares samples in the detached frame on the first chart. Graph lanes
+borrow one time window. The command interpreter uses 800 bytes and
+painting uses 768. The [editor preview](../firmware/rust/display/canvas_adapter.rs)
+has its own checked entry at 864 Rust bytes including painting.
+The sound snapshot uses
 48 bytes. The worker samples wake, UART and UI inputs together
 under the data-plane lock and checks staleness just before rendering.
 Recording the BLE peer MTU uses 32 bytes. The Rust manager reads
@@ -680,9 +683,9 @@ The worker calls refresh, layout acquisition and composition directly.
 The Rust walk now includes the frames previously separated by a C++
 callback. Its limit of 1,712 bytes adds the previous 400-byte task,
 32-byte dispatch, 128-byte service, 272-byte render and 880-byte
-composition budgets. The combined Rust peak including rotation is 1,632 bytes. The
-complete path, including drivers, uses 2,880 bytes against the unchanged
-3,040-byte ceiling. After platform reserves, 656 bytes remain.
+composition budgets. The combined Rust peak including rotation is 1,648 bytes. The
+complete path, including drivers, uses 2,864 bytes against the unchanged
+3,040-byte ceiling. After platform reserves, 672 bytes remain.
 
 The display walk includes inlined frame comparison,
 saving the retained frame and the failed open path. The Rust worker
@@ -782,7 +785,7 @@ bytes, exceeding the 880-byte budget. With a reusable item in the
 manager slot, negotiation still reached 912. Retaining both the item
 and the GATT state in the manager's exclusive slot increased its
 static size from 704 to 1,064 bytes in both images. The manager now
-uses 768 Rust bytes in the standard image and 816 in the diagnostic
+uses 752 Rust bytes in the standard image and 816 in the diagnostic
 image. Including drivers, it reaches 2,608 and 2,656 respectively. The manager releases GATT and command
 scratch before it starts recovery. The [startup owner](../firmware/rust/scale/start.rs)
 manages queue reservations, a deadline and task creation. The manager
@@ -1128,12 +1131,12 @@ loss reporting and the thermal sample path from the same task.
 
 | Telemetry operation | Rust peak | Peak including platform calls |
 | --- | ---: | ---: |
-| Complete telemetry task | 1,168 | 1,648 |
-| Process a message or timeout | 1,136 | 1,616 |
-| Publish machine state | 848 | 1,328 |
+| Complete telemetry task | 1,200 | 1,680 |
+| Process a message or timeout | 1,168 | 1,648 |
+| Publish machine state | 864 | 1,344 |
 | Publish live shot and stop input | 656 | 992 |
-| Settle deferred work and losses | 832 | 1,312 |
-| Drain a deferred stop | 688 | 1,168 |
+| Settle deferred work and losses | 848 | 1,328 |
+| Drain a deferred stop | 704 | 1,184 |
 | Record a thermal sample | 608 | 1,088 |
 
 The [queue producer](../firmware/rust/recorder/queue.rs) captures pump
@@ -1264,22 +1267,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225232656` was built from `d1265b1cbb4f7ff61a662c0e529fc420fc797a56`.
+Firmware `20261225235432` was built from `bdf4e289d0f104e0844dfe82938ed749a23ba2f7`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `06771f9f73e4729e353ea6b266f8b0cbc5453a46c9c28ad1713937dd87d6a630` |
-| `stack-checks/result.json` | `d89f930edf506c2513f4c024faf5d25353c78a4c53c23170c62936436627ffed` |
-| `recovery.elf` | `70cec0ce90484bb84af3b35f2b38fb9340f634d1f35db27874b496bf658e67b9` |
-| `stack-checks/recovery/result.json` | `b2223d80676f429e32eb7accf9242100d2845e3d843f1445a8cd07ebbc44dd3c` |
+| `micropython.elf` | `98ee92422262b6e45ff763c869f08668faefe85f13881b802baf10a5cf7428e1` |
+| `stack-checks/result.json` | `76ee069319d38f0f196b5c6b97b0cee47b62e235f57b4d2074196d2b487db856` |
+| `recovery.elf` | `30931f3b1058907371f4cb6d401902810a219ba43bdd4ace027b2f56ca54d126` |
+| `stack-checks/recovery/result.json` | `02765c6fdf1293f5e627c1e5b9d115a16f689b278cc980a9b2103180b86ffefb` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225232614` was built from `81c7b7672fa7727e05ca89c29a692d99d0480da0`.
+Firmware `20261225235358` was built from `dad83e336fd355bf395b2a72c89ff621b97c32f8`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `04f5308f352ffd7888e50d13ca145791e11631d195849a50ad85abc9de1d0bc4` |
-| `stack-checks/result.json` | `9e9ec8887435a462ba9f8b367c7b5b4654ee95238d58a5a351a1b301068e28db` |
-| `recovery.elf` | `730b7be7badb9912262af3cf9b3b71c0c9a9534c5a97f06e1d28c2ffbc5f3351` |
-| `stack-checks/recovery/result.json` | `ef3b94c737a9d7958fd807f35a8cda2c9c7e8cf1f5e88364cdbb039cab79bc49` |
+| `micropython.elf` | `2b70eaed61dec2fb57b5b9fb90550887741edb2848f5fce1ea0f49585920e754` |
+| `stack-checks/result.json` | `37e8319fed2d8edd9e022302544c982cce3c389c141a4ea968aec487edf1c754` |
+| `recovery.elf` | `95105f23b67e65143d2eb4ccb36a88adb359df101c8fc686680c48813ad803b9` |
+| `stack-checks/recovery/result.json` | `1f7e857936c33d9a8ca88e3bccd362bdb698028684f61446b32a120e9d2c5733` |
