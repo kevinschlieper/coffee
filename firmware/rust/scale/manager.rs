@@ -42,6 +42,33 @@ impl crate::snapshots::RadioRequest {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Host {
+    Synced,
+    Reset(i32),
+    Exited(i32),
+}
+
+// A reset callback must return to the SDK. If its event loop itself
+// returns, publish the same loss of service and keep the external stack
+// parked. Only a reboot can reclaim it. Never wait under either lock.
+pub(super) fn host(signal: Host) {
+    use super::handoff_adapter::ingress as port;
+    let (kind, status) = match signal {
+        Host::Synced => (LINK_SYNC, 0),
+        Host::Reset(reason) | Host::Exited(reason) => (LINK_HOST_RESET, reason),
+    };
+    let mut event = crate::snapshots::RadioLink {
+        kind,
+        status,
+        ..crate::snapshots::RadioLink::EMPTY
+    };
+    port::coffee_scale_queue_callback(&mut event);
+    if matches!(signal, Host::Exited(_)) {
+        while port::wait() {}
+    }
+}
+
 // The callback can run before the queued connect or disconnect reaches
 // the manager. Fence the live generation here, even if the queue is full.
 pub(super) fn ingress(event: &mut crate::snapshots::RadioLink) -> bool {
@@ -270,7 +297,7 @@ impl Manager<'_> {
     fn run(&mut self, batch: &mut Batch) {
         if !self.start() {
             with_lifecycle(|owner| owner.probe_clear(true));
-            self.startup(PARK);
+            while self.startup(PARK) > 0 {}
             return;
         }
         loop {

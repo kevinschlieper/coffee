@@ -27,12 +27,11 @@ int coffee_scale_startup(uint8_t command, coffee_radio_turn_t *turn) {
         turn->now_us = (uint64_t)esp_timer_get_time();
         break;
     case COFFEE_RADIO_HOST_START:
-        ble_hs_cfg.sync_cb = sync_callback;
-        ble_hs_cfg.reset_cb = reset_callback;
+        ble_hs_cfg.sync_cb = coffee_scale_host_sync;
+        ble_hs_cfg.reset_cb = coffee_scale_host_reset;
         return start_nimble_host_task();
     case COFFEE_RADIO_PARK:
-        hold_unavailable_until_reboot();
-        break;
+        return coffee_scale_host_wait();
     default: return -1;
     }
     return 0;

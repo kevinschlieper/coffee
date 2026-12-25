@@ -6,6 +6,8 @@
 #include "coffee_ble.h"
 typedef struct { uint8_t type, val[6]; } ble_addr_t;
 #include "bookoo_scale_discovery.h"
+#define COFFEE_BLE_ATT_RX_DIAG 1
+#include "scale_status.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -233,12 +235,36 @@ void replay_scale_connect(const uint8_t *address) {
     coffee_scale_start(17);
     assert(launched);
     replay_start(&manager, radio_task, WAIT);
-    reply((coffee_radio_link_t){ .kind = COFFEE_RADIO_LINK_SYNC });
+    coffee_scale_host_sync();
     assert(signals);
     replay_step(&manager, WAIT);
     assert(coffee_ble_output_stop_snapshot(&view));
     assert(view.ready && view.selected && view.connected && view.connection_generation == 1);
     assert(view.address_type == 1 && !memcmp(view.address, address, 6));
+}
+
+static unsigned waits;
+bool coffee_scale_host_wait(void) {
+    assert(!held && !pipeline && callbacks.used == 1);
+    return ++waits < 2;  // A stray notification cannot restart a dead host.
+}
+
+void replay_host_failure(bool exited) {
+    assert(!callbacks.used && !waits);
+    unsigned before = signals;
+    if (exited) coffee_scale_host_exited(-1);
+    else coffee_scale_host_reset(71);
+    assert(waits == (exited ? 2 : 0) && signals == before + 1);
+    replay_step(&manager, WAIT);
+    coffee_ble_output_stop_snapshot_t view;
+    assert(coffee_ble_output_stop_snapshot(&view) && !view.ready && !view.connected);
+    coffee_scale_host_sync();
+    replay_step(&manager, WAIT);
+    coffee_scale_report_t report = {0};
+    coffee_scale_report(16, &report);
+    assert(report.lifecycle.status.state == COFFEE_SCALE_FAILED &&
+           report.lifecycle.status.error_code == (exited ? -1 : 71));
+    replay_stop(&manager);
 }
 
 void replay_scale_sample(uint16_t weight, uint32_t sequence) {

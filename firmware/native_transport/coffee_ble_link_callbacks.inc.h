@@ -64,17 +64,3 @@ static void link_diag_record_actual_event(uint8_t kind, uint16_t handle,
     coffee_scale_link_event(&event);
 }
 #endif
-
-static void sync_callback(void) {
-    callback_event_t event = { .kind = EVENT_SYNC };
-    coffee_scale_queue_callback(&event);
-}
-
-static void reset_callback(int reason) {
-    callback_event_t event = {
-        .kind = EVENT_HOST_RESET,
-        .status = reason,
-        .received_us = (uint64_t)esp_timer_get_time(),
-    };
-    coffee_scale_queue_callback(&event);
-}

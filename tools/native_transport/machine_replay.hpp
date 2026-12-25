@@ -256,7 +256,7 @@ static bool replay_machine_shot(const char *dir) {
     assert(final.phase == COFFEE_SHOT_LIVE_IDLE && final.completed.has_final_yield &&
            final.completed.final_yield_cg == 3600 && final.completed.recipe_revision == 1 &&
            final.completed.scale_tail_reason == COFFEE_SHOT_SCALE_TAIL_STABLE);
-    replay_scale_connect(nullptr);
+    replay_host_failure(observe_detach);
     drain_telemetry();
     panel_replay::finish();
     strcpy(request.id, id);

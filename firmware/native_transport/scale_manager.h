@@ -122,6 +122,11 @@ typedef struct {
     uint8_t advertisement[31];
 } coffee_radio_link_t;
 
+void coffee_scale_host_sync(void);
+void coffee_scale_host_reset(int reason);
+void coffee_scale_host_exited(int reason);
+bool coffee_scale_host_wait(void);
+
 // Each producer passes a local event. The queue copies it before return.
 void coffee_scale_birth(uint16_t connection, uint32_t generation);
 void coffee_scale_queue_callback(coffee_radio_link_t *event);

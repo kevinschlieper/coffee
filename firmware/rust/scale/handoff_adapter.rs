@@ -115,7 +115,7 @@ mod tests {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-mod ingress {
+pub(super) mod ingress {
     use super::*;
     use crate::scale::lifecycle_adapter::manager;
     use core::ffi::c_void;
@@ -128,10 +128,35 @@ mod ingress {
         fn coffee_scale_pipeline_leave();
     }
 
+    use crate::scale::manager::{self, Host};
+
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_scale_host_sync() {
+        manager::host(Host::Synced);
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_scale_host_reset(reason: i32) {
+        manager::host(Host::Reset(reason));
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_scale_host_exited(reason: i32) {
+        manager::host(Host::Exited(reason));
+    }
+
+    unsafe extern "C" {
+        #[link_name = "coffee_scale_host_wait"]
+        pub(in crate::scale) safe fn wait() -> bool;
+    }
+
     // Producers own the event until the synchronous, zero-wait copy
     // returns. Loss accounting and notification happen after queue access.
     #[unsafe(no_mangle)]
-    extern "C" fn coffee_scale_queue_callback(event: &mut crate::snapshots::RadioLink) {
+    #[inline(never)]
+    pub(in crate::scale) extern "C" fn coffee_scale_queue_callback(
+        event: &mut crate::snapshots::RadioLink,
+    ) {
         unsafe extern "C" {
             safe fn coffee_scale_send_callback(event: &crate::snapshots::RadioLink) -> bool;
         }

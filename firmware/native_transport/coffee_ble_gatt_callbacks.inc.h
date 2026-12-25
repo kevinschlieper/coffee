@@ -198,10 +198,7 @@ static int start_nimble(void) {
 static void nimble_host_task(void *argument) {
     (void)argument;
     nimble_port_run();
-    callback_event_t event = { .kind = EVENT_HOST_RESET, .status = ESP_FAIL };
-    coffee_scale_queue_callback(&event);
-    hold_unavailable_until_reboot();
-    return;
+    coffee_scale_host_exited(ESP_FAIL);
 }
 
 static int start_nimble_host_task(void) {

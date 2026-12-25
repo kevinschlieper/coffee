@@ -60,8 +60,9 @@ int coffee_ble_diag_gattc_terminate(uint16_t conn_handle, uint16_t cid,
 }
 #endif
 
-static void hold_unavailable_until_reboot(void) {
-    for (;;) (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+bool coffee_scale_host_wait(void) {
+    (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    return true;
 }
 
 static void wake_manager(void) {

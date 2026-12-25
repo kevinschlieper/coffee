@@ -167,6 +167,7 @@ WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_stop
 # path including queue access and notification. The caller must supply
 # the space at entry, including when that caller is the NimBLE host.
 RADIO_INGRESS = {"coffee_scale_receive", "coffee_scale_queue_callback",
+                 "coffee_scale_host_sync", "coffee_scale_host_reset", "coffee_scale_host_exited",
                  "coffee_scale_scan", "coffee_scale_select"}
 # These roots acquire the lock themselves. Follow each direct driver
 # through the platform graph, including both success and rollback paths.
@@ -988,6 +989,15 @@ def verify(rust):
         called = reachable([roots[entry]["address"]])
         if missing := drivers - {graph[pc]["name"] for pc in called}:
             raise ValueError(f"missing {entry} paths to {sorted(missing)}")
+    for operation in ("sync", "reset", "exited"):
+        entry = "coffee_scale_host_" + operation
+        called = reachable([roots[entry]["address"]])
+        required = {"coffee_scale_queue_callback", "coffee_scale_send_callback",
+                    "coffee_scale_signal_manager"}
+        if operation == "exited":
+            required.add("coffee_scale_host_wait")
+        if missing := required - {graph[pc]["name"] for pc in called}:
+            raise ValueError(f"missing radio host paths from {entry}: {sorted(missing)}")
     launch = reachable([roots["coffee_scale_start"]["address"]])
     required = {"coffee_scale_buffer", "coffee_scale_free_buffer",
                 "coffee_scale_create_queue", "coffee_scale_delete_queue", "coffee_scale_bind_queues",
