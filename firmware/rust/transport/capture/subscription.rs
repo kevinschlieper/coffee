@@ -36,11 +36,17 @@ pub struct Item {
     kind: u8,
     view: u8,
     id: u8,
-    boolean: bool,
+    // Index into the caller's detached batch. No borrowed pointers
+    // escape Rust or need to survive VM allocation during boxing.
+    source: u8,
     value: i32,
     previous: i32,
     adc: i32,
+    lost: u32,
+    after_sequence: u32,
+    boolean: bool,
     has_adc: bool,
+    has_previous: bool,
 }
 
 #[repr(C)]
@@ -133,6 +139,8 @@ impl Cursor {
                 *baseline = Baseline::default();
                 return Ok(Some(Item {
                     kind: 1,
+                    lost: batch.lost,
+                    after_sequence: self.sequence,
                     ..Item::default()
                 }));
             }
@@ -141,15 +149,18 @@ impl Cursor {
             }
         }
         while let Some(event) = rows.get(usize::from(self.source - 1)) {
+            let source = self.source - 1;
             self.sequence = self.sequence.max(event.sequence);
             if event.kind != 0 {
                 if event.kind == 1 {
                     *baseline = Baseline::default();
                 }
-                // The binding reads the source index before the next advance.
                 if self.ordinal == 0 {
                     self.ordinal = 1;
-                    return Ok(Some(Item::default()));
+                    return Ok(Some(Item {
+                        source,
+                        ..Item::default()
+                    }));
                 }
                 self.advance(filter);
                 continue;
@@ -171,6 +182,7 @@ impl Cursor {
                     let has_adc = self.decoded && event.direction == 1;
                     return Ok(Some(Item {
                         kind: 2,
+                        source,
                         view: self.view,
                         has_adc,
                         adc: if has_adc { sensor_adc(bytes) } else { -1 },
@@ -200,13 +212,16 @@ impl Cursor {
                     continue;
                 }
                 // Signal, change, then edge. Advance the baseline only once.
-                let kind = self.pending.trailing_zeros() as u8 + 2;
+                let selected = self.pending & self.pending.wrapping_neg();
+                let kind = selected.trailing_zeros() as u8 + 2;
                 self.pending &= self.pending - 1;
                 if self.pending == 0 {
                     self.ordinal += 1;
                 }
                 return Ok(Some(Item {
                     kind,
+                    source,
+                    has_previous: selected == CHANGE,
                     view: self.view,
                     id: id as u8,
                     value,

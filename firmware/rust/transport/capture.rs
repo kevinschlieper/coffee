@@ -18,7 +18,7 @@ pub extern "C" fn coffee_subscription_next(
     filter: Option<&subscription::Filter>,
     baseline: Option<&mut subscription::Baseline>,
     cursor: Option<&mut subscription::Cursor>,
-    item: Option<&mut subscription::Item>,
+    item: Option<&mut MaybeUninit<subscription::Item>>,
 ) -> i32 {
     let (Some(batch), Some(filter), Some(baseline), Some(cursor), Some(out)) =
         (batch, filter, baseline, cursor, item)
@@ -27,7 +27,7 @@ pub extern "C" fn coffee_subscription_next(
     };
     match cursor.next(batch, filter, baseline) {
         Ok(Some(event)) => {
-            *out = event;
+            out.write(event);
             1
         }
         Ok(None) => 0,

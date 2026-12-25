@@ -105,8 +105,8 @@ typedef struct {
     size_t count;
 } coffee_test_event_sink_t;
 
-static bool coffee_test_emit(void *context,
-                             const coffee_machine_subscription_event_t *event) {
+static bool coffee_test_emit(void *context, const coffee_machine_event_batch_t *batch,
+                             const coffee_subscription_item_t *event) {
     coffee_test_event_sink_t *sink = context;
     if (sink->count >= sink->capacity) return false;
     coffee_test_machine_event_t *output = &sink->events[sink->count++];
@@ -114,7 +114,6 @@ static bool coffee_test_emit(void *context,
     output->kind = (uint8_t)event->kind;
     output->view = event->view;
     output->signal_id = event->signal_id;
-    output->frame_length = event->frame_length;
     output->value = event->value;
     output->previous = event->previous;
     output->sensor_adc = event->sensor_adc;
@@ -123,12 +122,15 @@ static bool coffee_test_emit(void *context,
     output->has_previous = event->has_previous;
     output->value_is_boolean = event->value_is_boolean;
     output->has_sensor_adc = event->has_sensor_adc;
-    if (event->frame != NULL && event->frame_length <=
-            COFFEE_TRANSPORT_CHUNK_BYTES) {
-        memcpy(output->frame, event->frame, event->frame_length);
-    }
-    if (event->source != NULL) {
-        const coffee_machine_event_t *source = event->source;
+    if (event->kind != COFFEE_SUBSCRIPTION_EVENT_SYNTHETIC_GAP) {
+        if (event->source >= batch->count) return false;
+        const coffee_machine_event_t *source = &batch->records[event->source];
+        if (event->kind != COFFEE_SUBSCRIPTION_EVENT_SOURCE) {
+            const bool out = event->view == COFFEE_MACHINE_VIEW_OUTPUT;
+            output->frame_length = out ? source->output_length : source->length;
+            if (output->frame_length > sizeof(output->frame)) return false;
+            memcpy(output->frame, out ? source->output : source->original, output->frame_length);
+        }
         output->source_present = true;
         output->sequence = source->sequence;
         output->frame_id = source->frame_id;
@@ -204,11 +206,11 @@ int coffee_test_machine_events_filtered(
     };
     coffee_test_event_sink_t sink = {events, event_capacity, 0};
     coffee_subscription_cursor_t walk = {.sequence = after_sequence};
-    coffee_machine_subscription_event_t event;
+    coffee_subscription_item_t event;
     int32_t step;
-    while ((step = coffee_machine_subscription_read(
+    while ((step = coffee_subscription_next(
             &batch, &filter, &baseline, &walk, &event)) > 0) {
-        if (!coffee_test_emit(&sink, &event)) return 0;
+        if (!coffee_test_emit(&sink, &batch, &event)) return 0;
     }
     if (step < 0) return 0;
     memcpy(baseline_output, &baseline, sizeof(baseline));

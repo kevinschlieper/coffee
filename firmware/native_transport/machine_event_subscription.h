@@ -47,23 +47,6 @@ typedef struct {
     int32_t values[2][COFFEE_BUILTIN_SIGNAL_COUNT];
 } coffee_machine_subscription_baseline_t;
 
-typedef struct {
-    coffee_machine_subscription_event_kind_t kind;
-    const coffee_machine_event_t *source;
-    const uint8_t *frame;
-    uint8_t frame_length;
-    uint8_t view;
-    uint8_t signal_id;
-    int32_t value;
-    int32_t previous;
-    int32_t sensor_adc;
-    uint32_t lost;
-    uint32_t after_sequence;
-    bool has_previous;
-    bool value_is_boolean;
-    bool has_sensor_adc;
-} coffee_machine_subscription_event_t;
-
 // A detached iterator is local to this binding call. No VM callback or
 // pointer into the VM heap is stored in the machine.
 typedef struct {
@@ -73,48 +56,17 @@ typedef struct {
     bool decoded;
 } coffee_subscription_cursor_t;
 
+// No pointers into the batch. The source index is unused for a synthetic gap.
 typedef struct {
-    uint8_t kind, view, signal_id;
-    bool value_is_boolean;
+    uint8_t kind, view, signal_id, source;
     int32_t value, previous, sensor_adc;
-    bool has_sensor_adc;
+    uint32_t lost, after_sequence;
+    bool value_is_boolean, has_sensor_adc, has_previous;
 } coffee_subscription_item_t;
 
 int32_t coffee_subscription_next(const coffee_machine_event_batch_t *batch,
     const coffee_machine_subscription_filter_t *filter,
     coffee_machine_subscription_baseline_t *baseline,
     coffee_subscription_cursor_t *cursor, coffee_subscription_item_t *item);
-
-static inline int32_t coffee_machine_subscription_read(
-    const coffee_machine_event_batch_t *batch,
-    const coffee_machine_subscription_filter_t *filter,
-    coffee_machine_subscription_baseline_t *baseline,
-    coffee_subscription_cursor_t *cursor, coffee_machine_subscription_event_t *event) {
-    coffee_subscription_item_t item = {0};
-    int32_t result = coffee_subscription_next(batch, filter, baseline, cursor, &item);
-    if (result <= 0) return result;
-    memset(event, 0, sizeof(*event));
-    event->kind = (coffee_machine_subscription_event_kind_t)item.kind;
-    if (event->kind == COFFEE_SUBSCRIPTION_EVENT_SYNTHETIC_GAP) {
-        event->lost = batch->lost;
-        event->after_sequence = cursor->sequence;
-        return result;
-    }
-    const coffee_machine_event_t *source = &batch->records[cursor->source - 1];
-    event->source = source;
-    if (event->kind == COFFEE_SUBSCRIPTION_EVENT_SOURCE) return result;
-    const bool output = item.view == COFFEE_MACHINE_VIEW_OUTPUT;
-    event->frame = output ? source->output : source->original;
-    event->frame_length = output ? source->output_length : source->length;
-    event->view = item.view;
-    event->signal_id = item.signal_id;
-    event->value = item.value;
-    event->previous = item.previous;
-    event->sensor_adc = item.sensor_adc;
-    event->has_previous = event->kind == COFFEE_SUBSCRIPTION_EVENT_CHANGE;
-    event->value_is_boolean = item.value_is_boolean;
-    event->has_sensor_adc = item.has_sensor_adc;
-    return result;
-}
 
 #endif

@@ -429,32 +429,8 @@ static void coffee_machine_subscription_store_source_fields(
     dict_store(item, MP_QSTR_owner_ids, owner_ids);
 }
 
-static mp_obj_t coffee_machine_subscription_frame_bytes(
-    coffee_machine_subscription_emit_context_t *context,
-    const coffee_machine_subscription_event_t *event) {
-    const coffee_machine_event_t *source = event->source;
-    size_t original_length = source->length <= COFFEE_TRANSPORT_CHUNK_BYTES ?
-        source->length : COFFEE_TRANSPORT_CHUNK_BYTES;
-    size_t output_length = source->output_length <=
-        COFFEE_TRANSPORT_CHUNK_BYTES ? source->output_length :
-        COFFEE_TRANSPORT_CHUNK_BYTES;
-    if (event->view == COFFEE_MACHINE_VIEW_ORIGINAL &&
-        event->frame == source->original &&
-        event->frame_length == original_length) {
-        return coffee_machine_subscription_source_bytes(
-            context, source, false);
-    }
-    if (event->view == COFFEE_MACHINE_VIEW_OUTPUT &&
-        event->frame == source->output &&
-        event->frame_length == output_length) {
-        return coffee_machine_subscription_source_bytes(
-            context, source, true);
-    }
-    return mp_obj_new_bytes(event->frame, event->frame_length);
-}
-
 static mp_obj_t coffee_machine_subscription_event_object(
-    const coffee_machine_subscription_event_t *event,
+    const coffee_machine_event_batch_t *batch, const coffee_subscription_item_t *event,
     coffee_machine_subscription_emit_context_t *context) {
     static const char *view_names[] = {"original", "output"};
     static const char *event_names[] = {
@@ -469,22 +445,22 @@ static mp_obj_t coffee_machine_subscription_event_object(
             mp_obj_new_int_from_uint(event->after_sequence));
         return item;
     }
+    const coffee_machine_event_t *source = &batch->records[event->source];
     if (event->kind == COFFEE_SUBSCRIPTION_EVENT_SOURCE) {
         mp_obj_t item = mp_obj_new_dict(17);
-        coffee_machine_subscription_store_source_fields(item, event->source,
-                                                         context);
+        coffee_machine_subscription_store_source_fields(item, source, context);
         return item;
     }
     if (event->kind == COFFEE_SUBSCRIPTION_EVENT_FRAME) {
         mp_obj_t item = mp_obj_new_dict(19 +
             (event->has_sensor_adc ? 1 : 0));
-        coffee_machine_subscription_store_source_fields(item, event->source,
-                                                         context);
+        coffee_machine_subscription_store_source_fields(item, source, context);
         dict_store(item, MP_QSTR_view,
             mp_obj_new_str(view_names[event->view],
                            strlen(view_names[event->view])));
         dict_store(item, MP_QSTR_frame,
-            coffee_machine_subscription_frame_bytes(context, event));
+            coffee_machine_subscription_source_bytes(context, source,
+                event->view == COFFEE_MACHINE_VIEW_OUTPUT));
         if (event->has_sensor_adc) {
             dict_store(item, MP_QSTR_sensor_adc,
                 event->sensor_adc >= 0 ? mp_obj_new_int(event->sensor_adc) :
@@ -493,7 +469,6 @@ static mp_obj_t coffee_machine_subscription_event_object(
         return item;
     }
 
-    const coffee_machine_event_t *source = event->source;
     const coffee_builtin_signal_descriptor_t *signal =
         coffee_builtin_signal_descriptor(
             (coffee_builtin_signal_id_t)event->signal_id);
@@ -521,7 +496,8 @@ static mp_obj_t coffee_machine_subscription_event_object(
     dict_store(item, MP_QSTR_view,
         mp_obj_new_str(view_names[event->view], strlen(view_names[event->view])));
     dict_store(item, MP_QSTR_frame,
-        coffee_machine_subscription_frame_bytes(context, event));
+        coffee_machine_subscription_source_bytes(context, source,
+                event->view == COFFEE_MACHINE_VIEW_OUTPUT));
     dict_store(item, MP_QSTR_original,
         coffee_machine_subscription_source_bytes(context, source, false));
     dict_store(item, MP_QSTR_output,
@@ -624,12 +600,12 @@ static mp_obj_t coffee_uart_machine_events_filtered(size_t n_args,
         NULL, MP_OBJ_NULL, MP_OBJ_NULL,
     };
     coffee_subscription_cursor_t cursor = {.sequence = after_sequence};
-    coffee_machine_subscription_event_t event;
+    coffee_subscription_item_t event;
     int32_t step;
-    while ((step = coffee_machine_subscription_read(
+    while ((step = coffee_subscription_next(
             batch, &filter, &baseline, &cursor, &event)) > 0) {
         mp_obj_list_append(records,
-            coffee_machine_subscription_event_object(&event, &emit_context));
+            coffee_machine_subscription_event_object(batch, &event, &emit_context));
     }
     if (step < 0) {
         m_del(coffee_machine_event_batch_t, batch, 1);

@@ -469,7 +469,7 @@ def run():
         subprocess.run([binary], check=True)
         reference = upstream("machine_event_subscription.h")
         (work / "reference_subscription.inc").write_text(
-            reference[reference.index("typedef bool (*coffee_machine_subscription_emit_fn)"):
+            reference[reference.index("typedef struct {\n    coffee_machine_subscription_event_kind_t kind;"):
                       reference.rindex("#endif")])
         subprocess.run(["cc", "-std=c11", "-I", work, *flags,
                         ROOT / "tools/native_transport/compare_subscription.c",

@@ -16,11 +16,21 @@ static unsigned records;
 
 static bool compare(void *unused, const coffee_machine_subscription_event_t *expected) {
     (void)unused;
-    coffee_machine_subscription_event_t actual;
-    assert(coffee_machine_subscription_read(&batch, &filter, &baseline, &walk, &actual) == 1);
-    assert(actual.kind == expected->kind && actual.source == expected->source &&
-           actual.frame == expected->frame && actual.frame_length == expected->frame_length &&
-           actual.view == expected->view && actual.signal_id == expected->signal_id &&
+    coffee_subscription_item_t actual;
+    assert(coffee_subscription_next(&batch, &filter, &baseline, &walk, &actual) == 1);
+    assert(actual.kind == expected->kind);
+    const coffee_machine_event_t *row = NULL;
+    if (actual.kind != COFFEE_SUBSCRIPTION_EVENT_SYNTHETIC_GAP) {
+        assert(actual.source < batch.count);
+        row = &batch.records[actual.source];
+    }
+    assert(row == expected->source);
+    if (actual.kind >= COFFEE_SUBSCRIPTION_EVENT_FRAME) {
+        const bool output = actual.view == COFFEE_MACHINE_VIEW_OUTPUT;
+        assert(expected->frame == (output ? row->output : row->original));
+        assert(expected->frame_length == (output ? row->output_length : row->length));
+    }
+    assert(actual.view == expected->view && actual.signal_id == expected->signal_id &&
            actual.value == expected->value && actual.previous == expected->previous &&
            actual.sensor_adc == expected->sensor_adc && actual.lost == expected->lost &&
            actual.after_sequence == expected->after_sequence &&
@@ -36,8 +46,8 @@ static void check(uint32_t after) {
     uint32_t cursor = after;
     bool ok = coffee_machine_subscription_process_batch(&batch, after, &filter, &reference,
                                                         compare, NULL, &cursor);
-    coffee_machine_subscription_event_t extra;
-    assert(coffee_machine_subscription_read(&batch, &filter, &baseline, &walk, &extra)
+    coffee_subscription_item_t extra;
+    assert(coffee_subscription_next(&batch, &filter, &baseline, &walk, &extra)
            == (ok ? 0 : -1));
     assert(!ok || cursor == walk.sequence);
     assert(!memcmp(&reference, &baseline, sizeof(reference)));
