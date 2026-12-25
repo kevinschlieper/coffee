@@ -40,7 +40,7 @@ impl Producer {
             && let Some(wake) = self.control(|core, now| {
                 let active = core.startup_prime.active;
                 if active {
-                    control::preempt(Some(core));
+                    core.preempt();
                 }
                 cleanup = control::cleanup_allowed(Some(core), 0, now);
                 active

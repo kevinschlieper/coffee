@@ -315,8 +315,6 @@ bool coffee_control_startup_prime_current(
 bool coffee_control_startup_prime_release(
     coffee_control_core_t *core, uint32_t generation, uint64_t now_us,
     bool queue_safe_off);
-void coffee_control_startup_prime_preempt(
-    coffee_control_core_t *core);
 bool coffee_control_startup_prime_generated_command_allowed(
     coffee_control_core_t *core, coffee_direction_t direction,
     uint64_t now_us);

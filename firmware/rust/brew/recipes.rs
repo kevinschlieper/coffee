@@ -201,6 +201,7 @@ impl Recipes {
         self.selected.set(value, program, target);
     }
 
+    #[cfg(not(target_arch = "xtensa"))]
     pub(super) fn slot(&self, which: u8) -> &RecipeSlot {
         match which {
             1 => &self.requested,

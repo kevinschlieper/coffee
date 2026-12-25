@@ -11,7 +11,9 @@ coffee_recipe_slot_t *coffee_recipes_seed_slot(ShotRecipes *, uint8_t);
 coffee_recipe_status_t *coffee_recipes_seed_status(ShotRecipes *);
 bool coffee_recipes_seed_request(ShotRecipes *, coffee_recipe_event_t *);
 #endif
+#ifndef ESP_PLATFORM
 const coffee_recipe_slot_t *coffee_recipes_slot(const ShotRecipes *, uint8_t);
+#endif
 const coffee_recipe_status_t *coffee_recipes_status(const void *);
 #ifndef ESP_PLATFORM
 void coffee_recipes_select(const coffee_shot_recipe_t *, const coffee_profile_program_t *);
@@ -42,8 +44,10 @@ public:
     coffee_recipe_slot_t &seed_live() { return *coffee_recipes_seed_slot(this, 2); }
     coffee_recipe_status_t &seed_status() { return *coffee_recipes_seed_status(this); }
 #endif
+#ifndef ESP_PLATFORM
     const coffee_recipe_slot_t &selected() const { return *coffee_recipes_slot(this, 0); }
     const coffee_recipe_slot_t &requested() const { return *coffee_recipes_slot(this, 1); }
     const coffee_recipe_slot_t &live() const { return *coffee_recipes_slot(this, 2); }
+#endif
     const coffee_recipe_status_t &status() const { return *coffee_recipes_status(storage); }
 };

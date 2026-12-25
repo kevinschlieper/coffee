@@ -4,6 +4,7 @@ use super::recipes::Recipes;
 use crate::snapshots::RecipeEvent;
 use crate::snapshots::{RecipeSlot, RecipeStatus, Snapshot};
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_recipes_slot(owner: &Recipes, slot: u8) -> &RecipeSlot {
     owner.slot(slot)

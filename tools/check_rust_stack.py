@@ -300,7 +300,6 @@ RECOVERY_CALLERS = {"coffee_recovery_mount": BOARD_DRIVERS,
                     "coffee_recovery_run": RECOVERY_DRIVERS}
 RECOVERY_ROOTS = OTA_COMMON | RECOVERY_CALLERS.keys()
 ROOTS = OTA_COMMON | {
-    "coffee_recipes_slot",
     "coffee_recipes_project", "coffee_recipes_update",
     "coffee_recipes_status",
     *PRODUCERS, "coffee_receive_execute", "coffee_update_mount",
@@ -392,7 +391,7 @@ ROOTS = OTA_COMMON | {
     "coffee_control_service_renew",
     "coffee_control_startup_prime_claim", "coffee_control_startup_prime_current",
     "coffee_control_startup_prime_generated_command_allowed", "coffee_control_owned_mask",
-    "coffee_control_startup_prime_preempt", "coffee_control_startup_prime_release",
+    "coffee_control_startup_prime_release",
     "coffee_control_startup_prime_start", "coffee_control_steam_water_mode_update",
     "coffee_ota_watchdog_start", "coffee_watch_task", "coffee_watch_elapsed",
     "coffee_ota_watchdog_trial_active", "coffee_usb_ota_poc_test_hold_if_requested",

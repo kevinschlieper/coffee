@@ -104,11 +104,21 @@ LAUNCHERS = {f"coffee_start_{operation}": f"coffee_{worker}_task" for operation,
     ("storage", "storage"), ("reader", "telemetry"), ("touch", "touch"),
     ("display", "display"), ("pump", "pump"),
 )}
-PUMP_CLIENTS = {"coffee_data_plane_pump_strength_status", "coffee_data_plane_pump_interface_select",
-                "coffee_data_plane_pump_strength_override", "coffee_data_plane_pump_strength_reset",
-                "coffee_data_plane_pump_flow_configure_state", "coffee_data_plane_pump_flow_shot_fit",
-                "coffee_data_plane_pump_flow_learning_commit", "coffee_data_plane_selected_recipe",
-                "coffee_data_plane_live_recipe"}
+_PUMP_LOCK = {"coffee_brew_enter", "coffee_brew_leave"}
+_PUMP_WAKE = _PUMP_LOCK | {"coffee_data_plane_pump_strength_startup_notify"}
+_PUMP_MANUAL = _PUMP_WAKE | {"coffee_slot_clock", "coffee_signal_take", "coffee_signal_give",
+                            "coffee_uart_lock_state"}
+PUMP_CLIENTS = {
+    "coffee_data_plane_pump_strength_status": _PUMP_LOCK,
+    "coffee_data_plane_pump_interface_select": _PUMP_WAKE,
+    "coffee_data_plane_pump_strength_override": _PUMP_MANUAL,
+    "coffee_data_plane_pump_strength_reset": _PUMP_MANUAL,
+    "coffee_data_plane_pump_flow_configure_state": _PUMP_WAKE,
+    "coffee_data_plane_pump_flow_shot_fit": _PUMP_LOCK,
+    "coffee_data_plane_pump_flow_learning_commit": _PUMP_LOCK,
+    "coffee_data_plane_selected_recipe": _PUMP_LOCK,
+    "coffee_data_plane_live_recipe": _PUMP_LOCK,
+}
 CLIENTS = {*PUMP_CLIENTS, "coffee_data_plane_stop_learning_status", "coffee_data_plane_machine_events", "coffee_data_plane_pressure_status", "coffee_data_plane_start_error", "coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
            "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
            "coffee_uart_copy_current_stop_input",
@@ -509,7 +519,7 @@ def verify(rust):
     for name, required in (
             (PREPARE_ROWS, {"coffee_slot_lock", "coffee_slot_alloc", "coffee_slot_free"}),
             (ROLLBACK_ROWS, {"coffee_slot_lock", "coffee_slot_free"}),
-            *((name, {"coffee_brew_enter", "coffee_brew_leave"}) for name in sorted(PUMP_CLIENTS)),
+            *PUMP_CLIENTS.items(),
             ("coffee_data_plane_stop_learning_status", {"coffee_slot_lock"}),
             ("coffee_data_plane_machine_events", {"coffee_slot_lock"}),
             ("coffee_data_plane_pressure_status", {"coffee_slot_lock", "coffee_slot_clock"}),

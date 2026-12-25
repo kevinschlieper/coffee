@@ -39,7 +39,7 @@ impl Descriptor {
 }
 
 impl Core {
-    pub(super) fn preempt(&mut self) {
+    pub(crate) fn preempt(&mut self) {
         if self.startup_prime.active {
             self.release_prime(self.startup_prime.generation, true);
         }
@@ -90,13 +90,6 @@ impl Core {
         }
         self.service_generation = self.service_generation.saturating_add(1);
         p.safe_off_pending
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_control_startup_prime_preempt(core: Option<&mut Core>) {
-    if let Some(c) = core {
-        c.preempt();
     }
 }
 
