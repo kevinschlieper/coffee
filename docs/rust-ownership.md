@@ -380,6 +380,13 @@ error. The transaction verifies the partition before selecting it for boot.
 - [Event subscriptions](../firmware/rust/transport/capture/subscription.rs)
   retain the cursor, gaps and edge baseline. The binding converts a
   detached record into a VM object after the borrow ends.
+- The [machine publication](../firmware/rust/machine_adapter.rs) owns
+  the pump, recipe book, live observations, status and snapshot. Its
+  lifetime spans VM restarts. A guard grants access under the existing
+  data-plane lock. The [live and thermal commit](../firmware/rust/brew/publication.rs)
+  updates the shared observations and shot counters there. Readers
+  receive detached values. Only the single-threaded host fixtures
+  can seed the underlying storage directly.
 - The [recipe owner](../firmware/rust/brew/recipes.rs) separates what the
   user selected from the program pinned at request time and the recording
   that is still live. [Brew delivery](../firmware/rust/brew/recipes/delivery.rs)
@@ -818,10 +825,10 @@ records a failure.
 
 ## Remaining native boundaries
 
-The data plane still publishes shared machine and pump observations
-through C++ storage. The control bridge still coordinates locks, claims
-and request receipts. The VM audit and the move to a combined replay
-with only platform substitutions are in progress.
+The telemetry worker still sequences the individual publication calls
+in C++. The UART control bridge still coordinates locks, claims and
+request receipts. The VM audit and the move to a combined replay with
+only platform substitutions are in progress.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan

@@ -20,9 +20,9 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | UART worker, each direction | 5,120 | 4,560 | 2,080 | 2,080 | 2,480 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
-| Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
+| Brew | 4,096 | 3,536 | 1,776 | 1,776 | 1,760 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
-| Telemetry | 4,096 | 3,536 | 2,368 | 2,368 | 1,168 |
+| Telemetry | 4,096 | 3,536 | 2,240 | 2,240 | 1,296 |
 | Scale manager | 4,096 | 3,536 | 2,752 | 2,768 | 768 |
 | Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
 | Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 290 | 1,085 | 151 | 139 | 3,474 | 157 |
-| Bluetooth diagnostics | 311 | 1,115 | 162 | 149 | 3,503 | 167 |
+| Standard | 284 | 1,080 | 145 | 139 | 3,469 | 157 |
+| Bluetooth diagnostics | 305 | 1,110 | 156 | 149 | 3,498 | 167 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -692,8 +692,12 @@ model initialization, recipe selection, observation, page selection and
 publication. The check includes the two internal functions that match
 the shot and update the model. Rust reads the
 six detached inputs before taking the recipe lock. The combined
-refresh entry uses 800 Rust bytes and samples UTC only
-when observation detects a new shot. Wi-Fi sampling precedes publication.
+refresh entry uses 768 Rust bytes and samples UTC only
+when observation detects a new shot. Build `20261225122719` reached
+1,088 bytes after moving recipe storage into Rust. Copying directly
+from the chosen slot and returning from the context read before the
+observation step keeps the peak within the original 880-byte budget.
+Wi-Fi sampling precedes publication.
 The UI wake follows lock release. The two locked calls that copy the model out to the
 client or accept its navigation context use at most
 48 Rust bytes. This excludes the VM caller.
@@ -830,13 +834,13 @@ These figures begin at the native entry and exclude the interpreter.
 
 | Operation | Rust peak | With drivers |
 | --- | ---: | ---: |
-| Selected recipe | 64 | 160 |
-| Live recipe | 96 | 192 |
-| Pump status | 96 | 192 |
-| Interface selection | 400 | 448 |
-| Override or reset | 528 | 848 |
-| Flow configuration | 128 | 336 |
-| Shot fit or learning commit | 208 | 240 |
+| Selected recipe | 48 | 144 |
+| Live recipe | 80 | 176 |
+| Pump status | 80 | 176 |
+| Interface selection | 384 | 432 |
+| Override or reset | 512 | 832 |
+| Flow configuration | 112 | 320 |
+| Shot fit or learning commit | 192 | 224 |
 | Stop learning status | 48 | 144 |
 
 The [machine event ring](../firmware/rust/transport/capture/events_adapter.rs)
@@ -885,7 +889,7 @@ Python argument decoding, result allocation, exception handling and
 logging outside these handoffs still need separate bounds.
 
 The [identity owner](../firmware/rust/identity.rs) uses 176 bytes in Rust to
-bind the client and 48 to copy its metadata under the data-plane lock.
+bind the client. The recorder takes a detached copy under the data-plane lock.
 The [sleep and sound setters](../firmware/rust/display/settings.rs) each use
 32 bytes. These figures exclude the calling workspace and its VM stack.
 
@@ -1039,9 +1043,9 @@ includes the synchronous clock, queue and lock operations.
 
 | Recording operation | Rust peak | Peak including platform calls |
 | --- | ---: | ---: |
-| Process a queued event | 784 | 1,264 |
-| Drain a deferred stop | 768 | 1,248 |
-| Recover a request | 816 | 1,296 |
+| Process a queued event | 736 | 1,216 |
+| Drain a deferred stop | 720 | 1,200 |
+| Recover a request | 752 | 1,232 |
 
 The [queue producer](../firmware/rust/recorder/queue.rs) captures pump
 state and loss information before releasing the data-plane lock. The
@@ -1053,7 +1057,7 @@ The [storage worker](../firmware/rust/storage/delivery.rs) takes an
 event and a separate loss snapshot from its existing PSRAM buffer.
 The linked checks follow both the event and idle recovery paths to
 SQLite admission and error reporting. The selected paths reach
-3,712 bytes for a shot event and 2,640 bytes for loss recovery.
+3,712 bytes for a shot event and 2,624 bytes for loss recovery.
 
 The [query worker](../firmware/rust/storage/query.rs) uses 800 bytes in Rust.
 The platform walk reaches 1,440 bytes from this entry, including result
@@ -1069,7 +1073,7 @@ readback through the scanner and hash, and checks that confirmation
 reaches journal persistence and boot marking independently of image copying.
 The complete brew task has a separate
 1,952-byte limit checked both internally and after the platform join.
-Its peak is 1,840 bytes. The standalone cycle frame has its own 1,024-byte
+Its peak is 1,776 bytes. The standalone cycle frame has its own 1,024-byte
 ceiling.
 
 [Flow debug settings](../firmware/rust/pump/state/capture.rs) have
@@ -1168,22 +1172,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225121331` was built from `9e90e34aa0ba6ef1cba0e4fd94f04870dcd4b12f`.
+Firmware `20261225123555` was built from `1ecc02fa0b05d3b017d2da836a835cf929deae03`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `1ff78fff50f8d61571e68b026de6b5515256e4ed36d13d587b42ac4e0f612fb4` |
-| `stack-checks/result.json` | `afe3d2232b26d3f7ff7529fde3e8631ec7e581ba6c79ffeb30bb9c54fa9d8dca` |
-| `recovery.elf` | `4f0ace6f753f56eb0514aeaf6afef933c5594a95c08771b8df10967f0809067c` |
-| `stack-checks/recovery/result.json` | `2d7ae5ade4e270a4422aa7d879c812ade96deb7fcdd1e25559ae00ec53c2f2fd` |
+| `micropython.elf` | `15338c6ca1a467cc8ba6f2aaa198b261903ebe2288c4f12fd26a512c0efa2986` |
+| `stack-checks/result.json` | `49902db8e6e87148db1542f10b82cf76b2268981e3b357b133a2a110cfaff0a3` |
+| `recovery.elf` | `f2ee8c608e835cecfeb3c2c995bbe18fe41b921089b2723f978bcfb4b17801c4` |
+| `stack-checks/recovery/result.json` | `f9048645226f5ec3ea47f18a3ff6ebd50c0580fc8b0aa53db9a39e0986ef66ea` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225121311` was built from `8b9d5992de56086569517d16b5533c5fbf91b7ff`.
+Firmware `20261225123430` was built from `73fab33d6dd1e3559f85e15931b6305093139a68`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `f45fe0abee278f64199fba8874aedfcdb010bf5ba138b2b164a275e7a12dc59d` |
-| `stack-checks/result.json` | `e5cc808ae8cc9df1fd3f0d56d8194675fecbd4b8dda8f33cde31f238b51c10bc` |
-| `recovery.elf` | `73ec47e4f9788325e4e6ce66ffecac368fff5fb92643eb4107d9cf76b54bb94c` |
-| `stack-checks/recovery/result.json` | `37532c8a91485a5ce27612128d4c53bed8776689b14e8c46c25d3e2380cc20b9` |
+| `micropython.elf` | `83f6ac05981a35e06a93dec781a4008a68426a1dbc10166a07aac662eb18ebfe` |
+| `stack-checks/result.json` | `2c9d8f3276ebcb6f8c56e659086fb3d388e44c12abf67c85038808ad2e08537a` |
+| `recovery.elf` | `ca385c231b0103d37d0979fbff504a591830f186575978375074408adf8f4d35` |
+| `stack-checks/recovery/result.json` | `ce1efe268ff9d5137ee2c2a15e33e9340220766abdb86e19ca7966c6d4a25f0a` |
