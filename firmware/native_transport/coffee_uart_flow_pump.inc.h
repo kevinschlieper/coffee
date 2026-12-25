@@ -712,7 +712,7 @@ static mp_obj_t coffee_uart_pump_strength_override(size_t n_args,
     const uint32_t percent = shot_uint32(args[0], 0, 100);
     char shot_id[COFFEE_SHOT_ID_BYTES] = {};
     if (args[1] != mp_const_none)
-        shot_copy_text(shot_id, sizeof(shot_id), args[1], "expected_shot_id");
+        shot_copy_text(shot_id, sizeof(shot_id), args[1]);
     const uint32_t idle_generation = args[2] == mp_const_none ? 0 :
         shot_uint32(args[2], 1, UINT32_MAX);
     if ((shot_id[0] != '\0') == (idle_generation != 0)) {
@@ -736,7 +736,7 @@ static mp_obj_t coffee_uart_pump_interface_select(size_t n_args,
             "pump_interface_select expects mode and expected_idle_generation"));
     }
     char mode_text[5] = {};
-    shot_copy_text(mode_text, sizeof(mode_text), args[0], "mode");
+    shot_copy_text(mode_text, sizeof(mode_text), args[0]);
     const uint8_t mode = strcmp(mode_text, "uart") == 0 ?
         COFFEE_PUMP_INTERFACE_UART : strcmp(mode_text, "i2c") == 0 ?
         COFFEE_PUMP_INTERFACE_I2C : COFFEE_PUMP_INTERFACE_UNKNOWN;
@@ -760,7 +760,7 @@ static mp_obj_t coffee_uart_pump_strength_reset(size_t n_args,
     }
     char shot_id[COFFEE_SHOT_ID_BYTES] = {};
     if (args[0] != mp_const_none)
-        shot_copy_text(shot_id, sizeof(shot_id), args[0], "expected_shot_id");
+        shot_copy_text(shot_id, sizeof(shot_id), args[0]);
     const uint32_t idle_generation = args[1] == mp_const_none ? 0 :
         shot_uint32(args[1], 1, UINT32_MAX);
     if ((shot_id[0] != '\0') == (idle_generation != 0)) {

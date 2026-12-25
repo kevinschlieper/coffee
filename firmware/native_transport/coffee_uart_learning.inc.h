@@ -7,10 +7,9 @@ static mp_obj_t coffee_uart_stop_learning_update(size_t n_args,
     coffee_shot_request_t request = {};
     request.kind = COFFEE_SHOT_REQUEST_STOP_LEARNING_UPDATE;
     shot_copy_text(request.stop_learning.profile_key,
-        sizeof(request.stop_learning.profile_key), args[0],
-        "profile_key");
+        sizeof(request.stop_learning.profile_key), args[0]);
     shot_copy_text(request.stop_learning.shot_id,
-        sizeof(request.stop_learning.shot_id), args[1], "shot_id");
+        sizeof(request.stop_learning.shot_id), args[1]);
     request.stop_learning.target_cg = (int32_t)shot_uint32(
         args[2], 1, 1000000U);
     request.stop_learning.final_yield_cg = (int32_t)shot_uint32(
@@ -27,8 +26,7 @@ static mp_obj_t coffee_uart_stop_learning_reset(size_t n_args,
     request.kind = COFFEE_SHOT_REQUEST_STOP_LEARNING_RESET;
     if (n_args == 1 && args[0] != mp_const_none) {
         shot_copy_text(request.stop_learning.profile_key,
-            sizeof(request.stop_learning.profile_key), args[0],
-            "profile_key");
+            sizeof(request.stop_learning.profile_key), args[0]);
     }
     return mp_obj_new_int_from_uint(submit_shot_request(&request));
 }
@@ -117,8 +115,7 @@ static mp_obj_t coffee_uart_temperature_learning_reset(
     request.kind = COFFEE_SHOT_REQUEST_TEMPERATURE_LEARNING_RESET;
     if (n_args == 1 && args[0] != mp_const_none) {
         shot_copy_text(request.payload.temperature_learning_profile_key,
-            sizeof(request.payload.temperature_learning_profile_key), args[0],
-            "profile_key");
+            sizeof(request.payload.temperature_learning_profile_key), args[0]);
     }
     const uint32_t job_id = coffee_data_plane_shot_submit(&request);
     if (job_id == 0) {

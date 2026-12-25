@@ -2973,8 +2973,7 @@ static uint32_t submit_shot_request(const coffee_shot_request_t *request) {
 }
 static mp_obj_t mp_obj_new_int_from_uint(uint32_t value) { return value; }
 static void mp_raise_TypeError(const char *) { throw ValueError{}; }
-static void shot_copy_text(char *output, size_t capacity, mp_obj_t value,
-                           const char *) {
+static void shot_copy_text(char *output, size_t capacity, mp_obj_t value) {
     const char *text = object(value)->text;
     snprintf(output, capacity, "%s", text == nullptr ? "" : text);
 }

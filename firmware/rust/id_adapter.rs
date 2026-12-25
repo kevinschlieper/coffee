@@ -19,32 +19,54 @@ pub(crate) unsafe fn shot_id(ptr: *const u8) -> Option<[u8; 33]> {
 // The VM supplies the full immutable string and an exclusive native field.
 // Neither crosses a callback and the field is initialized only on success.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_vm_copy_identity(
+unsafe extern "C" fn coffee_vm_copy_text(
     destination: *mut u8,
     capacity: usize,
     source: *const u8,
     len: usize,
     kind: u8,
 ) -> bool {
-    use crate::client::Identity;
+    use crate::client::Text;
     let format = match kind {
-        0 => Identity::Token,
-        1 => Identity::Revision,
-        2 => Identity::Update,
+        0 => Text::Token,
+        1 => Text::Revision,
+        2 => Text::Update,
+        3 => Text::Capture,
+        4 => Text::Shot,
+        5 => Text::Notes,
         _ => return false,
     };
-    if len == 0 || len >= capacity || source.is_null() || destination.is_null() {
+    if len >= capacity || destination.is_null() || (len != 0 && source.is_null()) {
         return false;
     }
-    // SAFETY: the string remains rooted under the GIL throughout this call.
-    if !format.accepts(unsafe { core::slice::from_raw_parts(source, len) }) {
+    let value = if len == 0 {
+        &[]
+    } else {
+        // SAFETY: the string remains rooted under the GIL throughout this call.
+        unsafe { core::slice::from_raw_parts(source, len) }
+    };
+    if !format.accepts(value) {
         return false;
     }
     // SAFETY: the separate native output has capacity bytes including
     // room for the terminator. Do not borrow uninitialized C storage.
     unsafe {
-        destination.copy_from_nonoverlapping(source, len);
+        destination.copy_from_nonoverlapping(value.as_ptr(), len);
         destination.add(len).write_bytes(0, capacity - len);
     }
     true
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_vm_timestamp(source: *const u8, len: usize) -> i64 {
+    use crate::client::{TimestampError, timestamp};
+    if source.is_null() || len > 19 {
+        return -1;
+    }
+    // SAFETY: the VM passes the entire rooted string for this call only.
+    match timestamp(unsafe { core::slice::from_raw_parts(source, len) }) {
+        Ok(value) => value,
+        Err(TimestampError::Range) => -1,
+        Err(TimestampError::Digits) => -2,
+    }
 }

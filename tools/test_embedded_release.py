@@ -114,6 +114,27 @@ for kind, bad in ((False, ""), (False, "x y"), (False, "x" * 65),
     else:
         raise AssertionError((kind, bad))
 # A nonzero byte offset forces the buffer path to handle unaligned data.
+# Drive the same field readers used by recipe edits, reviews and captures.
+assert native.capture("a7" * 16) == "a7" * 16
+assert native.shot_text("Espresso 42") == "Espresso 42"
+assert native.shot_text("é" * 16) == "é" * 16
+assert native.notes("") == ""
+assert native.notes(chr(10) + "b" * 383) == chr(10) + "b" * 383
+assert native.timestamp("0" * 19) == 0
+assert native.timestamp("9223372036854775807") == 9223372036854775807
+for reader, bad_values in (
+    (native.capture, ("A" * 32, "1" * 31, "1" * 33, "g" * 32)),
+    (native.shot_text, ("", b"shot", "x" + chr(127), chr(1), "é" * 17)),
+    (native.notes, ("a" + chr(0) + "b", "b" * 385, b"")),
+    (native.timestamp, ("", "0" * 20, "9223372036854775808", "17x", " 03", 1)),
+):
+    for value in bad_values:
+        try:
+            reader(value)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(value)
 source = bytearray([255, 0, 8, 0, 255])
 frame = native.make("lcc_command", memoryview(source)[1:4])
 source[2] = 0

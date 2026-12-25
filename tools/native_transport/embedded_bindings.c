@@ -31,6 +31,33 @@ static mp_obj_t identity(mp_obj_t kind, mp_obj_t value) {
     return mp_obj_new_bytes((const uint8_t *)field, sizeof(field));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(identity_obj, identity);
+
+static mp_obj_t shot_text(mp_obj_t obj) {
+    char field[33];
+    shot_copy_text(field, sizeof(field), obj);
+    return mp_obj_new_str(field, strlen(field));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(shot_text_obj, shot_text);
+
+static mp_obj_t notes(mp_obj_t obj) {
+    char field[385];
+    copy_review_notes(field, sizeof(field), obj);
+    return mp_obj_new_str(field, strlen(field));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(notes_obj, notes);
+
+static mp_obj_t capture(mp_obj_t obj) {
+    char field[33];
+    copy_display_capture_id(field, sizeof(field), obj);
+    return mp_obj_new_str(field, strlen(field));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(capture_obj, capture);
+
+static mp_obj_t timestamp(mp_obj_t obj) {
+    return mp_obj_new_int_from_ll(shot_statistics_timestamp(obj));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(timestamp_obj, timestamp);
+
 #include "coffee_uart_protocol_api.inc.h"
 #include "coffee_ble_configure.inc.h"
 
@@ -100,6 +127,10 @@ static const mp_rom_map_elem_t functions[] = {
     { MP_ROM_QSTR(MP_QSTR_ui_publish), MP_ROM_PTR(&coffee_uart_display_ui_publish_obj) },
     { MP_ROM_QSTR(MP_QSTR_panel_text), MP_ROM_PTR(&panel_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_ready_graph), MP_ROM_PTR(&coffee_uart_display_ready_graph_obj) },
+    { MP_ROM_QSTR(MP_QSTR_shot_text), MP_ROM_PTR(&shot_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_notes), MP_ROM_PTR(&notes_obj) },
+    { MP_ROM_QSTR(MP_QSTR_capture), MP_ROM_PTR(&capture_obj) },
+    { MP_ROM_QSTR(MP_QSTR_timestamp), MP_ROM_PTR(&timestamp_obj) },
     { MP_ROM_QSTR(MP_QSTR_identity), MP_ROM_PTR(&identity_obj) },
     { MP_ROM_QSTR(MP_QSTR_make), MP_ROM_PTR(&coffee_uart_protocol_make_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_validate), MP_ROM_PTR(&coffee_uart_protocol_validate_frame_obj) },

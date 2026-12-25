@@ -340,23 +340,6 @@ static const char *display_capture_result_name(
     }
 }
 
-static void copy_display_capture_id(char capture_id[COFFEE_DISPLAY_CAPTURE_ID_BYTES],
-                                    mp_obj_t object) {
-    size_t length = 0;
-    const char *value = mp_obj_str_get_data(object, &length);
-    if (length != COFFEE_DISPLAY_CAPTURE_ID_BYTES - 1) {
-        mp_raise_ValueError(MP_ERROR_TEXT("capture_id must be 32 lowercase hex digits"));
-    }
-    for (size_t i = 0; i < length; ++i) {
-        if (!((value[i] >= '0' && value[i] <= '9') ||
-              (value[i] >= 'a' && value[i] <= 'f'))) {
-            mp_raise_ValueError(MP_ERROR_TEXT("capture_id must be 32 lowercase hex digits"));
-        }
-    }
-    memcpy(capture_id, value, length);
-    capture_id[length] = '\0';
-}
-
 static mp_int_t display_capture_integer(mp_obj_t object, mp_int_t minimum,
                                         mp_int_t maximum, const char *message) {
     if (object == mp_const_true || object == mp_const_false) {
@@ -416,7 +399,7 @@ static mp_obj_t coffee_uart_display_capture_request(size_t n_args,
     }
     char capture_id[COFFEE_DISPLAY_CAPTURE_ID_BYTES];
     char expected_runtime[65];
-    copy_display_capture_id(capture_id, args[0]);
+    copy_display_capture_id(capture_id, sizeof(capture_id), args[0]);
     copy_text_arg(expected_runtime, sizeof(expected_runtime), args[1], false);
     coffee_display_capture_status_t status = {0};
     coffee_display_capture_result_t result =
@@ -437,7 +420,7 @@ static mp_obj_t coffee_uart_display_capture_status(size_t n_args,
     }
     char capture_id[COFFEE_DISPLAY_CAPTURE_ID_BYTES];
     char expected_runtime[65];
-    copy_display_capture_id(capture_id, args[0]);
+    copy_display_capture_id(capture_id, sizeof(capture_id), args[0]);
     copy_text_arg(expected_runtime, sizeof(expected_runtime), args[1], false);
     coffee_display_capture_status_t status = {0};
     coffee_display_capture_result_t result =
@@ -458,7 +441,7 @@ static mp_obj_t coffee_uart_display_capture_read(size_t n_args,
     }
     char capture_id[COFFEE_DISPLAY_CAPTURE_ID_BYTES];
     char expected_runtime[65];
-    copy_display_capture_id(capture_id, args[0]);
+    copy_display_capture_id(capture_id, sizeof(capture_id), args[0]);
     copy_text_arg(expected_runtime, sizeof(expected_runtime), args[1], false);
     mp_int_t offset = display_capture_integer(
         args[2], 0, COFFEE_DISPLAY_CAPTURE_BYTES,
@@ -495,7 +478,7 @@ static mp_obj_t coffee_uart_display_capture_release(size_t n_args,
     }
     char capture_id[COFFEE_DISPLAY_CAPTURE_ID_BYTES];
     char expected_runtime[65];
-    copy_display_capture_id(capture_id, args[0]);
+    copy_display_capture_id(capture_id, sizeof(capture_id), args[0]);
     copy_text_arg(expected_runtime, sizeof(expected_runtime), args[1], false);
     coffee_display_capture_result_t result =
         coffee_data_plane_display_capture_release(capture_id, expected_runtime);

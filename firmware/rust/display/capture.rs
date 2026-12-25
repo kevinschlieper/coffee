@@ -74,10 +74,7 @@ impl Status {
 }
 
 pub(super) fn valid(id: &Id) -> bool {
-    id[32] == 0
-        && id[..32]
-            .iter()
-            .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+    id[32] == 0 && crate::client::Text::Capture.accepts(&id[..32])
 }
 
 #[derive(Clone, Copy)]

@@ -1,24 +1,3 @@
-static void shot_copy_text(char *destination, size_t capacity,
-                           mp_obj_t object, const char *field) {
-    if (!mp_obj_is_str(object)) {
-        mp_raise_ValueError(MP_ERROR_TEXT("shot recipe text fields must be strings"));
-    }
-    size_t length = 0;
-    const char *value = mp_obj_str_get_data(object, &length);
-    if (length == 0 || length >= capacity) {
-        mp_raise_ValueError(MP_ERROR_TEXT("shot recipe text field is too long"));
-    }
-    for (size_t i = 0; i < length; ++i) {
-        const unsigned char character = (unsigned char)value[i];
-        if (character == 0 || character < 0x20 || character == 0x7f) {
-            mp_raise_ValueError(MP_ERROR_TEXT("shot recipe text contains control bytes"));
-        }
-    }
-    memcpy(destination, value, length);
-    destination[length] = '\0';
-    (void)field;
-}
-
 static uint32_t shot_uint32(mp_obj_t object, uint32_t minimum,
                             uint32_t maximum) {
     if (object == mp_const_true || object == mp_const_false) {
@@ -60,16 +39,15 @@ static void shot_recipe_fields(coffee_shot_recipe_input_t *recipe,
                                bool has_target_temperature,
                                bool has_pump_strength,
                                size_t argument_count) {
-    shot_copy_text(recipe->name, sizeof(recipe->name), args[first], "name");
+    shot_copy_text(recipe->name, sizeof(recipe->name), args[first]);
     shot_copy_text(recipe->coffee_kind, sizeof(recipe->coffee_kind),
-                   args[first + 1], "coffee_kind");
+                   args[first + 1]);
     shot_copy_text(recipe->coffee_beans, sizeof(recipe->coffee_beans),
-                   args[first + 2], "coffee_beans");
+                   args[first + 2]);
     recipe->coffee_weight_g = shot_real(args[first + 3]);
     recipe->grind_number = (uint8_t)shot_uint32(args[first + 4], 1, 31);
     char grind_letter[2];
-    shot_copy_text(grind_letter, sizeof(grind_letter), args[first + 5],
-                   "grind_letter");
+    shot_copy_text(grind_letter, sizeof(grind_letter), args[first + 5]);
     if (grind_letter[1] != '\0' || grind_letter[0] < 'A' ||
         grind_letter[0] > 'I') {
         mp_raise_ValueError(MP_ERROR_TEXT("Sette grind letter must be A through I"));
@@ -126,7 +104,7 @@ static mp_obj_t coffee_uart_recipe_create(size_t n_args,
     }
     coffee_shot_request_t request = {};
     request.kind = COFFEE_SHOT_REQUEST_RECIPE_CREATE;
-    shot_copy_text(request.recipe.id, sizeof(request.recipe.id), args[0], "id");
+    shot_copy_text(request.recipe.id, sizeof(request.recipe.id), args[0]);
     shot_recipe_fields(&request.recipe, args, 1, n_args >= 10,
                        n_args >= 11, n_args);
     return mp_obj_new_int_from_uint(submit_shot_request(&request));
@@ -142,7 +120,7 @@ static mp_obj_t coffee_uart_recipe_revise(size_t n_args,
     }
     coffee_shot_request_t request = {};
     request.kind = COFFEE_SHOT_REQUEST_RECIPE_REVISE;
-    shot_copy_text(request.recipe.id, sizeof(request.recipe.id), args[0], "id");
+    shot_copy_text(request.recipe.id, sizeof(request.recipe.id), args[0]);
     request.recipe.expected_revision = shot_uint32(args[1], 1, UINT32_MAX);
     shot_recipe_fields(&request.recipe, args, 2, n_args >= 11,
                        n_args >= 12, n_args);
@@ -158,9 +136,9 @@ __attribute__((optimize("no-jump-tables")))
 static mp_obj_t coffee_uart_recipe_profile_save(size_t n_args, const mp_obj_t *args) {
     (void)n_args;
     coffee_shot_recipe_input_t recipe = {};
-    shot_copy_text(recipe.id, sizeof(recipe.id), args[0], "id");
+    shot_copy_text(recipe.id, sizeof(recipe.id), args[0]);
     recipe.expected_revision = shot_uint32(args[1], 0, UINT32_MAX);
-    shot_copy_text(recipe.name, sizeof(recipe.name), args[2], "name");
+    shot_copy_text(recipe.name, sizeof(recipe.name), args[2]);
     recipe.coffee_weight_g = shot_optional_real(args[3]);
     recipe.target_output_g = shot_optional_real(args[4]);
     recipe.target_time_s = shot_optional_real(args[5]);
@@ -201,7 +179,7 @@ static mp_obj_t coffee_uart_recipe_archive(size_t n_args,
     }
     coffee_shot_request_t request = {};
     request.kind = COFFEE_SHOT_REQUEST_RECIPE_ARCHIVE;
-    shot_copy_text(request.id, sizeof(request.id), args[0], "id");
+    shot_copy_text(request.id, sizeof(request.id), args[0]);
     request.revision = shot_uint32(args[1], 1, UINT32_MAX);
     return mp_obj_new_int_from_uint(submit_shot_request(&request));
 }
@@ -215,7 +193,7 @@ static mp_obj_t coffee_uart_recipe_select(size_t n_args,
     }
     coffee_shot_request_t request = {};
     request.kind = COFFEE_SHOT_REQUEST_RECIPE_SELECT;
-    shot_copy_text(request.id, sizeof(request.id), args[0], "id");
+    shot_copy_text(request.id, sizeof(request.id), args[0]);
     request.revision = shot_uint32(args[1], 1, UINT32_MAX);
     return mp_obj_new_int_from_uint(submit_shot_request(&request));
 }
@@ -229,7 +207,7 @@ static mp_obj_t coffee_uart_recipe_detail(size_t n_args,
     }
     coffee_shot_request_t request = {};
     request.kind = COFFEE_SHOT_REQUEST_RECIPE_DETAIL;
-    shot_copy_text(request.id, sizeof(request.id), args[0], "id");
+    shot_copy_text(request.id, sizeof(request.id), args[0]);
     request.revision = shot_uint32(args[1], 0, UINT32_MAX);
     return mp_obj_new_int_from_uint(submit_shot_request(&request));
 }

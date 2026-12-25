@@ -411,7 +411,7 @@ ROOTS = OTA_COMMON | {
     "coffee_builtin_frame_validate", "coffee_builtin_frame_repair", "coffee_builtin_frame_make",
     "coffee_builtin_frame_decode_with_sensor_adc", "coffee_builtin_signal_decode", "coffee_builtin_signal_encode",
     "coffee_panic_record_running",
-    "coffee_vm_copy_identity",
+    "coffee_vm_copy_text", "coffee_vm_timestamp",
     "coffee_release_asset_index", "coffee_release_identity_size",
     "coffee_release_read_size", "coffee_release_seek",
     "coffee_scale_task",
