@@ -162,6 +162,20 @@ extern "C" __attribute__((noinline)) void coffee_panel_abort(
     vTaskDelete(nullptr);
 }
 
+// Snapshot the task under the data-plane lock. The boot task handle
+// remains valid after unlock, when the worker sends the notification.
+extern "C" bool coffee_touch_available_locked() {
+    return s_status.touch_input_available;
+}
+
+extern "C" void *coffee_touch_handle_locked() {
+    return s_touch_task;
+}
+
+extern "C" void coffee_touch_signal(void *task) {
+    xTaskNotifyGive(static_cast<TaskHandle_t>(task));
+}
+
 extern "C" void *coffee_panel_service(void *workspace,
                                        coffee_display_timing::Exchange *turn) {
     using coffee_display_timing::Operation;
@@ -215,31 +229,12 @@ extern "C" void *coffee_panel_service(void *workspace,
     case Operation::Play:
         coffee_shot_sounds::play(M5.Speaker, static_cast<coffee_shot_sounds::Cue>(turn->speaker_value));
         break;
-    case Operation::Inspect: {
-        portENTER_CRITICAL(&s_lock);
-        const auto view = display_rotation_locked();
-        turn->orientation.touch = s_status.touch_input_available;
-        portEXIT_CRITICAL(&s_lock);
-        turn->result = view.pending;
-        turn->orientation.paused = view.paused;
-        turn->orientation.generation = view.requested.generation;
-        turn->orientation.requested = view.requested.rotation;
-        break;
-    }
     case Operation::LockUi:
         turn->result = !s_display_ui_mutex || xSemaphoreTake(s_display_ui_mutex, 0) == pdTRUE;
         break;
     case Operation::UnlockUi:
         if (s_display_ui_mutex) xSemaphoreGive(s_display_ui_mutex);
         break;
-    case Operation::Begin: {
-        const CoffeeRotationToken token{turn->orientation.generation, turn->orientation.requested};
-        portENTER_CRITICAL(&s_lock);
-        turn->result = coffee_rotation_begin_locked(&token, s_status.touch_input_available);
-        turn->orientation.previous = display_rotation_locked().geometry.rotation;
-        portEXIT_CRITICAL(&s_lock);
-        break;
-    }
     case Operation::Configure:
     case Operation::Restore:
         canvas.deleteSprite();
@@ -259,19 +254,7 @@ extern "C" void *coffee_panel_service(void *workspace,
         break;
     case Operation::Clear:
         canvas.fillScreen(kDisplayBackground);
-        coffee_layout_invalidate_locked();
         break;
-    case Operation::Commit:
-    case Operation::Reject: {
-        const CoffeeRotationToken token{turn->orientation.generation, turn->orientation.requested};
-        portENTER_CRITICAL(&s_lock);
-        const auto result = coffee_rotation_complete_locked(&token,
-            turn->operation == Operation::Commit, &turn->orientation.generation);
-        TaskHandle_t touch = result == COFFEE_ROTATION_NOTIFY ? s_touch_task : nullptr;
-        portEXIT_CRITICAL(&s_lock);
-        if (touch) xTaskNotifyGive(touch);
-        break;
-    }
     case Operation::PushBlank:
         M5.Display.startWrite();
         canvas.pushSprite(0, 0);

@@ -146,6 +146,7 @@ START_IO = {"coffee_start_" + op for op in (
 DIRECT_IMPORTS = {
     *START_IO,
     *DISPLAY_CAPTURE_IO, *DISPLAY_LAYOUT_IO,
+    "coffee_touch_available_locked", "coffee_touch_handle_locked", "coffee_touch_signal",
     *UART_BOOT_IO,
     *QUEUE,
     *SLOT_DRIVERS, *NVS_READ, *NVS_WRITE, "nvs_get_u64",

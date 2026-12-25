@@ -72,13 +72,21 @@ pub(super) fn clock() -> u64 {
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 #[inline(always)]
 pub(super) fn locked<T>(f: impl FnOnce(&mut Metrics) -> T) -> T {
+    // Only borrow the metrics when a caller needs them. Rotation completion
+    // invalidates the UI through its own short borrow under the same lock.
+    with_lock(|| f(unsafe { &mut *STATE.0.get() }))
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+#[inline(always)]
+pub(super) fn with_lock<T>(f: impl FnOnce() -> T) -> T {
     unsafe extern "C" {
         fn coffee_slot_lock(enter: bool);
     }
     // SAFETY: this is the same lock used by the panel and status readers.
     // Only bounded field updates run inside the critical section.
     unsafe { coffee_slot_lock(true) };
-    let value = f(unsafe { &mut *STATE.0.get() });
+    let value = f();
     unsafe { coffee_slot_lock(false) };
     value
 }

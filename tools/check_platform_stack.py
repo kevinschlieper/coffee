@@ -945,6 +945,7 @@ def verify(rust):
                 "coffee_panel_sound_locked", "coffee_slot_lock", "coffee_slot_clock",
                 "coffee_display_capture_lock", "coffee_display_capture_unlock",
                 "coffee::display::rotation_adapter::open", "coffee_rotation_read_locked",
+                "coffee_touch_available_locked", "coffee_touch_handle_locked", "coffee_touch_signal",
                 "coffee_rotation_begin_locked", "coffee_rotation_complete_locked",
                 "coffee_display_querying_here", "coffee_display_utc", "coffee_display_next",
                 "coffee_display_model_init", "coffee_display_wall",

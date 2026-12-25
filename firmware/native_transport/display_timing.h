@@ -33,8 +33,8 @@ struct Input {
 extern "C" void coffee_panel_inputs_locked(Input *, uint64_t now);
 #endif
 enum class Operation : uint8_t {
-    Open, Delay, SoundSample, Playing, Volume, StopSpeaker, StartSpeaker, Play, Inspect, LockUi, Begin, Configure, Allocate,
-    Restore, Reject, Clear, Commit, UnlockUi, PushBlank, Inputs,
+    Open, Delay, SoundSample, Playing, Volume, StopSpeaker, StartSpeaker, Play, LockUi, Configure, Allocate,
+    Restore, Clear, UnlockUi, PushBlank, Inputs,
     Clock, Present, Capture, Sleep, Wake, Rebase, Button,
     Workspace, Release, Speaker, Abort
 };
@@ -57,7 +57,7 @@ struct Exchange {
     struct {
         uint32_t generation;
         uint8_t requested, previous;
-        bool touch, paused;
+        bool touch;
         int32_t width, height;
     } orientation;
     void *update, *update_record;

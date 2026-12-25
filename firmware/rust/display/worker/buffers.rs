@@ -19,6 +19,12 @@ impl Panel<'_> {
         Some(())
     }
 
+    pub(super) fn invalidate_layout(&mut self) {
+        // SAFETY: called during replacement while the UI mutex excludes
+        // publishers, or when the mailbox is unavailable.
+        unsafe { mailbox_adapter::coffee_layout_invalidate_locked() }
+    }
+
     pub(super) fn acquire(&mut self) -> Option<u32> {
         // SAFETY: only this worker writes its detached layout.
         let layout = unsafe { self.turn.layout.as_mut()? };

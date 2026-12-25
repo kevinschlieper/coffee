@@ -2,7 +2,10 @@
 //! sprite replacement. No panel operation runs under the data-plane lock.
 #![forbid(unsafe_code)]
 use super::{Operation::*, Panel};
-use crate::display::rotation::Geometry;
+use crate::display::{
+    rotation::{Geometry, Token},
+    rotation_adapter,
+};
 
 #[derive(Default)]
 #[repr(C)]
@@ -11,7 +14,6 @@ pub(super) struct Turn {
     requested: u8,
     previous: u8,
     pub(super) touch: bool,
-    paused: bool,
     width: i32,
     height: i32,
 }
@@ -28,16 +30,16 @@ impl Turn {
 
 impl Panel<'_> {
     pub(super) fn orient(&mut self) -> Option<bool> {
-        self.perform(Inspect)?;
-        let change = &self.turn.orientation;
-        if !self.turn.result || (change.touch && !change.paused) {
+        let (view, touch) = rotation_adapter::inspect();
+        self.turn.orientation.touch = touch;
+        if !view.pending || (touch && !view.paused) {
             return Some(false);
         }
         self.perform(LockUi)?;
         if !self.turn.result {
             return Some(false);
         }
-        let result = self.replace_canvas();
+        let result = self.replace_canvas(view.requested);
         self.perform(UnlockUi)?;
         if !result? {
             return Some(false);
@@ -48,13 +50,14 @@ impl Panel<'_> {
         Some(true)
     }
 
-    fn replace_canvas(&mut self) -> Option<bool> {
+    fn replace_canvas(&mut self, token: Token) -> Option<bool> {
         // The touch worker may have started or the workspace may have
         // replaced the token while we were acquiring the UI lock.
-        self.perform(Begin)?;
-        if !self.turn.result {
+        let Some(previous) = rotation_adapter::begin(token) else {
             return Some(false);
-        }
+        };
+        self.turn.orientation.requested = token.rotation;
+        self.turn.orientation.previous = previous;
         self.perform(Configure)?;
         let turn = &self.turn.orientation;
         let wanted = Geometry::new(turn.requested, 0);
@@ -66,18 +69,22 @@ impl Panel<'_> {
         if !valid || !self.turn.result {
             // Recover the last committed geometry, even if a newer
             // request arrived during allocation. The completion token
-            // belongs to the failed operation until Reject publishes it.
+            // belongs to the failed operation until completion publishes it.
             self.perform(Restore)?;
             let turn = &mut self.turn.orientation;
             let old = Geometry::new(turn.previous, 0);
             turn.width = i32::from(old.width);
             turn.height = i32::from(old.height);
             self.perform(Allocate)?;
-            self.perform(Reject)?;
+            let _ = rotation_adapter::finish(token, false);
             return Some(false);
         }
         self.perform(Clear)?;
-        self.perform(Commit)?;
+        self.invalidate_layout();
+        let Some(generation) = rotation_adapter::finish(token, true) else {
+            return Some(false);
+        };
+        self.turn.orientation.generation = generation;
         Some(true)
     }
 }

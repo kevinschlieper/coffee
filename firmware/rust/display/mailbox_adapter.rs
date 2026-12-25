@@ -134,7 +134,8 @@ pub(super) extern "C" fn coffee_layout_snapshot(out: &mut Layout) -> bool {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_layout_invalidate_locked() {
+#[inline(never)]
+pub(super) unsafe extern "C" fn coffee_layout_invalidate_locked() {
     let slot = MAILBOX.load(Ordering::Acquire);
     if !slot.is_null() {
         // Rotation retains the UI mutex across canvas replacement. If no

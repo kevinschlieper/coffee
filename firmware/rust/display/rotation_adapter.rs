@@ -68,10 +68,12 @@ unsafe extern "C" fn coffee_rotation_poll_locked() -> u8 {
     unsafe { locked(Rotation::poll) }
 }
 #[unsafe(no_mangle)]
+#[inline(never)]
 unsafe extern "C" fn coffee_rotation_begin_locked(token: &Token, touch: bool) -> bool {
     unsafe { locked(|state| state.begin(*token, touch)) }
 }
 #[unsafe(no_mangle)]
+#[inline(never)]
 unsafe extern "C" fn coffee_rotation_complete_locked(
     token: &Token,
     succeeded: bool,
@@ -91,6 +93,56 @@ unsafe extern "C" fn coffee_rotation_complete_locked(
     }
     disposition
 }
+
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+mod panel {
+    use super::*;
+    use crate::display::presentation_adapter::with_lock;
+    use core::ffi::c_void;
+
+    unsafe extern "C" {
+        fn coffee_touch_available_locked() -> bool;
+        fn coffee_touch_handle_locked() -> *mut c_void;
+        fn coffee_touch_signal(handle: *mut c_void);
+    }
+
+    pub(in crate::display) fn inspect() -> (View, bool) {
+        with_lock(|| unsafe {
+            (
+                locked(|state| state.snapshot()),
+                coffee_touch_available_locked(),
+            )
+        })
+    }
+
+    pub(in crate::display) fn begin(token: Token) -> Option<u8> {
+        with_lock(|| unsafe {
+            coffee_rotation_begin_locked(&token, coffee_touch_available_locked())
+                .then(|| locked(|state| state.snapshot().geometry.rotation))
+        })
+    }
+
+    pub(in crate::display) fn finish(token: Token, succeeded: bool) -> Option<u32> {
+        let mut generation = MaybeUninit::uninit();
+        let (result, task) = with_lock(|| unsafe {
+            let result = coffee_rotation_complete_locked(&token, succeeded, &mut generation);
+            let task = if result == Disposition::Notify {
+                coffee_touch_handle_locked()
+            } else {
+                core::ptr::null_mut()
+            };
+            (result, task)
+        });
+        // The touch task lives until reboot. Never notify while holding the lock.
+        if !task.is_null() {
+            unsafe { coffee_touch_signal(task) };
+        }
+        // Completion writes the applied generation on every path.
+        (result != Disposition::Rejected).then(|| unsafe { generation.assume_init() })
+    }
+}
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+pub(super) use panel::{begin, finish, inspect};
 
 #[unsafe(no_mangle)]
 extern "C" fn coffee_touch_task(driver: &super::touch::Driver) {

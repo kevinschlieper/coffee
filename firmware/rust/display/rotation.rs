@@ -58,8 +58,8 @@ pub(super) struct View {
     pub(super) geometry: Geometry,
     pub(super) requested: Token,
     error: u8,
-    pending: bool,
-    paused: bool,
+    pub(super) pending: bool,
+    pub(super) paused: bool,
 }
 
 const _: () = assert!(size_of::<View>() == 24 && size_of::<Token>() == 8);
