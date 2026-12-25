@@ -656,7 +656,7 @@ def verify(rust):
     # Require start, failed installation cleanup, revocation and drain.
     for name, actions in (
             ("coffee_machine_attach", {"coffee_workspace_profile", "coffee_brew_tick",
-             "coffee_data_plane_stop_input_run_begin", "coffee_data_plane_start", "coffee::brew::runtime::mail::start", "coffee_brew_launch_io",
+             "coffee::brew::stop::begin", "coffee_data_plane_start", "coffee::brew::runtime::mail::start", "coffee_brew_launch_io",
              PREPARE_ROWS, ROLLBACK_ROWS, REPORT_ERROR, "coffee_layout_open",
              "coffee_data_plane_display_ui_error", *xt.START_IO, "coffee_data_plane_pump_strength_startup_notify",
              "coffee_capture_read_pref", "xTaskCreatePinnedToCore"}),
@@ -666,14 +666,14 @@ def verify(rust):
              "coffee_signal_give", "coffee::transport::receipt_adapter::publish_routes", "coffee::pump::state::commands::release"})):
         callers = reachable([roots[name]["address"]])
         required = actions | {"coffee_uart_lock_state", "coffee_workspace_booted",
-                              "coffee_workspace_bind", "coffee_data_plane_stop_input_run_invalidate"}
+                              "coffee_workspace_bind", "coffee::brew::stop::invalidate"}
         if missing := required - {graph[pc]["name"] for pc in callers}:
             raise ValueError(f"missing workspace calls from {name}: {sorted(missing)}")
     for entry, required in (
             ("coffee_uart_copy_current_stop_input",
-             {"coffee_uart_lock_state", "coffee_data_plane_stop_input_snapshot"}),
+             {"coffee_uart_lock_state", "coffee::brew::stop::read"}),
             ("coffee_uart_stop_workers",
-             {"coffee_uart_lock_state", "coffee_data_plane_stop_input_run_invalidate",
+             {"coffee_uart_lock_state", "coffee::brew::stop::invalidate",
               "coffee_signal_take", "coffee_signal_give", "coffee::brew::runtime::mail::revoke",
               "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_wake_stop"})):
         callers = reachable([roots[entry]["address"]])
@@ -1105,7 +1105,7 @@ def verify(rust):
             raise ValueError(f"unverified UART port call to {entry}")
     required = {RING_CONSTRUCTOR, "coffee_uart_supervisor_io", "uart_port_io",
                 "uart_lease_io", "idf_create_worker", "coffee_uart_commit_run",
-                "coffee_data_plane_stop_input_run_begin", "coffee_data_plane_stop_input_run_invalidate", "uart_driver_install",
+                "coffee::brew::stop::begin", "coffee::brew::stop::invalidate", "uart_driver_install",
                 "uart_driver_delete", "xTaskCreatePinnedToCoreWithCaps"}
     required.update(name for offset, methods in RING_METHODS.items()
                     if offset != 28 for name in methods)
@@ -1114,7 +1114,7 @@ def verify(rust):
     worker = reachable([roots["coffee_uart_worker_task"]["address"]])
     destinations = {target for pc in worker for target in graph[pc]["callees"]}
     required = {"coffee_uart_stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_wake_stop",
-                "coffee_data_plane_stop_input_run_invalidate", "coffee_uart_tx_io", "uart_tx_chars", "uart_read_bytes", "coffee_uart_worker_io", "coffee_uart_frame_io",
+                "coffee::brew::stop::invalidate", "coffee_uart_tx_io", "uart_tx_chars", "uart_read_bytes", "coffee_uart_worker_io", "coffee_uart_frame_io",
                 "coffee_control_complete_event", "coffee_control_authorize_event",
                 "<coffee::transport::worker_adapter::Endpoint>::transmit",
                 "<coffee::transport::worker_adapter::Endpoint>::enqueue",
