@@ -93,8 +93,8 @@ unsafe extern "C" fn coffee_identity_matches_locked(expected: *const c_char) -> 
     unsafe { (&*STATE.0.get()).matches(bytes(expected)) }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_wake_request_locked(
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn coffee_wake_request_locked(
     expected: *const c_char,
     seconds: u8,
     now: u64,

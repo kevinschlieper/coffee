@@ -3,22 +3,51 @@ use super::{
     Input,
     presentation::{self, Metrics},
 };
-use crate::snapshots::{DataPlaneStatus as Status, DisplayProfile};
-use core::{cell::UnsafeCell, mem::MaybeUninit};
+use crate::snapshots::DataPlaneStatus as Status;
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+use crate::snapshots::DisplayProfile;
+use core::cell::UnsafeCell;
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+use core::mem::MaybeUninit;
 
 struct State(UnsafeCell<Metrics>);
 // SAFETY: panel and client access is serialized by the same lock.
 unsafe impl Sync for State {}
 static STATE: State = State(UnsafeCell::new(Metrics::NEW));
 
+#[cfg(all(
+    feature = "screen-host",
+    not(any(target_arch = "xtensa", feature = "machine-host"))
+))]
+unsafe extern "C" {
+    #[link_name = "coffee_data_plane_started"]
+    pub(super) safe fn started() -> bool;
+}
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) use crate::boot_adapter::coffee_data_plane_started as started;
+
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_panel_profile_locked(out: &mut MaybeUninit<DisplayProfile>, now: u64) {
+extern "C" fn coffee_data_plane_display_profile(out: &mut MaybeUninit<DisplayProfile>) {
     // Copy directly into caller storage, without a profile-sized local.
-    let p = unsafe { &*STATE.0.get() };
-    unsafe {
-        out.as_mut_ptr().copy_from_nonoverlapping(&p.profile, 1);
-        out.assume_init_mut().at_us = now;
-    }
+    let now = clock();
+    locked(|state| {
+        out.write(state.profile).at_us = now;
+    });
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_data_plane_display_ui_wake(
+    expected: *const core::ffi::c_char,
+    seconds: u8,
+) -> bool {
+    let now = clock();
+    // SAFETY: the binding supplies a terminated copy. Identity and
+    // startup readiness share the publication lock.
+    with_lock(|| unsafe {
+        crate::identity_adapter::coffee_wake_request_locked(expected, seconds, now, started())
+    })
 }
 
 pub(crate) unsafe fn panel_status_locked(out: &mut Status) {

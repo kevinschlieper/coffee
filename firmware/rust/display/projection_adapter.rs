@@ -152,21 +152,30 @@ use crate::snapshots::Model;
 use core::{cell::UnsafeCell, mem::MaybeUninit};
 
 struct State(UnsafeCell<Publication>);
-// SAFETY: the display driver and VM wrapper hold the data-plane lock
-// throughout each *_locked call. Neither retains references to this state.
+// SAFETY: all publication and context loans end under the same lock.
+// Only detached copies cross the workspace boundary.
 unsafe impl Sync for State {}
 static STATE: State = State(UnsafeCell::new(Publication::EMPTY));
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_display_context_locked(context: &Frame) {
-    unsafe { (&mut *STATE.0.get()).set_context(context) };
+extern "C" fn coffee_data_plane_display_context(context: Option<&Frame>) {
+    if let Some(context) = context {
+        super::presentation_adapter::with_lock(|| unsafe {
+            (&mut *STATE.0.get()).set_context(context)
+        });
+    }
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_display_read_locked(out: &mut MaybeUninit<Model>) -> bool {
-    let Some(model) = (unsafe { &*STATE.0.get() }).read() else {
+extern "C" fn coffee_data_plane_display_model(out: Option<&mut MaybeUninit<Model>>) -> bool {
+    let Some(out) = out else {
         return false;
     };
-    out.write(*model);
-    true
+    super::presentation_adapter::with_lock(|| {
+        let Some(model) = (unsafe { &*STATE.0.get() }).read() else {
+            return false;
+        };
+        out.write(*model);
+        true
+    })
 }

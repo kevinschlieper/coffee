@@ -21,7 +21,9 @@ enum CoffeeRotationDisposition : uint8_t {
 
 extern "C" {
 void coffee_rotation_read_locked(CoffeeRotationView *);
+#ifndef ESP_PLATFORM
 bool coffee_rotation_init_locked(uint8_t, bool started);
+#endif
 #ifndef ESP_PLATFORM
 bool coffee_rotation_open_locked(uint8_t, int width, int height);
 #endif

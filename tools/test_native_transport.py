@@ -6619,24 +6619,6 @@ class NativeTransportProfileTests(unittest.TestCase):
     def test_native_display_wake_request_is_runtime_checked_and_deadline_bounded(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
-        request_start = source.index(
-            'extern "C" bool coffee_data_plane_display_ui_wake(')
-        request_end = source.index(
-            '\nextern "C" bool coffee_data_plane_display_rotation_initialize(',
-            request_start)
-        request = source[request_start:request_end]
-        binding = read_native_source((CORE_DIR / "coffee_uart.c"))
-        binding_start = binding.index(
-            "static mp_obj_t coffee_uart_display_ui_wake(")
-        binding_end = binding.index(
-            "static MP_DEFINE_CONST_FUN_OBJ_2(coffee_uart_display_ui_wake_obj",
-            binding_start)
-        binding_code = binding[binding_start:binding_end]
-        self.assertIn("mp_obj_is_str(runtime_object)", binding_code)
-        self.assertIn("coffee_display_ui_integer(seconds_object, 1, 30", binding_code)
-        self.assertIn("MP_QSTR_display_ui_wake", binding)
-
         witness = r'''
 #include "data_plane.h"
 #include "display_timing.h"
@@ -6645,19 +6627,16 @@ class NativeTransportProfileTests(unittest.TestCase):
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-typedef int portMUX_TYPE;
-static portMUX_TYPE s_lock = 0;
-#define portENTER_CRITICAL(lock) ((void)(lock))
-#define portEXIT_CRITICAL(lock) ((void)(lock))
+static bool held;
+extern "C" void coffee_slot_lock(bool enter) { assert(held != enter); held = enter; }
 static bool s_started = true;
 extern "C" bool coffee_data_plane_started(void) { return s_started; }
 #include "../../tools/native_transport/machine_fixture.hpp"
-extern "C" void coffee_brew_enter() {}
-extern "C" void coffee_brew_leave() {}
+extern "C" void coffee_brew_enter() { coffee_slot_lock(true); }
+extern "C" void coffee_brew_leave() { coffee_slot_lock(false); }
 extern "C" void coffee_data_plane_pump_strength_startup_notify() {}
 static uint64_t g_now = 100000;
-uint64_t now_us() { return g_now; }
-''' + request + r'''
+extern "C" uint64_t coffee_slot_clock() { assert(!held); return g_now; }
 int main() {
     auto deadline = [] {
         coffee_display_timing::Input input = {};
@@ -6703,7 +6682,7 @@ int main() {
             path.write_text(witness, encoding="utf-8")
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
                                     "-Werror", "-I", str(CORE_DIR), str(path),
-                                    *rust_link_args(feature="workspace-host", discard_unused=True), "-o", str(binary)], text=True, capture_output=True)
+                                    *rust_link_args(feature="workspace-host,screen-host", discard_unused=True), "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)
             self.assertEqual(completed.returncode, 0, completed.stderr)

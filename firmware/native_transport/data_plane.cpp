@@ -178,7 +178,7 @@ InternalHeapSample internal_heap_sample() {
 
 #include "data_plane_display_owner.inc.hpp"
 
-#include "data_plane_display_api.inc.hpp"
+#include "display_layout.hpp"
 
 // The display and internal I2C bus remain owned by native tasks across VM resets.
 extern "C" void coffee_board_begin(void) {

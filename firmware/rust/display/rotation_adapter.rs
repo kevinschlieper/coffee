@@ -1,4 +1,4 @@
-//! All entries are called with the existing data-plane lock held.
+//! The data-plane lock protects rotation and touch publication.
 //! Return only detached copies. No driver call may overlap a loan.
 use super::rotation::{Disposition, Rotation, Token, View};
 use super::touch::History;
@@ -30,7 +30,7 @@ extern "C" fn coffee_test_take_button() -> bool {
 unsafe extern "C" fn coffee_rotation_read_locked(out: &mut MaybeUninit<View>) {
     out.write(unsafe { locked(|state| state.snapshot()) });
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 unsafe extern "C" fn coffee_rotation_init_locked(rotation: u8, started: bool) -> bool {
     unsafe { locked(|state| state.initialize(rotation, started, super::panel_ready())) }
 }
@@ -138,17 +138,16 @@ mod panel {
         }
     }
 
+    use crate::display::presentation_adapter::started;
+
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_data_plane_display_rotation_initialize(rotation: u8) -> bool {
+        with_lock(|| unsafe { coffee_rotation_init_locked(rotation, started()) })
+    }
+
     #[unsafe(no_mangle)]
     extern "C" fn coffee_data_plane_display_rotation_request(rotation: u8) -> bool {
-        #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
-        unsafe extern "C" {
-            safe fn coffee_data_plane_started() -> bool;
-        }
-        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-        use crate::boot_adapter::coffee_data_plane_started;
-        let result = with_lock(|| unsafe {
-            coffee_rotation_request_locked(rotation, coffee_data_plane_started())
-        });
+        let result = with_lock(|| unsafe { coffee_rotation_request_locked(rotation, started()) });
         signal(result);
         result != Disposition::Rejected
     }

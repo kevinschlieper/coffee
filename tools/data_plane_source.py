@@ -10,7 +10,6 @@ DATA_PLANE_OWNER_FILES = {
     "display": (
         "data_plane_display_helpers.inc.hpp",
         "data_plane_display_owner.inc.hpp",
-        "data_plane_display_api.inc.hpp",
     ),
     "storage": (
         "data_plane_record_queue.inc.hpp",

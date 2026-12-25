@@ -155,15 +155,6 @@ int main() {
         task_start = source.index('extern "C" void coffee_panel_sound_locked(')
         task_end = source.index("\n}  // namespace", task_start)
         task_code = source[task_start:task_end]
-        wake_api_start = source.index(
-            'extern "C" bool coffee_data_plane_display_ui_wake(')
-        wake_api_end = source.index(
-            '\nextern "C" bool coffee_data_plane_display_rotation_initialize(',
-            wake_api_start)
-        wake_api_code = source[wake_api_start:wake_api_end]
-        wake_api_code += "\n".join(extract_function(source, call) for call in (
-            'extern "C" bool coffee_data_plane_display_model(',
-            'extern "C" void coffee_data_plane_display_context('))
         apply_code = extract_function(source, "void display_ui_apply(")
         font_code = extract_function(source, "static void display_set_font(")
         witness = (r'''
@@ -741,7 +732,7 @@ static bool allow_ui_read() {
 ''' + font_code + r'''
 
 ''' + apply_code + "\n" +
-service_code + "\n" + wake_api_code + r'''
+service_code + r'''
 // Use the same clock inside the included renderer and the display task.
 #define time(unused) g_wall_time
 ''' + task_code + r'''
@@ -809,9 +800,9 @@ static void run_case(bool sleeping, bool stale = false,
     g_publish_during_acquire = publish_during_acquire;
     g_inject_remote_wake = false;
     coffee_display_profile_t before = {}, after = {};
-    coffee_panel_profile_locked(&before, g_now);
+    coffee_data_plane_display_profile(&before);
     run_panel();
-    coffee_panel_profile_locked(&after, g_now);
+    coffee_data_plane_display_profile(&after);
     assert(after.at_us == g_now);
     const auto pushes = static_cast<unsigned>(M5.Display.pushes);
     assert(after.presentations - before.presentations == pushes);
