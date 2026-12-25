@@ -433,7 +433,13 @@ extern "C" bool coffee_start_storage() {
     storage = static_cast<ShotStorage *>(context);
     return true;
 }
-extern "C" bool coffee_start_gate() { assert(published); return failure_at != Fault::Gate; }
+static unsigned gate;
+extern "C" void *coffee_start_gate() {
+    assert(published && !gate);
+    if (failure_at == Fault::Gate) return nullptr;
+    ++gate;
+    return &gate;
+}
 extern "C" bool coffee_start_reader(void *context) {
     assert(published && !telemetry_count);
     if (reader) assert(reader == context);
@@ -442,7 +448,10 @@ extern "C" bool coffee_start_reader(void *context) {
     ++telemetry_count;
     return true;
 }
-extern "C" bool coffee_start_wait() { assert(telemetry_count && ++waits <= 2); return true; }
+extern "C" bool coffee_start_wait(void *handle) {
+    assert(handle == &gate && telemetry_count && ++waits <= 2);
+    return true;
+}
 extern "C" void *coffee_start_touch() { assert(flushes == 2); ++touch_count; return nullptr; }
 extern "C" bool coffee_wake_ready() { return true; }
 extern "C" void coffee_wake_give() { assert(!locked && touch_count); ++wakes; }

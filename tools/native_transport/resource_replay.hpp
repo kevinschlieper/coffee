@@ -216,9 +216,9 @@ extern "C" bool coffee_start_storage() {
     ++launches;
     return replay_storage_available();
 }
-extern "C" bool coffee_start_gate() {
+extern "C" void *coffee_start_gate() {
     assert(coffee_test_telemetry_queue() == &inputs && pool_blocks == 2 && launches == 3);
-    return true;
+    return &startup_signals;
 }
 extern "C" bool coffee_start_reader(void *context) {
     assert(!telemetry_worker && context && coffee_test_telemetry_queue() == &inputs);
@@ -226,8 +226,8 @@ extern "C" bool coffee_start_reader(void *context) {
     replay_start(&telemetry, run_reader, TELEMETRY_TURN);
     return true;
 }
-extern "C" bool coffee_start_wait() {
-    assert(telemetry_waits < s_telemetry_startup);
+extern "C" bool coffee_start_wait(void *handle) {
+    assert(handle == &startup_signals && telemetry_waits < startup_signals);
     ++telemetry_waits;
     return true;
 }

@@ -105,7 +105,6 @@ using UpdateQueue = QueueHandle_t;
 // Startup persists both telemetry milestones from the creating task.
 // No flash, NVS, or formatting runs on the telemetry task's stack.
 StaticSemaphore_t s_telemetry_startup_storage = {};
-SemaphoreHandle_t s_telemetry_startup = nullptr;
 SemaphoreHandle_t s_display_capture_mutex = nullptr;
 SemaphoreHandle_t s_display_ui_mutex = nullptr;
 StaticSemaphore_t s_control_owner_wakeup_storage = {};
@@ -207,9 +206,8 @@ extern "C" bool coffee_start_storage() {
                        const_cast<StorageLayout *>(&layout), tskIDLE_PRIORITY + 1, nullptr) == pdPASS;
 }
 
-extern "C" bool coffee_start_gate() {
-    s_telemetry_startup = xSemaphoreCreateCountingStatic(2, 0, &s_telemetry_startup_storage);
-    return s_telemetry_startup != nullptr;
+extern "C" SemaphoreHandle_t coffee_start_gate() {
+    return xSemaphoreCreateCountingStatic(2, 0, &s_telemetry_startup_storage);
 }
 
 extern "C" bool coffee_start_reader(void *context) {
@@ -217,8 +215,8 @@ extern "C" bool coffee_start_reader(void *context) {
                        context, tskIDLE_PRIORITY + 5, nullptr) == pdPASS;
 }
 
-extern "C" bool coffee_start_wait() {
-    return xSemaphoreTake(s_telemetry_startup, portMAX_DELAY) == pdTRUE;
+extern "C" bool coffee_start_wait(SemaphoreHandle_t gate) {
+    return xSemaphoreTake(gate, portMAX_DELAY) == pdTRUE;
 }
 
 extern "C" void *coffee_start_touch() {

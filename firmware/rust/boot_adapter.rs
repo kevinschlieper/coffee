@@ -71,11 +71,7 @@ unsafe extern "C" {
     fn coffee_start_release(resource: u8, token: Handle);
     safe fn coffee_slot_clock() -> u64;
     safe fn coffee_start_storage() -> bool;
-    #[link_name = "coffee_start_gate"]
-    pub(super) safe fn gate() -> bool;
     fn coffee_start_reader(telemetry: Handle) -> bool;
-    #[link_name = "coffee_start_wait"]
-    pub(super) safe fn wait() -> bool;
     fn coffee_start_touch() -> *mut c_void;
     #[link_name = "coffee_start_display"]
     pub(super) safe fn display() -> bool;
@@ -90,6 +86,7 @@ pub(super) fn touch() -> bool {
     !task.is_null()
 }
 
+pub(super) use crate::recorder::mail_adapter::{gate, wait};
 pub(super) use crate::startup::{begin, flush};
 
 pub(super) fn checkpoint(

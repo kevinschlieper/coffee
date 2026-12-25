@@ -4,6 +4,6 @@ extern "C" bool coffee_telemetry_receive(QueueHandle_t queue, void *item, uint32
     return xQueueReceive(queue, item, wait) == pdTRUE;
 }
 
-extern "C" void coffee_telemetry_signal() {
-    xSemaphoreGive(s_telemetry_startup);
+extern "C" void coffee_telemetry_signal(SemaphoreHandle_t gate) {
+    xSemaphoreGive(gate);
 }

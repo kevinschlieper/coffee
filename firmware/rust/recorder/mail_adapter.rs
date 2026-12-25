@@ -57,18 +57,41 @@ pub(super) fn offer(item: &Item, depth: Option<&mut u32>) -> Option<bool> {
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 mod task {
-    use super::Item;
+    use super::{AtomicPtr, Handle, Item, Ordering, c_void, ptr};
     use crate::recorder::telemetry::State;
     use core::{ffi::CStr, mem::MaybeUninit};
 
     unsafe extern "C" {
         fn coffee_telemetry_receive(queue: super::Handle, item: *mut (), wait_ms: u32) -> bool;
-        safe fn coffee_telemetry_signal();
+        fn coffee_start_gate() -> Option<Handle>;
+        fn coffee_start_wait(gate: Handle) -> bool;
+        fn coffee_telemetry_signal(gate: Handle);
+    }
+
+    // Two milestones, one consumer. The storage and reader launch
+    // phases are distinct. A reader retry keeps the original semaphore.
+    static START: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+
+    pub(crate) fn gate() -> bool {
+        // SAFETY: the sole boot owner calls this only until creation
+        // succeeds. The RTOS provides permanent, statically backed storage.
+        let Some(gate) = (unsafe { coffee_start_gate() }) else {
+            return false;
+        };
+        START.store(gate.as_ptr(), Ordering::Release);
+        true
+    }
+
+    pub(crate) fn wait() -> bool {
+        let gate = Handle::new(START.load(Ordering::Acquire));
+        gate.is_some_and(|handle| unsafe { coffee_start_wait(handle) })
     }
 
     pub(in crate::recorder) fn milestone(stage: &'static CStr, status: &'static CStr) {
         crate::startup::worker(stage, c"telemetry", status, None);
-        coffee_telemetry_signal();
+        if let Some(gate) = Handle::new(START.load(Ordering::Acquire)) {
+            unsafe { coffee_telemetry_signal(gate) };
+        }
     }
 
     pub(in crate::recorder) fn receive(slot: &mut MaybeUninit<Item>, wait: u32) -> Option<&Item> {
@@ -115,5 +138,7 @@ mod task {
         }
     }
 }
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use task::{gate, wait};
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) use task::{milestone, receive};

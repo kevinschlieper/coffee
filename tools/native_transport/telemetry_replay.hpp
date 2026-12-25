@@ -16,7 +16,7 @@ struct TelemetryQueue {
 static TelemetryQueue inputs;
 static void *telemetry_worker;
 static void run_reader() { coffee_telemetry_task(telemetry_worker); }
-static uint32_t s_telemetry_startup, telemetry_waits, last_wait;
+static uint32_t startup_signals, telemetry_waits, last_wait;
 
 static int xQueueSend(TelemetryQueue *q, const void *item, int wait) {
     assert(!wait && q == &inputs);
@@ -35,11 +35,12 @@ static int xQueueReceive(TelemetryQueue *q, void *item, TickType_t wait) {
     --q->count;
     return pdTRUE;
 }
-static void xSemaphoreGive(uint32_t &signals) {
-    assert(signals < 2);
-    ++signals;
+static void xSemaphoreGive(uint32_t *signals) {
+    assert(signals == &startup_signals && *signals < 2);
+    ++*signals;
 }
 namespace telemetry_port {
+using SemaphoreHandle_t = uint32_t *;
 using QueueHandle_t = TelemetryQueue *;
 #include "data_plane_telemetry_queue.inc.hpp"
 #include "data_plane_telemetry_wait.inc.hpp"
