@@ -93,7 +93,8 @@ pub(crate) fn stage(tx: &Id, release: &Id, trial: Option<(u32, u8)>) -> bool {
     c.flags = CANDIDATE;
     let (generation, slot) = trial.unwrap_or((0, NONE));
     c.reserved.fill(0);
-    c.reserved[..4].copy_from_slice(&generation.to_le_bytes());
+    let [b0, b1, b2, b3, ..] = &mut c.reserved;
+    [*b0, *b1, *b2, *b3] = generation.to_le_bytes();
     c.reserved[4] = slot;
     rtc::commit(&c)
 }
