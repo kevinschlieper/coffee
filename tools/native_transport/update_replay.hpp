@@ -5,8 +5,7 @@
 #include <thread>
 #include "ota_image_verifier_test_shims/mbedtls/sha256.h"
 
-static OtaCommand pending_update;
-static OtaCommand *s_ota_queue = &pending_update;
+using UpdateQueue = OtaCommand *;
 static int xQueueSend(OtaCommand *queue, const OtaCommand *item, int) {
     if (queue->job_id) return 0;
     *queue = *item;

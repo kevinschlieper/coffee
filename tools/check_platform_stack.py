@@ -762,7 +762,7 @@ def verify(rust):
         raise ValueError(f"missing UART command submission effects: {sorted(missing)}")
     for name in xt.PRODUCERS:
         producer = reachable([roots[name]["address"]])
-        required = {"coffee_queue_available", "coffee_queue_send", "xQueueGenericSend",
+        required = {"coffee_queue_send", "xQueueGenericSend",
                     "coffee_slot_lock", "coffee_slot_free"}
         if "_receive_" in name and not name.endswith("_stream"):
             required.update({"coffee_queue_pause", "coffee_slot_clock", "vTaskDelay"})

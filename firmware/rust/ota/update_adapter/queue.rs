@@ -7,15 +7,17 @@ use crate::{
     ota::{dispatch, record::read_id, update::*},
     snapshots::UpdateRequest as Request,
 };
-use core::{ffi::CStr, ptr::NonNull};
+use core::{
+    ffi::{CStr, c_void},
+    ptr::NonNull,
+};
 #[cfg(any(feature = "update-host", target_arch = "xtensa"))]
 mod receive;
 
 unsafe extern "C" {
     safe fn coffee_slot_clock() -> u64;
     fn coffee_slot_free(block: NonNull<u8>);
-    safe fn coffee_queue_available() -> bool;
-    fn coffee_queue_send(req: &Request, ms: u32) -> bool;
+    fn coffee_queue_send(queue: NonNull<c_void>, req: &Request, ms: u32) -> bool;
     #[cfg(any(feature = "update-host", target_arch = "xtensa"))]
     safe fn coffee_queue_pause();
 }
@@ -41,12 +43,20 @@ pub(in crate::ota) fn job(kind: u8) -> u32 {
 pub(in crate::ota) fn publish_job(id: u32, state: u8, error: Option<&CStr>) {
     critical(|| unsafe { job_adapter::publish(id, state, error.map(CStr::to_bytes)) });
 }
-pub(in crate::ota) fn available() -> bool {
-    coffee_queue_available()
+pub(in crate::ota) struct Queue(NonNull<c_void>);
+
+impl Queue {
+    pub(in crate::ota) fn get() -> Option<Self> {
+        crate::storage::ports_adapter::updates().map(Self)
+    }
+
+    pub(in crate::ota) fn send(&self, req: &Request, ms: u32) -> bool {
+        // SAFETY: this queue is permanent. The caller has reserved
+        // any leased bytes before sending the copied descriptor.
+        unsafe { coffee_queue_send(self.0, req, ms) }
+    }
 }
-pub(in crate::ota) fn send(req: &Request, ms: u32) -> bool {
-    unsafe { coffee_queue_send(req, ms) }
-}
+
 #[cfg(any(feature = "update-host", target_arch = "xtensa"))]
 pub(in crate::ota) fn pause() {
     coffee_queue_pause()

@@ -18,7 +18,7 @@ extern "C" void coffee_slot_lock(bool enter) {
     assert(enter != held);
     held = enter;
 }
-extern "C" bool coffee_queue_available() { return true; }
+#include "boot_resources.h"
 extern "C" void coffee_slot_free(uint8_t *) { assert(false); }
 
 OtaCommand queued = {};
@@ -31,7 +31,8 @@ const char *release_id =
 constexpr uint32_t image_bytes = 1024;
 extern "C" uint64_t coffee_slot_clock() { return clock_us += 100; }
 bool early_failure = false;
-extern "C" bool coffee_queue_send(const OtaCommand *command, uint32_t ms) {
+extern "C" bool coffee_queue_send(void *queue, const OtaCommand *command, uint32_t ms) {
+    assert(queue == &queued);
     assert(!held && ms == 0 && command->job_id != 0);
     queued = *command;
     if (fail_enqueue) return false;
@@ -139,6 +140,8 @@ int main() {
     // producer must not race that load, even if its queue send would win.
     coffee_update_reset();
     coffee_update_loaded(COFFEE_USB_OTA_POC_LOOKUP_ABSENT, nullptr);
+    assert(!coffee_data_plane_ota_confirm_boot(release_id));
+    coffee_test_install_updates(&queued);
     fail_enqueue = true;
     assert(!coffee_data_plane_ota_confirm_boot(release_id));
     fail_enqueue = false;

@@ -101,9 +101,7 @@ constexpr uint32_t kStorageTaskStackBytes = 8192;
 constexpr char kStorageLogTag[] = "coffee_storage";
 
 using ShotRequestQueue = QueueHandle_t;
-QueueHandle_t s_ota_queue = nullptr;
-// Reserved under s_lock by the submitting caller, then owned by storage_task
-// until synchronization completes. Queue entries carry only small descriptors.
+using UpdateQueue = QueueHandle_t;
 // Startup persists both telemetry milestones from the creating task.
 // No flash, NVS, or formatting runs on the telemetry task's stack.
 StaticSemaphore_t s_telemetry_startup_storage = {};
@@ -201,14 +199,6 @@ extern "C" int32_t coffee_start_target() {
     const esp_err_t result = nvs_get_i32(handle, "target_tenths", &value);
     nvs_close(handle);
     return result == ESP_OK ? value : -1;
-}
-
-extern "C" void coffee_start_bind(void *ota) {
-    s_ota_queue = static_cast<QueueHandle_t>(ota);
-}
-
-extern "C" void coffee_start_unbind() {
-    s_ota_queue = nullptr;
 }
 
 extern "C" bool coffee_start_storage() {

@@ -1,8 +1,7 @@
 // All command admission, timing and job state live in Rust. Each send
 // copies one descriptor, even when the worker preempts its producer.
-extern "C" bool coffee_queue_available() { return s_ota_queue != nullptr; }
-extern "C" bool coffee_queue_send(const OtaCommand *command, uint32_t ms) {
-    return xQueueSend(s_ota_queue, command, pdMS_TO_TICKS(ms)) == pdTRUE;
+extern "C" bool coffee_queue_send(UpdateQueue queue, const OtaCommand *command, uint32_t ms) {
+    return xQueueSend(queue, command, pdMS_TO_TICKS(ms)) == pdTRUE;
 }
 extern "C" void coffee_queue_pause() { vTaskDelay(1); }
 

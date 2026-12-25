@@ -22,6 +22,8 @@ void coffee_test_install_jobs(void *queue);
 void *coffee_test_bound_jobs(void);
 void coffee_test_install_logs(void *queue);
 void *coffee_test_bound_logs(void);
+void coffee_test_install_updates(void *queue);
+void *coffee_test_bound_updates(void);
 void coffee_test_install_events(void *queue);
 void *coffee_test_bound_events(void);
 #ifdef __cplusplus

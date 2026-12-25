@@ -1905,13 +1905,13 @@ extern "C" void coffee_wake_give() {
         s_query_ui_observed_error[sizeof(s_query_ui_observed_error) - 1] = '\0';
     }
 }
-static bool check_pool;
+static bool check_pool();
 static unsigned profile_attempts, fail_profile;
 static bool watch_profile;
 static void *profile_block;
 static unsigned pool_blocks, pool_attempts;
 static void *heap_caps_malloc(size_t bytes, uint32_t caps) {
-    if (check_pool) {
+    if (check_pool()) {
         assert(bytes == 2048 && caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
         if (++pool_attempts == 2) return nullptr;
         ++pool_blocks;
@@ -1920,7 +1920,7 @@ static void *heap_caps_malloc(size_t bytes, uint32_t caps) {
 }
 static void heap_caps_free(void *memory) {
     if (memory && memory == profile_block) profile_block = nullptr;
-    if (check_pool) { assert(pool_blocks && memory); --pool_blocks; }
+    if (check_pool()) { assert(pool_blocks && memory); --pool_blocks; }
     free(memory);
 }
 static void reset_job_slots() {
@@ -2055,6 +2055,7 @@ static const char *kShotDatabasePath;
 static const char *repaired_directory;
 static uint32_t logged_sequence;
 static coffee_log_request_t queued;
+static OtaCommand pending_update;
 #include "resource_replay.hpp"
 static bool initialize_shot_store(ShotStorage &s, bool startup) {
     return coffee_db_start(&s.db, s.query, &s.retry_at_us, kShotDatabasePath, startup);

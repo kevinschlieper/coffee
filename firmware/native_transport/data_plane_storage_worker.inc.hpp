@@ -16,8 +16,8 @@ extern "C" void coffee_storage_parts(ShotStorage *storage, void **db,
     *update = storage->files.update;
 }
 
-extern "C" bool coffee_queue_take(OtaCommand *command) {
-    return s_ota_queue && xQueueReceive(s_ota_queue, command, 0) == pdTRUE;
+extern "C" bool coffee_queue_take(UpdateQueue queue, OtaCommand *command) {
+    return xQueueReceive(queue, command, 0) == pdTRUE;
 }
 
 extern "C" bool coffee_storage_receive(ShotRequestQueue queue, coffee_shot_request_t *request) {

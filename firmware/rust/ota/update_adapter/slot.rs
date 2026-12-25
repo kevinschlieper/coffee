@@ -271,7 +271,7 @@ const _: () = {
     assert!(align_of::<Consumer>() <= 8);
 };
 unsafe extern "C" {
-    fn coffee_queue_take(command: &mut MaybeUninit<Request>) -> bool;
+    fn coffee_queue_take(queue: Handle, command: &mut MaybeUninit<Request>) -> bool;
 }
 impl Consumer {
     // SAFETY: the aligned PSRAM slot has just been transferred to the
@@ -290,7 +290,10 @@ pub(crate) fn coffee_receive_execute(
     scratch: &mut Scratch,
     log: &mut Log,
 ) -> bool {
-    if !unsafe { coffee_queue_take(&mut owner.command) } {
+    let Some(queue) = crate::storage::ports_adapter::updates() else {
+        return false;
+    };
+    if !unsafe { coffee_queue_take(queue, &mut owner.command) } {
         return false;
     }
     // A successful receive copied one complete, typed queue item. The

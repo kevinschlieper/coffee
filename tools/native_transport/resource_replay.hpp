@@ -33,7 +33,7 @@ static void start(const char *directory) {
     root=directory;
     current = std::string(directory) + "/" COFFEE_RESOURCE_LOG_CURRENT_NAME;
     previous = std::string(directory) + "/" COFFEE_RESOURCE_LOG_PREVIOUS_NAME;
-    assert(coffee_data_plane_started() && pool_blocks == 2 && !check_pool);
+    assert(coffee_data_plane_started() && pool_blocks == 2 && !check_pool());
     assert(coffee_data_plane_resource_submit(row, length) == 1);
 }
 
@@ -174,6 +174,7 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *owner) {
         startup_events.capacity = 16;
         return &startup_events;
     }
+    if (kind == COFFEE_BOOT_OTA) return &pending_update;
     if (kind == COFFEE_BOOT_LOGS) return &queued;
     if (kind == COFFEE_BOOT_JOBS) return sd_requests;
     if (kind == COFFEE_BOOT_CAPTURES) return &inputs;
@@ -186,22 +187,22 @@ extern "C" void coffee_start_release(uint8_t kind, void *handle) {
     assert(handle && reserved[kind] && !coffee_data_plane_started());
     if (kind == COFFEE_BOOT_TELEMETRY) free(handle);
     if (kind == COFFEE_BOOT_SHOTS) storage.json = nullptr;
+    if (kind == COFFEE_BOOT_OTA) {
+        assert(!pool_blocks && !coffee_test_storage_pending());
+        assert(!coffee_test_bound_events() && !coffee_test_bound_jobs());
+        assert(!coffee_test_bound_logs() && !coffee_test_bound_updates());
+    }
     reserved[kind] = false;
 }
-extern "C" void coffee_start_bind(void *) {
-    assert(coffee_test_bound_logs() == &queued);
-    assert(coffee_test_bound_jobs() == sd_requests && !sd_pending);
-    assert(coffee_test_bound_events() == &startup_events && !pool_blocks);
-    check_pool = true;
-}
-extern "C" void coffee_start_unbind() {
-    assert(!pool_blocks && check_pool && !coffee_test_storage_pending());
-    check_pool = false;
-    assert(!coffee_test_bound_events());
-    assert(!coffee_test_bound_jobs() && !coffee_test_bound_logs());
+static bool check_pool() {
+    return coffee_test_bound_updates() && !coffee_test_telemetry_queue();
 }
 extern "C" bool coffee_start_storage() {
-    assert(coffee_test_storage_pending() == &storage && check_pool && !coffee_test_telemetry_queue());
+    assert(coffee_test_bound_updates() == &pending_update);
+    assert(coffee_test_bound_logs() == &queued);
+    assert(coffee_test_bound_jobs() == sd_requests && !sd_pending);
+    assert(coffee_test_bound_events() == &startup_events);
+    assert(coffee_test_storage_pending() == &storage && check_pool());
     coffee_data_plane_status_t snapshot = {};
     assert(coffee_data_plane_status(&snapshot));
     if (!launches) {
@@ -217,7 +218,6 @@ extern "C" bool coffee_start_storage() {
 }
 extern "C" bool coffee_start_gate() {
     assert(coffee_test_telemetry_queue() == &inputs && pool_blocks == 2 && launches == 3);
-    check_pool = false;
     return true;
 }
 extern "C" bool coffee_start_reader(void *context) {

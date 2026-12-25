@@ -64,7 +64,8 @@ static mbedtls_sha256_context s_usb_ota_poc_receive_hash = {};
 static int s_lock = 0;
 static bool refuse_send, delay_send, change_running_at_delivery;
 static OtaCommand deferred;
-static void *s_ota_queue = &deferred;
+#include "boot_resources.h"
+using UpdateQueue = void *;
 static uint32_t opened, hash_calls;
 static uint32_t s_http_job_id = 0;
 static uint8_t s_http_job_state = 0;
@@ -321,7 +322,8 @@ static void vTaskDelay(int);
 #undef fclose
 
 static const OtaCommand *ready_command;
-extern "C" bool coffee_queue_take(OtaCommand *out) {
+extern "C" bool coffee_queue_take(void *queue, OtaCommand *out) {
+    assert(queue == &deferred);
     assert(!s_lock);
     if (!ready_command) return false;
     *out = *ready_command;
@@ -350,7 +352,7 @@ static void run_worker(const OtaCommand &command) {
 }
 
 static bool xQueueSend(void *queue, const OtaCommand *command, unsigned) {
-    assert(!s_lock && queue == s_ota_queue);
+    assert(!s_lock && queue == &deferred);
     if (refuse_send) return false;
     if (change_running_at_delivery) {
         const auto previous = s_image_state;
@@ -843,6 +845,7 @@ static void test_journal_upload() {
 #include "usb_wire_host.hpp"
 
 int main() {
+    coffee_test_install_updates(&deferred);
     uint8_t digest[32];
     char expected_sha[65];
     static const char hex[] = "0123456789abcdef";

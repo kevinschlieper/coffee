@@ -17,9 +17,9 @@ use crate::{
 use core::mem::MaybeUninit;
 
 fn deliver(req: &mut Request) -> bool {
-    if !io::available() {
+    let Some(queue) = io::Queue::get() else {
         return false;
-    }
+    };
     req.job_id = io::job(4);
     if req.job_id == 0 {
         return false;
@@ -32,7 +32,7 @@ fn deliver(req: &mut Request) -> bool {
         );
         return false;
     }
-    if !io::send(req, 5000) {
+    if !queue.send(req, 5000) {
         io::locked(|s| s.usb.refused(req));
         io::publish_job(req.job_id, 3, Some(c"USB POC storage queue timed out"));
         return false;

@@ -56,7 +56,12 @@ pub(crate) mod health;
     feature = "pump-host"
 ))]
 mod health_adapter;
-#[cfg(any(target_arch = "xtensa", feature = "logs-host", feature = "event-host"))]
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "logs-host",
+    feature = "event-host",
+    feature = "queue-host"
+))]
 pub(crate) mod ports_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use health_adapter::bind_locked;

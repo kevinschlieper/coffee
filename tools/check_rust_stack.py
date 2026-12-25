@@ -144,7 +144,7 @@ DISPLAY_CAPTURE = {"coffee_data_plane_display_capture_" + op for op in (
 )}
 START_IO = {"coffee_start_" + op for op in (
     "capture_lock", "ui_lock", "target",
-    "reserve", "release", "bind", "unbind", "storage", "gate",
+    "reserve", "release", "storage", "gate",
     "reader", "wait", "touch", "display", "pump",
     "heap",
 )} | {"coffee_data_plane_control_owner_wake_init",

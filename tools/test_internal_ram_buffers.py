@@ -287,15 +287,21 @@ QueueHandle_t xQueueCreate(size_t n, size_t size) {
     ++live_queues;
     return new StaticQueue_t{n, size, nullptr};
 }
-void vQueueDelete(QueueHandle_t q) {
+#include "boot_resources.h"
+static void retire_queue(QueueHandle_t q) {
     --live_queues;
     if (q->items) assert(allocations.count(q->items));
     else delete q;
 }
+void vQueueDelete(QueueHandle_t q) {
+    // Rollback must withdraw every endpoint before releasing the first queue.
+    assert(!coffee_test_bound_updates() && !coffee_test_bound_logs());
+    assert(!coffee_test_bound_jobs() && !coffee_test_bound_events());
+    retire_queue(q);
+}
 ''' + constants + r'''
 #include "data_plane_workers.hpp"
 #include "shot_storage.hpp"
-#include "boot_resources.h"
 #include "data_plane_startup.inc.hpp"
 #include "startup_diagnostics.h"
 extern "C" void *coffee_boot_take_brew(void);
@@ -307,7 +313,7 @@ static ShotStorage *storage;
 static unsigned storage_count, published, telemetry_count, touch_count, pump_count;
 static unsigned beginnings, started, ui_attempts, layouts, ring_calls;
 static unsigned waits, flushes, wakes, target_reads, announcements;
-static bool bound, locked, have_target, ready_queues;
+static bool locked, have_target, ready_queues;
 enum class Fault { None, Capture, Ring, Wake, Storage, Gate, Reader, Display };
 static Fault failure_at;
 static unsigned rows;
@@ -370,7 +376,7 @@ extern "C" void coffee_startup_diagnostics_checkpoint(
     if (!strcmp(stage, "target_fallback_read_returned")) {
         assert(have_target && !strcmp(status, "legacy_nvs"));
     } else if (!strcmp(stage, "startup_queues_enter")) {
-        assert(have_target && !bound);
+        assert(have_target && !coffee_test_bound_events());
         ready_queues = true;
     } else if (!strcmp(stage, "touch_task_create_returned")) {
         assert(!strcmp(status, "degraded") && error && wakes == 1 && touch_count == 1);
@@ -391,7 +397,7 @@ extern "C" void coffee_test_panel_status(coffee_data_plane_status_t *);
 extern "C" bool coffee_start_ui_lock() { ++ui_attempts; return started; }
 extern "C" bool coffee_data_plane_control_owner_wake_init() { return failure_at != Fault::Wake; }
 extern "C" int32_t coffee_start_target() {
-    assert(!locked && !bound && !storage_count);
+    assert(!locked && !coffee_test_bound_events() && !storage_count);
     ++target_reads;
     have_target = true;
     return 940;
@@ -411,23 +417,16 @@ extern "C" uint32_t coffee_event_space(QueueHandle_t queue) {
     assert(!locked && queue && queue->items);
     return queue->length;
 }
-extern "C" void coffee_start_bind(void *ota) {
-    assert(!bound && have_target && ready_queues);
+extern "C" bool coffee_start_storage() {
+    assert(have_target && ready_queues);
     queues[1] = static_cast<QueueHandle_t>(coffee_test_bound_events());
     queues[2] = static_cast<QueueHandle_t>(coffee_test_bound_jobs());
     queues[3] = static_cast<QueueHandle_t>(coffee_test_bound_logs());
-    queues[4] = static_cast<QueueHandle_t>(ota);
-    bound = true;
-}
-extern "C" void coffee_start_unbind() {
-    assert(bound && !storage_count && live_queues == 5 && !rows && !coffee_test_bound_events() && !coffee_test_bound_jobs());
-    assert(!coffee_test_bound_logs());
-    bound = false;
-}
-extern "C" bool coffee_start_storage() {
+    queues[4] = static_cast<QueueHandle_t>(coffee_test_bound_updates());
+    for (unsigned i = 1; i < 5; ++i) assert(queues[i]);
     void *context = coffee_test_storage_pending();
     assert(context);
-    assert(bound && !storage_count && rows == 2 && !locked && !coffee_test_telemetry_queue());
+    assert(!storage_count && rows == 2 && !locked && !coffee_test_telemetry_queue());
     assert(!coffee_data_plane_start() && !coffee_data_plane_started());
     if (failure_at == Fault::Storage) return false;
     ++storage_count;
@@ -465,7 +464,7 @@ int main() {
     coffee_uart_raise_data_plane_start_error();
     assert(!strcmp(raised,"native data-plane worker allocation failed"));
     assert(!start(Fault::Ring) && !strcmp(failure, "machine event PSRAM ring"));
-    assert(!target_reads && !bound);
+    assert(!target_reads && !coffee_test_bound_events());
     assert(start());
     assert(touch_count == 1 && wakes == 1 && announcements == 1);
     assert(beginnings == 4 && started == 1 && ring_calls == 2 && target_reads == 1);
@@ -494,7 +493,7 @@ int main() {
         assert(allocations.empty() && live_queues == 0);
     }
     fail_at = 0;
-    assert(!start(Fault::Storage) && !bound && !rows && !strcmp(failure, "storage task"));
+    assert(!start(Fault::Storage) && !coffee_test_bound_events() && !rows && !strcmp(failure, "storage task"));
     assert(!coffee_test_storage_pending());
     assert(allocations.empty() && live_queues == 0);
     assert(!start(Fault::Gate) && !strcmp(failure, "telemetry startup"));
@@ -504,7 +503,7 @@ int main() {
     assert(!start(Fault::Display) && !strcmp(failure, "display task"));
     assert(!coffee_boot_take_brew());
     assert(start() && start());
-    assert(live == allocations && bound && live_queues == 5);
+    assert(live == allocations && coffee_test_bound_events() == queues[1] && live_queues == 5);
     assert(telemetry_count == 1 && touch_count == 1 && pump_count == 1);
     assert(ring_calls == 1 && started == 1 && layouts == 1);
 #endif
@@ -512,8 +511,9 @@ int main() {
     assert(brew && !coffee_boot_take_brew());
     assert(queues[0]->length == 128 && queues[0]->size == coffee_telemetry_item_bytes());
     assert(queues[1]->length == 128 && queues[1]->size == sizeof(coffee_shot_event_t));
-    assert(queues[3]->length == 4 && queues[3]->size == sizeof(coffee_log_request_t));
     assert(queues[2]->length == 8 && queues[2]->size == sizeof(coffee_shot_request_t));
+    assert(queues[3]->length == 4 && queues[3]->size == sizeof(coffee_log_request_t));
+    assert(queues[4]->length == 2 && queues[4]->size == sizeof(OtaCommand));
     assert(reader && allocations.at(reader) == coffee_telemetry_bytes());
     // The failed launch retains the same untouched owner for retry.
     for (size_t i = 0; i < allocations.at(reader); ++i)
@@ -524,7 +524,7 @@ int main() {
     assert(!storage->db.ready && !storage->db.error[0]);
     for (auto *q : queues) {
         auto *items = q->items;
-        vQueueDelete(q);
+        retire_queue(q);  // End of simulated boot lifetime.
         if (items) heap_caps_free(items);
     }
     coffee_start_release(COFFEE_BOOT_TELEMETRY, reader);
