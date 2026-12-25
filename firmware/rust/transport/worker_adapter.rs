@@ -106,10 +106,65 @@ type Service = extern "C" fn(u32, u8, &mut UartTransfer) -> i32;
 #[cfg(not(target_arch = "xtensa"))]
 type Frame = extern "C" fn(u32, u8, &mut Access) -> i32;
 
+pub(super) type Queue = core::ptr::NonNull<core::ffi::c_void>;
+
+#[derive(Default)]
+pub(super) struct Receiver {
+    pub(super) set: Option<Queue>,
+    pub(super) commands: Option<Queue>,
+    pub(super) events: Option<Queue>,
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+impl Receiver {
+    fn next(&self, op: u8, transfer: &mut UartTransfer) -> i32 {
+        unsafe extern "C" {
+            fn coffee_uart_select(set: Queue, wait_ms: u32) -> Option<Queue>;
+            fn coffee_uart_receive_command(queue: Queue, transfer: &mut UartTransfer) -> bool;
+            fn coffee_uart_receive_event(queue: Queue, fault: &mut u8) -> u8;
+        }
+        // SAFETY: the grant pins these three handles until completion.
+        // A failed join leaves the entire queue set intact.
+        i32::from(self.receive(
+            op,
+            transfer,
+            |set, wait| unsafe { coffee_uart_select(set, wait) },
+            |queue, item| unsafe { coffee_uart_receive_command(queue, item) },
+            |queue, fault| unsafe { coffee_uart_receive_event(queue, fault) },
+        ))
+    }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_uart_receive(
+    set: Option<Queue>,
+    commands: Option<Queue>,
+    events: Option<Queue>,
+    op: u8,
+    transfer: &mut UartTransfer,
+    select: extern "C" fn(Queue, u32) -> Option<Queue>,
+    command: extern "C" fn(Queue, &mut UartTransfer) -> bool,
+    event: extern "C" fn(Queue, &mut u8) -> u8,
+) -> u8 {
+    Receiver {
+        set,
+        commands,
+        events,
+    }
+    .receive(
+        op,
+        transfer,
+        |set, wait| select(set, wait),
+        |queue, item| command(queue, item),
+        |queue, fault| event(queue, fault),
+    )
+}
+
 pub(super) struct Endpoint {
     direction: u32,
-    #[cfg(target_arch = "xtensa")]
-    pub(super) queues: super::lifecycle::queues_adapter::Receiver,
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    pub(super) queues: Receiver,
     #[cfg(not(target_arch = "xtensa"))]
     service: Service,
     #[cfg(not(target_arch = "xtensa"))]
@@ -126,7 +181,7 @@ fn run_flags() -> u8 {
 impl Endpoint {
     #[inline(always)]
     pub(super) fn io(&self, op: u8, transfer: &mut UartTransfer) -> i32 {
-        #[cfg(target_arch = "xtensa")]
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
         if matches!(op, WAIT | POLL | CANCEL) {
             return self.queues.next(op, transfer);
         }
@@ -344,6 +399,8 @@ unsafe extern "C" fn coffee_test_uart_worker(
     tx: Transmit,
 ) {
     run_worker(Endpoint {
+        #[cfg(feature = "machine-host")]
+        queues: Receiver::default(),
         direction,
         service,
         control,

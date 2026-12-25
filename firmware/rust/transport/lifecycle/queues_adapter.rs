@@ -108,40 +108,16 @@ pub(super) fn operate(op: u8, port: u32, index: u32) -> i32 {
     OK
 }
 
-#[cfg(target_arch = "xtensa")]
-#[derive(Default)]
-pub(in crate::transport) struct Receiver {
-    set: Raw,
-    events: Raw,
-    commands: Raw,
-}
-
-#[cfg(target_arch = "xtensa")]
-impl Receiver {
-    pub(in crate::transport) fn acquire(&mut self, port: usize) {
-        if let Some(slot) = PORTS.get(port) {
-            self.set = slot.set.load(Ordering::Acquire);
-            self.commands = slot.commands.load(Ordering::Acquire);
-            self.events = slot.events.load(Ordering::Acquire);
-        }
-    }
-
-    pub(in crate::transport) fn next(
-        &self,
-        op: u8,
-        transfer: &mut crate::snapshots::UartTransfer,
-    ) -> i32 {
-        unsafe extern "C" {
-            fn receive_worker_member(
-                set: Raw,
-                commands: Raw,
-                events: Raw,
-                op: u8,
-                transfer: &mut crate::snapshots::UartTransfer,
-            ) -> i32;
-        }
-        // SAFETY: used only between a grant and its completion. A join
-        // failure leaves the worker's entire queue set intact.
-        unsafe { receive_worker_member(self.set, self.commands, self.events, op, transfer) }
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(in crate::transport) fn receiver(port: usize) -> crate::transport::worker_adapter::Receiver {
+    use crate::transport::worker_adapter::Receiver;
+    use core::ptr::NonNull;
+    let Some(slot) = PORTS.get(port) else {
+        return Receiver::default();
+    };
+    Receiver {
+        set: NonNull::new(slot.set.load(Ordering::Acquire)),
+        commands: NonNull::new(slot.commands.load(Ordering::Acquire)),
+        events: NonNull::new(slot.events.load(Ordering::Acquire)),
     }
 }

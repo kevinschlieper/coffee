@@ -1136,7 +1136,9 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source((CORE_DIR / "coffee_uart.c"))
-        member = extract_function(source, "int receive_worker_member(")
+        member = "\n".join(extract_function(source, signature) for signature in (
+            "void *coffee_uart_select(", "bool coffee_uart_receive_command(",
+            "uint8_t coffee_uart_receive_event("))
         worker = extract_function(source, "int coffee_uart_worker_io(")
         frame_io = isolated_frame_io(source)
         witness = r'''
@@ -1456,8 +1458,9 @@ static int reenter(unsigned direction, uint8_t op, coffee_uart_transfer_t *trans
         return 1;
     }
     if (op == COFFEE_WORKER_IO_WAIT || op == COFFEE_WORKER_IO_POLL || op == COFFEE_WORKER_IO_CANCEL)
-        return receive_worker_member(coffee_uart.worker_queue_sets[direction],
-            coffee_uart.command_queues[direction], coffee_uart.events[direction], op, transfer);
+        return coffee_test_uart_receive(coffee_uart.worker_queue_sets[direction],
+            coffee_uart.command_queues[direction], coffee_uart.events[direction], op, transfer,
+            coffee_uart_select, coffee_uart_receive_command, coffee_uart_receive_event);
     return coffee_uart_worker_io(direction, op, transfer);
 }
 

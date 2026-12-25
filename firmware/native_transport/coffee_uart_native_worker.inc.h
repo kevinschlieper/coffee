@@ -19,28 +19,28 @@ void coffee_uart_lock_state(bool enter) {
     else state_unlock();
 }
 
-// A queue-set notification must be consumed from exactly that member.
-int receive_worker_member(QueueSetHandle_t set, QueueHandle_t commands,
-                          QueueHandle_t events, uint8_t operation,
-                          coffee_uart_transfer_t *transfer) {
-    if (set == NULL || commands == NULL) return COFFEE_WORKER_IO_BAD_MEMBER;
-    QueueSetMemberHandle_t selected = xQueueSelectFromSet(
-        set, operation == COFFEE_WORKER_IO_POLL ? 0 : pdMS_TO_TICKS(20));
-    if (selected == NULL) return COFFEE_WORKER_IO_IDLE;
-    if (selected == (QueueSetMemberHandle_t)commands)
-        return xQueueReceive(commands, transfer, 0) == pdTRUE ?
-            COFFEE_WORKER_IO_COMMAND : COFFEE_WORKER_IO_BAD_MEMBER;
+void *coffee_uart_select(void *set, uint32_t wait_ms) {
+    return xQueueSelectFromSet((QueueSetHandle_t)set, pdMS_TO_TICKS(wait_ms));
+}
+
+bool coffee_uart_receive_command(void *queue, coffee_uart_transfer_t *transfer) {
+    return xQueueReceive((QueueHandle_t)queue, transfer, 0) == pdTRUE;
+}
+
+// Translate the IDF event into the portable UART driver vocabulary.
+uint8_t coffee_uart_receive_event(void *queue, uint8_t *fault) {
     uart_event_t event;
-    if (selected != (QueueSetMemberHandle_t)events ||
-        xQueueReceive(events, &event, 0) != pdTRUE)
+    if (xQueueReceive((QueueHandle_t)queue, &event, 0) != pdTRUE)
         return COFFEE_WORKER_IO_BAD_MEMBER;
-    if (event.type == UART_FIFO_OVF || event.type == UART_BUFFER_FULL ||
-        event.type == UART_FRAME_ERR || event.type == UART_PARITY_ERR) {
-        transfer->fault = event.type == UART_FRAME_ERR ? COFFEE_UART_HEALTH_FRAME :
-            event.type == UART_PARITY_ERR ? COFFEE_UART_HEALTH_PARITY : COFFEE_UART_HEALTH_OVERRUN;
-        return COFFEE_WORKER_IO_RX_ERROR;
+    switch (event.type) {
+    case UART_DATA: return COFFEE_WORKER_IO_DATA;
+    case UART_FRAME_ERR: *fault = COFFEE_UART_HEALTH_FRAME; break;
+    case UART_PARITY_ERR: *fault = COFFEE_UART_HEALTH_PARITY; break;
+    case UART_FIFO_OVF:
+    case UART_BUFFER_FULL: *fault = COFFEE_UART_HEALTH_OVERRUN; break;
+    default: return COFFEE_WORKER_IO_OTHER;
     }
-    return event.type == UART_DATA ? COFFEE_WORKER_IO_DATA : COFFEE_WORKER_IO_OTHER;
+    return COFFEE_WORKER_IO_RX_ERROR;
 }
 
 int coffee_uart_frame_io(unsigned direction, uint8_t operation,

@@ -114,6 +114,9 @@ uint8_t coffee_command_submit(unsigned direction, const uint8_t *bytes, size_t l
 
 void coffee_machine_boot(void);
 void coffee_uart_supervisor_task(void *arg);
+void *coffee_uart_select(void *set, uint32_t wait_ms);
+bool coffee_uart_receive_command(void *queue, coffee_uart_transfer_t *transfer);
+uint8_t coffee_uart_receive_event(void *queue, uint8_t *fault);
 bool coffee_uart_pending_rx(unsigned port, uint32_t *out);
 bool coffee_uart_pop_command(void *commands, uint32_t *ticket);
 int uart_port_io(uint8_t operation, unsigned port, void *member, void *group,
@@ -155,6 +158,10 @@ int coffee_uart_tx_io(uint8_t operation, uint32_t target, uint32_t ticks,
 int coffee_uart_worker_io(unsigned direction, uint8_t operation,
                           coffee_uart_transfer_t *transfer);
 #else
+uint8_t coffee_test_uart_receive(void *set, void *commands, void *events,
+    uint8_t op, coffee_uart_transfer_t *transfer,
+    void *(*select_member)(void *, uint32_t), bool (*command)(void *, coffee_uart_transfer_t *),
+    uint8_t (*event)(void *, uint8_t *));
 typedef int (*coffee_uart_worker_fn)(unsigned, uint8_t, coffee_uart_transfer_t *);
 typedef int (*coffee_uart_frame_fn)(unsigned, uint8_t, coffee_uart_access_t *);
 typedef int (*coffee_uart_tx_fn)(unsigned, uint8_t, const coffee_uart_tx_t *, const coffee_control_event_t *);

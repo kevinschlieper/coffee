@@ -56,6 +56,29 @@ static int wire_tx(unsigned direction, uint8_t op, const coffee_uart_tx_t *tx,
     }
 }
 
+#ifdef COFFEE_SHOT_REPLAY
+void *coffee_uart_select(void *set, uint32_t wait_ms) {
+    unsigned direction = set == &groups[0] ? 0 : 1;
+    assert(!locked && set == &groups[direction] && groups[direction]);
+    if (!wait_ms) return NULL;
+    assert(wait_ms == 20);
+    if (!wire.bytes || wire.read == wire.count) {
+        assert(replay_park(&workers[direction], WIRE_WAIT));
+    }
+    return wire.bytes ? &ports[direction] : NULL;
+}
+uint8_t coffee_uart_receive_event(void *queue, uint8_t *fault) {
+    (void)fault;
+    assert(!locked && wire.bytes && wire.read < wire.count);
+    assert(queue == &ports[0] || queue == &ports[1]);
+    return COFFEE_WORKER_IO_DATA;
+}
+bool coffee_uart_receive_command(void *queue, coffee_uart_transfer_t *transfer) {
+    (void)queue; (void)transfer;
+    abort();
+}
+#endif
+
 static int wire_queue(unsigned direction, uint8_t op, coffee_uart_transfer_t *transfer) {
     (void)direction;
     switch (op) {
@@ -73,12 +96,14 @@ static int wire_queue(unsigned direction, uint8_t op, coffee_uart_transfer_t *tr
         state_unlock();
         return (flags & COFFEE_WORKER_IO_STOPPING) != 0;
     }
+#ifndef COFFEE_SHOT_REPLAY
     case COFFEE_WORKER_IO_WAIT:
         if (!wire.bytes || wire.read == wire.count) {
             assert(replay_park(&workers[direction], WIRE_WAIT));
         }
         return wire.bytes ? COFFEE_WORKER_IO_DATA : COFFEE_WORKER_IO_IDLE;
     case COFFEE_WORKER_IO_POLL: return COFFEE_WORKER_IO_IDLE;
+#endif
     case COFFEE_WORKER_IO_READ: {
         size_t n = wire.count - wire.read;
         if (!n) return 0;

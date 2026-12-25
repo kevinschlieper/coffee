@@ -16,6 +16,36 @@ fn steam_ready() -> bool {
     false
 }
 
+impl Receiver {
+    // Every successful queue-set notification must be consumed once
+    // from that exact member. Poll between chunks without delaying RX.
+    pub(super) fn receive(
+        &self,
+        op: u8,
+        transfer: &mut UartTransfer,
+        select: impl FnOnce(Queue, u32) -> Option<Queue>,
+        command: impl FnOnce(Queue, &mut UartTransfer) -> bool,
+        event: impl FnOnce(Queue, &mut u8) -> u8,
+    ) -> u8 {
+        let (Some(set), Some(commands), Some(events)) = (self.set, self.commands, self.events)
+        else {
+            return BAD_MEMBER;
+        };
+        match select(set, if op == POLL { 0 } else { 20 }) {
+            None => IDLE,
+            Some(handle) if handle == commands => {
+                if command(handle, transfer) {
+                    COMMAND
+                } else {
+                    BAD_MEMBER
+                }
+            }
+            Some(handle) if handle == events => event(handle, &mut transfer.fault),
+            _ => BAD_MEMBER,
+        }
+    }
+}
+
 struct Lease<'a> {
     endpoint: &'a mut Endpoint,
     transfer: &'a mut UartTransfer,
@@ -36,8 +66,10 @@ impl Endpoint {
             if self.io(TAKE, transfer) == 0 {
                 return;
             }
-            #[cfg(target_arch = "xtensa")]
-            self.queues.acquire(self.port());
+            #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+            {
+                self.queues = super::lifecycle::queues_adapter::receiver(self.port());
+            }
             let mut lease = Lease {
                 endpoint: self,
                 transfer,
