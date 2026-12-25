@@ -49,7 +49,6 @@ unsafe extern "C" {
     fn coffee_slot_restart(delay_ms: u32);
     fn coffee_slot_yield();
     fn coffee_stage_metrics(out: &mut [u32; 3]);
-    fn coffee_stage_panic(tx: &Id, release: &Id);
     #[cfg(not(any(feature = "machine-host", target_arch = "xtensa")))]
     safe fn coffee_stage_log(open: bool);
     safe fn coffee_stage_running() -> Option<Handle>;
@@ -416,7 +415,7 @@ pub(in crate::ota) fn present(path: &CStr) -> bool {
     unsafe { coffee_stage_size(path.as_ptr().cast(), &mut size) != 0 }
 }
 pub(in crate::ota) fn panic_context(req: &Request) {
-    unsafe { coffee_stage_panic(&req.transaction_id, &req.release_id) }
+    crate::retained::stage(&req.transaction_id, &req.release_id, None);
 }
 pub(in crate::ota) fn activity() -> u64 {
     super::view::critical(|| unsafe { crate::inbox_adapter::coffee_uart_activity_locked() })

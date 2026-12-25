@@ -57,12 +57,6 @@ extern "C" fn coffee_watch_task(_: *mut c_void) {
 unsafe extern "C" {
     fn coffee_watch_running(pending: &mut bool) -> bool;
     safe fn coffee_watch_release() -> *const u8;
-    fn coffee_panic_record_set_candidate_trial(
-        digest: &Id,
-        release: &Id,
-        generation: u32,
-        slot: u8,
-    ) -> bool;
     safe fn coffee_watch_announce();
 }
 pub(super) fn running() -> (bool, bool) {
@@ -75,7 +69,7 @@ pub(super) fn release() -> Option<&'static Id> {
     unsafe { read_hex::<true>(coffee_watch_release()) }
 }
 pub(super) fn stamp(digest: &Id, release: &Id, generation: u32, slot: u8) -> bool {
-    unsafe { coffee_panic_record_set_candidate_trial(digest, release, generation, slot) }
+    crate::retained::stage(digest, release, Some((generation, slot)))
 }
 pub(super) fn announce() {
     coffee_watch_announce()

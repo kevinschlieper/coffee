@@ -188,36 +188,18 @@ static MP_DEFINE_CONST_FUN_OBJ_0(coffee_uart_profile_snapshot_obj,
                                  coffee_uart_profile_snapshot);
 #endif
 
-static bool coffee_uart_panic_copy_text(mp_obj_t value, char *destination,
-                                        size_t capacity, size_t minimum,
-                                        size_t maximum) {
-    if (!mp_obj_is_str(value)) return false;
-    size_t length = 0;
-    const char *source = mp_obj_str_get_data(value, &length);
-    if (length < minimum || length > maximum || length >= capacity) return false;
-    for (size_t index = 0; index < length; ++index) {
-        unsigned char character = (unsigned char)source[index];
-        if (character < 0x20U || character > 0x7EU) return false;
-    }
-    memcpy(destination, source, length);
-    destination[length] = '\0';
-    return true;
-}
-
 static mp_obj_t coffee_uart_panic_context(mp_obj_t release_object,
                                           mp_obj_t runtime_object,
                                           mp_obj_t version_object) {
-    char release_id[65];
-    char runtime_id[33];
-    char firmware_version[24];
-    if (!coffee_uart_panic_copy_text(release_object, release_id,
-                                     sizeof(release_id), 64U, 64U) ||
-        !coffee_uart_panic_copy_text(runtime_object, runtime_id,
-                                     sizeof(runtime_id), 1U, 32U) ||
-        !coffee_uart_panic_copy_text(version_object, firmware_version,
-                                     sizeof(firmware_version), 1U, 23U) ||
-        !coffee_panic_record_set_running(release_id, runtime_id,
-                                         firmware_version)) {
+    if (!mp_obj_is_str(release_object) || !mp_obj_is_str(runtime_object) ||
+            !mp_obj_is_str(version_object)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("invalid panic record context"));
+    }
+    size_t r, t, v;
+    const char *release = mp_obj_str_get_data(release_object, &r);
+    const char *runtime = mp_obj_str_get_data(runtime_object, &t);
+    const char *version = mp_obj_str_get_data(version_object, &v);
+    if (!coffee_panic_record_running(release, r, runtime, t, version, v)) {
         mp_raise_ValueError(MP_ERROR_TEXT("invalid panic record context"));
     }
     return mp_const_none;

@@ -28,13 +28,7 @@ unsafe extern "C" {
     static coffee_firmware_version: c_char;
     static coffee_release_payload_id: c_char;
     safe fn coffee_ota_watchdog_trial_active() -> bool;
-    fn coffee_panic_record_candidate_snapshot(
-        expected: *const c_char,
-        transaction: *mut c_char,
-        capacity: usize,
-        generation: &mut u32,
-        slot: &mut u8,
-    ) -> bool;
+
 }
 
 pub(super) fn version() -> &'static CStr {
@@ -47,21 +41,10 @@ pub(super) fn release() -> &'static CStr {
 }
 
 pub(super) fn candidate(id: &[u8; 65]) -> Option<(u32, u8)> {
-    let release = CStr::from_bytes_until_nul(id).ok()?;
-    let mut generation = 0;
-    let mut slot = u8::MAX;
-    // SAFETY: the snapshot only compares the ID and fills these two outputs.
-    (coffee_ota_watchdog_trial_active()
-        && unsafe {
-            coffee_panic_record_candidate_snapshot(
-                release.as_ptr(),
-                ptr::null_mut(),
-                0,
-                &mut generation,
-                &mut slot,
-            )
-        })
-    .then_some((generation, slot))
+    if !coffee_ota_watchdog_trial_active() {
+        return None;
+    }
+    crate::retained::candidate(id, None)
 }
 
 struct State(UnsafeCell<Writer>);

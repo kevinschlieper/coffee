@@ -1,6 +1,8 @@
 // Hardware substitutions shared by the real update workers.
 #pragma once
 
+#include "coffee_panic_record.h"
+
 struct esp_partition_t {
     uint32_t address;
     size_t size;
@@ -123,9 +125,14 @@ static int esp_image_verify(int mode, const esp_partition_pos_t *position,
 }
 struct InternalHeapSample { uint32_t free_bytes, largest_block; };
 static InternalHeapSample internal_heap_sample() { return {40000, 30000}; }
-static void coffee_panic_record_set_candidate(const char *tx, const char *release) {
-    assert(!s_lock && !strcmp(tx, kGoodSha) && !strcmp(release, kCandidateRelease));
+extern "C" bool coffee_rtc_context_read(coffee_panic_context_t *) { return false; }
+extern "C" bool coffee_rtc_context_commit(const coffee_panic_context_t *next) {
+    assert(!s_lock && !strcmp(next->transaction_id, kGoodSha));
+    assert(!strcmp(next->release_id, kCandidateRelease));
+    assert(next->flags == COFFEE_PANIC_CONTEXT_FLAG_CANDIDATE);
+    assert(next->generation == 1 && next->reserved[4] == UINT8_MAX);
     observed_panic_context = true;
+    return true;
 }
 static FILE *s_log_file;
 static bool log_paused;

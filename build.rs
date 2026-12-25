@@ -4,6 +4,7 @@
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
 const HEADERS: &[&str] = &[
+    "coffee_panic_record",
     "boot_resources",
     "client_commands",
     "generated_commands",
@@ -44,6 +45,7 @@ const HEADERS: &[&str] = &[
 ];
 
 const RECORDS: &[(&str, &str)] = &[
+    ("panic_context", "PanicContext"),
     ("meter_view", "MeterView"),
     ("rx_frame", "RxFrame"),
     ("meter_turn", "MeterTurn"),
@@ -715,6 +717,8 @@ fn main() {
     )
     .unwrap();
     for key in [
+        "PANIC_CONTEXT_FLAG_CANDIDATE",
+        "PANIC_CONTEXT_FLAG_RUNNING",
         "BREW_OWNER_ID",
         "BREW_BUTTON_OWNER_ID",
         "BREW_OUTPUT_OWNER_ID",

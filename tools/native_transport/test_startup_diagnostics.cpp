@@ -122,19 +122,13 @@ extern "C" bool coffee_ota_watchdog_trial_active(void) {
     return boot_trial_active;
 }
 
-extern "C" bool coffee_panic_record_candidate_snapshot(
-    const char *expected_release_id, char *transaction_id,
-    size_t transaction_capacity, uint32_t *trial_poc_generation,
-    uint8_t *trial_poc_slot) {
-    if (expected_release_id == nullptr ||
-        (transaction_id != nullptr && transaction_capacity < 65U) ||
-        strcmp(expected_release_id, coffee_release_payload_id) != 0) return false;
-    if (transaction_id != nullptr) {
-        memset(transaction_id, 'c', 64U);
-        transaction_id[64] = '\0';
-    }
-    if (trial_poc_generation != nullptr) *trial_poc_generation = 117U;
-    if (trial_poc_slot != nullptr) *trial_poc_slot = 1U;
+extern "C" bool coffee_rtc_context_read(coffee_panic_context_t *out) {
+    *out = {};
+    out->flags = COFFEE_PANIC_CONTEXT_FLAG_CANDIDATE;
+    memcpy(out->release_id, coffee_release_payload_id, 65);
+    memset(out->transaction_id, 'c', 64);
+    out->reserved[COFFEE_PANIC_CONTEXT_TRIAL_GENERATION_OFFSET] = 117;
+    out->reserved[COFFEE_PANIC_CONTEXT_TRIAL_SLOT_OFFSET] = 1;
     return true;
 }
 

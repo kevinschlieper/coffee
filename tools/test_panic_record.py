@@ -26,10 +26,22 @@ DEFAULT_IDF = Path(
     "/private/tmp/coffee-bookoo-native-build-20261021/esp-idf")
 
 
+_RTC = r'''
+#include "coffee_panic_record.h"
+#include <string.h>
+static bool running_context(const char *release, const char *runtime, const char *version) {
+    return coffee_panic_record_running(release, strlen(release), runtime,
+                                       strlen(runtime), version, strlen(version));
+}
+'''
+
 _C_HARNESS = r'''
 #include "coffee_panic_record.h"
 #include <stdio.h>
 #include <string.h>
+
+bool coffee_test_stage(const char *, const char *, uint32_t, uint8_t);
+bool coffee_test_candidate(const char *, char *, uint32_t *, uint8_t *);
 
 static int64_t s_fake_timer_us;
 
@@ -60,7 +72,7 @@ static int write_abort_snapshot(const char *prefix, const char *suffix,
     for (size_t index = 0; index < COFFEE_PANIC_RTC_BYTES; ++index) {
         region[index] = 0U;
     }
-    if (!coffee_panic_record_set_running(release, runtime,
+    if (!running_context(release, runtime,
                                          "20261104120000")) return 1;
     s_fake_timer_us = (int64_t)uptime_us;
     coffee_panic_record_abort_context(0U, caller_pc, message, origin);
@@ -84,7 +96,7 @@ static int write_abort_precedence_snapshot(const char *prefix,
     for (size_t index = 0; index < COFFEE_PANIC_RTC_BYTES; ++index) {
         region[index] = 0U;
     }
-    if (!coffee_panic_record_set_running(release, "boot-abort",
+    if (!running_context(release, "boot-abort",
                                          "20261104120000")) return 1;
     const char *message =
         "abort() was called at PC 0x40345678 on core 0";
@@ -120,8 +132,8 @@ int main(int argc, char **argv) {
     char transaction[65], release[65];
     memset(transaction, 'a', 64); transaction[64] = 0;
     memset(release, 'b', 64); release[64] = 0;
-    if (!coffee_panic_record_set_candidate(transaction, release)) return 11;
-    if (!coffee_panic_record_set_running(release, "boot-123", "20261018120000")) {
+    if (!coffee_test_stage(transaction, release, 0, UINT8_MAX)) return 11;
+    if (!running_context(release, "boot-123", "20261018120000")) {
         return 12;
     }
     coffee_panic_region.records[0].commit = COFFEE_PANIC_WRITING_MAGIC;
@@ -143,7 +155,7 @@ int main(int argc, char **argv) {
     coffee_panic_record_t first;
     memcpy(&first, (const void *)&coffee_panic_region.records[0], sizeof(first));
     /* Model an ordinary app/recovery reset: the NOLOAD RTC region is retained. */
-    if (!coffee_panic_record_set_running(release, "boot-recovered",
+    if (!running_context(release, "boot-recovered",
                                          "20261018120001")) return 14;
     coffee_panic_record_capture(1, 2, 0, 0x40022222, 0x3fc20000,
         0x40006666, 0x00060025, 0, 0, 0x40022222, 9);
@@ -186,7 +198,7 @@ int main(int argc, char **argv) {
     for (size_t index = 0; index < COFFEE_PANIC_RTC_BYTES; ++index) {
         region[index] = 0U;
     }
-    if (!coffee_panic_record_set_running(release, "boot-queue",
+    if (!running_context(release, "boot-queue",
                                          "20261018120002")) return 24;
     coffee_panic_record_queue_copy_fault(0, 0x3fcda000, 0,
         0x3fcec100, 0x3fcec130, 0, 0x3fcdeb10, 0x40388c59,
@@ -267,13 +279,19 @@ int main(int argc, char **argv) {
     char candidate_transaction[65], candidate_release[65];
     memset(candidate_transaction, 'd', 64); candidate_transaction[64] = 0;
     memset(candidate_release, 'e', 64); candidate_release[64] = 0;
-    if (!coffee_panic_record_set_candidate_trial(
+    if (!coffee_test_stage(
             candidate_transaction, candidate_release, 117U, 1U)) return 31;
+    // A failed handoff must leave the trial usable. A matching workspace
+    // publishes its runtime details without forgetting the pending slot.
+    if (coffee_test_stage(candidate_transaction, candidate_release, 0, 1) ||
+        coffee_test_stage(candidate_transaction, candidate_release, 118, 2) ||
+        coffee_panic_record_running(candidate_release, 64, "x\0y", 3, "v", 1) ||
+        !running_context(candidate_release, "trial active", "20261018120002") ||
+        coffee_panic_region.context.generation != 2) return 47;
     char snapshot_transaction[65] = {};
     uint32_t snapshot_generation = 0U;
     uint8_t snapshot_slot = UINT8_MAX;
-    if (!coffee_panic_record_candidate_snapshot(candidate_release,
-            snapshot_transaction, sizeof(snapshot_transaction),
+    if (!coffee_test_candidate(candidate_release, snapshot_transaction,
             &snapshot_generation, &snapshot_slot) ||
         strcmp(snapshot_transaction, candidate_transaction) != 0 ||
         snapshot_generation != 117U || snapshot_slot != 1U) return 32;
@@ -301,19 +319,19 @@ int main(int argc, char **argv) {
                sizeof(timeout_record)) != 0) return 34;
     if (write_region(argv[1], "timeout") != 0) return 35;
     coffee_panic_record_prepare_boot();
-    if (!coffee_panic_record_set_running(release, "fallback-old",
+    if (!running_context(release, "fallback-old",
                                          "20261018120003")) return 36;
     if (memcmp(&timeout_record,
                (const void *)&coffee_panic_region.records[1],
                sizeof(timeout_record)) != 0 ||
-        coffee_panic_record_candidate_snapshot(candidate_release, NULL, 0,
+        coffee_test_candidate(candidate_release, NULL,
             &snapshot_generation, &snapshot_slot)) return 37;
     if (write_region(argv[1], "timeout-after-fallback") != 0) return 38;
 
     for (size_t index = 0; index < COFFEE_PANIC_RTC_BYTES; ++index) {
         region[index] = 0U;
     }
-    if (!coffee_panic_record_set_running(release, "old-context",
+    if (!running_context(release, "old-context",
                                          "20261018120004")) return 39;
     coffee_panic_record_capture(0, 4, COFFEE_PANIC_FLAG_ABORT,
         0x40033333, 0x3fc30000, 0x40007777, 0x00060025,
@@ -324,7 +342,7 @@ int main(int argc, char **argv) {
     coffee_panic_record_t old_record;
     memcpy(&old_record, (const void *)&coffee_panic_region.records[1],
            sizeof(old_record));
-    if (!coffee_panic_record_set_candidate_trial(
+    if (!coffee_test_stage(
             candidate_transaction, candidate_release, 118U, 0U) ||
         !coffee_panic_record_boot_timeout(150100U, 150000U) ||
         (coffee_panic_region.records[0].flags &
@@ -336,7 +354,7 @@ int main(int argc, char **argv) {
     for (size_t index = 0; index < COFFEE_PANIC_RTC_BYTES; ++index) {
         region[index] = 0U;
     }
-    if (!coffee_panic_record_set_candidate_trial(
+    if (!coffee_test_stage(
             candidate_transaction, candidate_release, 119U, 1U)) return 42;
     coffee_panic_record_capture(0, 4, COFFEE_PANIC_FLAG_ABORT,
         0x40055555, 0x3fc50000, 0x40009999, 0x00060025,
@@ -352,7 +370,7 @@ int main(int argc, char **argv) {
     for (size_t index = 0; index < COFFEE_PANIC_RTC_BYTES; ++index) {
         region[index] = 0U;
     }
-    if (!coffee_panic_record_set_candidate_trial(
+    if (!coffee_test_stage(
             candidate_transaction, candidate_release, 120U, 0U)) return 44;
     coffee_panic_record_capture(1, 4, COFFEE_PANIC_FLAG_ABORT,
         0x40077777, 0x3fc70000, 0x4000bbbb, 0x00060025,
@@ -364,7 +382,7 @@ int main(int argc, char **argv) {
                sizeof(full_region)) != 0) return 45;
     for (size_t index = 0; index < COFFEE_PANIC_RTC_BYTES; ++index)
         region[index] = 0U;
-    if (!coffee_panic_record_set_running(release, "callers",
+    if (!running_context(release, "callers",
                                          "20261106090000")) return 46;
     coffee_panic_record_capture_with_registers(0, 4, 0, 0x4038bf31,
         0x3fccd860, 0x80389737, 0x60033, 28, 40, 0x4038bf31, 2,
@@ -508,7 +526,7 @@ int main(int argc, char **argv) {
     char release[65];
     memset(release, 'b', 64U);
     release[64] = '\0';
-    if (!coffee_panic_record_set_running(release, "runtime-a",
+    if (!running_context(release, "runtime-a",
                                          "20261104120000")) return 11;
     s_clock_us = 765432109876LL;
     if (setjmp(s_handoff) == 0) {
@@ -548,7 +566,7 @@ class PanicRecordTests(unittest.TestCase):
                 "#include <stdint.h>\nint64_t esp_timer_get_time(void);\n",
                 encoding="ascii")
             harness = temp_path / "panic_record_harness.c"
-            harness.write_text(_C_HARNESS, encoding="ascii")
+            harness.write_text(_RTC + _C_HARNESS, encoding="ascii")
             executable = temp_path / "panic_record_harness"
             try:
                 subprocess.run([
@@ -556,6 +574,7 @@ class PanicRecordTests(unittest.TestCase):
                     "-DCOFFEE_PANIC_RECORD_HOST_TEST",
                     "-I", str(temp_path), "-I", str(NATIVE),
                     str(NATIVE / "coffee_panic_record.c"), str(harness),
+                    *rust_link_args(feature="watch-host", discard_unused=True),
                     "-o", str(executable),
                 ], check=True, capture_output=True, text=True)
             except subprocess.CalledProcessError as exc:
@@ -679,6 +698,7 @@ class PanicRecordTests(unittest.TestCase):
             self.assertTrue(timeout_slot["valid"])
             self.assertTrue(timeout_slot["boot_timeout"])
             self.assertEqual(timeout_slot["transaction_id"], "d" * 64)
+            self.assertEqual(timeout_slot["runtime_id"], "trial active")
             self.assertEqual(timeout_slot["release_id"], "e" * 64)
             self.assertEqual(timeout_slot["exception"],
                              panic_record.BOOT_TIMEOUT_EXCEPTION)
@@ -795,7 +815,7 @@ class PanicRecordTests(unittest.TestCase):
             (include / "soc" / "soc_caps.h").write_text(
                 "#define SOC_CPU_CORES_NUM 2\n", encoding="ascii")
             harness = temp_path / "abort_handoff.c"
-            harness.write_text(_LIBC_ABORT_HANDOFF_HARNESS, encoding="ascii")
+            harness.write_text(_RTC + _LIBC_ABORT_HANDOFF_HARNESS, encoding="ascii")
             executable = temp_path / "abort_handoff"
             built = subprocess.run([
                 self.compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
@@ -803,7 +823,7 @@ class PanicRecordTests(unittest.TestCase):
                 "-DCOFFEE_PANIC_RECORD_HOST_TEST",
                 "-I", str(include), "-I", str(NATIVE),
                 str(NATIVE / "coffee_panic_record.c"), str(libc_source),
-                str(harness), "-o", str(executable),
+                str(harness), *rust_link_args(feature="watch-host", discard_unused=True), "-o", str(executable),
             ], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             prefix = temp_path / "snapshot"
@@ -849,6 +869,7 @@ class PanicRecordTests(unittest.TestCase):
 #include <string.h>
 #include <stdlib.h>
 #include "usb_ota_poc.h"
+#include "coffee_panic_record.h"
 #include "coffee_ota_bootwatch.h"
 typedef enum { ESP_OTA_IMG_UNDEFINED, ESP_OTA_IMG_PENDING_VERIFY } esp_ota_img_states_t;
 typedef struct { int subtype; } esp_partition_t;
@@ -875,10 +896,16 @@ coffee_usb_ota_poc_lookup_t seed_slots(coffee_usb_ota_poc_record_t *record) {
     *record = boot_record;
     return COFFEE_USB_OTA_POC_LOOKUP_PRESENT;
 }
-bool coffee_panic_record_set_candidate_trial(const char *id,const char *release,
-                                              uint32_t generation,uint8_t slot) {
-    assert(!strcmp(id, other) && !strcmp(release, coffee_release_payload_id));
-    assert(generation==boot_record.generation && slot==1);
+bool coffee_rtc_context_read(coffee_panic_context_t *out) {
+    (void)out;
+    return false;
+}
+bool coffee_rtc_context_commit(const coffee_panic_context_t *next) {
+    assert(!strcmp(next->transaction_id, other) && !strcmp(next->release_id, coffee_release_payload_id));
+    assert(next->flags == COFFEE_PANIC_CONTEXT_FLAG_CANDIDATE);
+    uint32_t generation;
+    memcpy(&generation, next->reserved, sizeof(generation));
+    assert(generation == boot_record.generation && next->reserved[4] == 1);
     ++stamped;
     return rtc_ok;
 }
@@ -979,7 +1006,7 @@ int main(int argc, char **argv) {
             built = subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra",
                 "-Werror", "-I", directory, "-I", str(NATIVE), str(path),
                 "-I", str(ROOT / "tools/native_transport"),
-                *rust_link_args(feature="watch-host"), "-o", str(executable)], cwd=ROOT,
+                *rust_link_args(feature="watch-host", discard_unused=True), "-o", str(executable)], cwd=ROOT,
                 capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             completed = subprocess.run([str(executable)], cwd=ROOT,

@@ -104,7 +104,7 @@ SLOT_DRIVERS = JOURNAL_READ | JOURNAL_WRITE | {
     "coffee_stage_reader", "coffee_stage_read", "coffee_stage_open", "coffee_stage_discard",
     "coffee_stage_rename", "coffee_stage_dma",
     "coffee_stage_metrics",
-    "coffee_stage_panic",
+    "coffee_rtc_context_read", "coffee_rtc_context_commit",
     "coffee_stage_running", "coffee_stage_layout", "coffee_stage_verify",
     "coffee_stage_state", "coffee_stage_wait",
     "coffee_slot_health", "coffee_slot_mark_valid",
@@ -158,7 +158,7 @@ START_RECORD = {"coffee::startup::" + op for op in (
 )}
 START_DRIVERS = {"coffee_diagnostic_" + op for op in (
     "create", "take", "give", "stack", "heap", "clock", "open", "missing",
-)} | {"esp_reset_reason", "coffee_panic_record_candidate_snapshot",
+)} | {"esp_reset_reason", "coffee_rtc_context_read",
      "nvs_get_blob", "nvs_get_u32", "nvs_set_u32", "nvs_set_blob", "nvs_commit", "nvs_close"}
 DIRECT_IMPORTS = {
     *START_IO, *START_DRIVERS,
@@ -187,7 +187,7 @@ DIRECT_IMPORTS = {
     "coffee_watch_clock", "coffee_watch_spawn", "coffee_watch_wait", "coffee_watch_delete",
     "coffee_watch_refused", "coffee_watch_expired", "coffee_watch_running", "coffee_watch_release",
     "coffee_panic_record_boot_timeout", "esp_restart",
-    "coffee_watch_announce", "coffee_panic_record_set_candidate_trial", "coffee_canvas_draw", "coffee_display_primitive", "coffee_display_wall", "coffee_display_wifi",
+    "coffee_watch_announce", "coffee_panic_record_prepare_boot", "coffee_canvas_draw", "coffee_display_primitive", "coffee_display_wall", "coffee_display_wifi",
     "coffee_net_current", "coffee_net_limit", "coffee_net_clock",
     "coffee_net_alloc", "coffee_net_free", "coffee_net_queue", "coffee_net_delete_queue",
     "coffee_net_send", "coffee_net_receive", "coffee_net_select", "coffee_net_read",
@@ -410,6 +410,7 @@ ROOTS = OTA_COMMON | {
     "coffee_owner_claim_mask", "coffee_uart_boot",
     "coffee_builtin_frame_validate", "coffee_builtin_frame_repair", "coffee_builtin_frame_make",
     "coffee_builtin_frame_decode_with_sensor_adc", "coffee_builtin_signal_decode", "coffee_builtin_signal_encode",
+    "coffee_panic_record_running",
     "coffee_vm_copy_identity",
     "coffee_release_asset_index", "coffee_release_identity_size",
     "coffee_release_read_size", "coffee_release_seek",

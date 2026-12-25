@@ -60,6 +60,20 @@ mod job_adapter;
 mod jobs;
 mod release;
 mod release_adapter;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "watch-host",
+    feature = "update-host",
+    feature = "startup-host"
+))]
+mod retained;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "watch-host",
+    feature = "update-host",
+    feature = "startup-host"
+))]
+mod retained_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "startup-host"))]
 mod startup;
 #[cfg(all(

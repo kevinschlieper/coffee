@@ -164,7 +164,8 @@ FLOW = {"coffee_flow_restore", "coffee_flow_set"}
 # Generated command submission includes the state and control locks,
 # the pump wake after preemption, and the queue handoff.
 WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_request_stop",
-             "coffee_client_snapshot", "coffee_client_retry", "coffee_vm_reply_release"}
+             "coffee_client_snapshot", "coffee_client_retry", "coffee_vm_reply_release",
+             "coffee_panic_record_running"}
 # These callbacks run outside the manager task. Check each synchronous
 # path including queue access and notification. The caller must supply
 # the space at entry, including when that caller is the NimBLE host.
@@ -784,7 +785,7 @@ def verify(rust):
         raise ValueError("missing pending image startup paths")
     trial = reachable([roots[io.TRIAL]["address"]])
     if not {"coffee_watch_running", "coffee_watch_release", "coffee_watch_announce",
-            "coffee_panic_record_set_candidate_trial", "nvs_get_blob", "coffee_watch_wait", "vTaskDelay"
+            "coffee_rtc_context_read", "coffee_rtc_context_commit", "nvs_get_blob", "coffee_watch_wait", "vTaskDelay"
             } <= {graph[pc]["name"] for pc in trial}:
         raise ValueError("missing trial admission or hold path")
     watch = reachable([roots[io.WATCH]["address"]])
@@ -822,7 +823,7 @@ def verify(rust):
                 "coffee_storage_read", "coffee_data_plane_control_owner_wake_ui",
                 "coffee_receive_execute", "coffee_update_mount",
                 "<coffee::ota::media::Active>::commit",
-                "coffee::ota::media::load", "coffee_panic_record_set_candidate",
+                "coffee::ota::media::load", "coffee_rtc_context_read", "coffee_rtc_context_commit",
                 "coffee_slot_select_recovery",
                 "esp_ota_set_boot_partition", "esp_ota_mark_app_valid_cancel_rollback"}
     if missing := (required | sqlite.SCALARS | sqlite.BINDINGS) - linked:

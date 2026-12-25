@@ -133,20 +133,13 @@ extern "C" {
 
 extern volatile coffee_panic_region_t coffee_panic_region;
 
-bool coffee_panic_record_set_candidate(const char *transaction_id,
-                                       const char *release_id);
-bool coffee_panic_record_set_candidate_trial(
-    const char *transaction_id, const char *release_id,
-    uint32_t trial_poc_generation, uint8_t trial_poc_slot);
-bool coffee_panic_record_candidate_snapshot(
-    const char *expected_release_id, char *transaction_id,
-    size_t transaction_capacity, uint32_t *trial_poc_generation,
-    uint8_t *trial_poc_slot);
+bool coffee_rtc_context_read(coffee_panic_context_t *out);
+bool coffee_rtc_context_commit(const coffee_panic_context_t *next);
 bool coffee_panic_record_boot_timeout(uint32_t elapsed_ms,
                                       uint32_t deadline_ms);
-bool coffee_panic_record_set_running(const char *release_id,
-                                     const char *runtime_id,
-                                     const char *firmware_version);
+bool coffee_panic_record_running(const char *release, size_t release_len,
+                                 const char *runtime, size_t runtime_len,
+                                 const char *version, size_t version_len);
 void coffee_panic_record_prepare_boot(void);
 void coffee_panic_record_capture(uint32_t core, uint32_t exception,
                                  uint32_t flags, uint32_t pc, uint32_t sp,

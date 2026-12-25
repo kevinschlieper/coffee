@@ -134,9 +134,6 @@ extern "C" void coffee_stage_metrics(uint32_t out[3]) {
     out[1] = heap.free_bytes;
     out[2] = heap.largest_block;
 }
-extern "C" void coffee_stage_panic(const char *transaction, const char *release) {
-    coffee_panic_record_set_candidate(transaction, release);
-}
 extern "C" const esp_partition_t *coffee_stage_running() {
     return esp_ota_get_running_partition();
 }

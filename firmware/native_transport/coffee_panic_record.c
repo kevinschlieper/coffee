@@ -223,8 +223,7 @@ static bool IRAM_ATTR field_terminated(volatile const char *value,
     return false;
 }
 
-static bool IRAM_ATTR context_valid(void) {
-    volatile const coffee_panic_context_t *context = &coffee_panic_region.context;
+static bool IRAM_ATTR context_valid_at(volatile const coffee_panic_context_t *context) {
     size_t transaction_length = 0U;
     size_t release_length = 0U;
     size_t runtime_length = 0U;
@@ -258,6 +257,10 @@ static bool IRAM_ATTR context_valid(void) {
            runtime_length <= 32U && version_length <= 23U;
 }
 
+static bool IRAM_ATTR context_valid(void) {
+    return context_valid_at(&coffee_panic_region.context);
+}
+
 static bool IRAM_ATTR record_valid(volatile const coffee_panic_record_t *record) {
     size_t transaction_length = 0U;
     size_t release_length = 0U;
@@ -287,25 +290,6 @@ static bool IRAM_ATTR record_valid(volatile const coffee_panic_record_t *record)
            runtime_length <= 32U && version_length <= 23U;
 }
 
-static bool copy_text(volatile char *destination, size_t capacity,
-                      const char *source, size_t minimum_length,
-                      size_t maximum_length) {
-    size_t length = 0U;
-    if (source != NULL) {
-        while (length < capacity && source[length] != '\0') {
-            unsigned char character = (unsigned char)source[length];
-            if (character < 0x20U || character > 0x7EU) return false;
-            ++length;
-        }
-        if (length == capacity) return false;
-    }
-    if (length < minimum_length || length > maximum_length) return false;
-    for (size_t index = 0; index < capacity; ++index) {
-        destination[index] = index < length ? source[index] : '\0';
-    }
-    return true;
-}
-
 void IRAM_ATTR coffee_panic_record_abort_context(uint32_t core,
                                                 uint32_t caller_pc,
                                                 const char *message,
@@ -321,138 +305,32 @@ void IRAM_ATTR coffee_panic_record_abort_context(uint32_t core,
                           origin);
 }
 
-static bool context_has_same_release(const char *release_id) {
-    if (!context_valid()) return false;
-    for (size_t index = 0; index < 65U; ++index) {
-        if (coffee_panic_region.context.release_id[index] != release_id[index]) {
-            return false;
-        }
-        if (release_id[index] == '\0') return true;
-    }
-    return false;
+// Normal task operations. The panic handler above always validates the
+// live RTC region directly. It never waits on these accesses.
+bool coffee_rtc_context_read(coffee_panic_context_t *out) {
+    *out = coffee_panic_region.context;
+    return context_valid_at(out);
 }
 
-static void context_write(const char *transaction_id,
-                          const char *release_id,
-                          const char *runtime_id,
-                          const char *firmware_version,
-                          uint32_t flags, uint32_t trial_poc_generation,
-                          uint8_t trial_poc_slot) {
+bool coffee_rtc_context_commit(const coffee_panic_context_t *next) {
     volatile coffee_panic_context_t *context = &coffee_panic_region.context;
-    uint32_t generation = context_valid() ? context->generation + 1U : 1U;
-    if (generation == 0U) generation = 1U;
     context->commit = 0U;
     panic_memory_barrier();
     context->magic = COFFEE_PANIC_CONTEXT_MAGIC;
     context->schema = COFFEE_PANIC_SCHEMA;
     context->size_bytes = COFFEE_PANIC_CONTEXT_BYTES;
-    context->generation = generation;
+    context->generation = next->generation;
     context->checksum = 0U;
-    context->flags = flags;
-    bool valid = copy_text(context->transaction_id,
-                           sizeof(context->transaction_id), transaction_id,
-                           0U, 64U) &&
-                 copy_text(context->release_id, sizeof(context->release_id),
-                           release_id, 64U, 64U) &&
-                 copy_text(context->runtime_id, sizeof(context->runtime_id),
-                           runtime_id, 0U, 32U) &&
-                 copy_text(context->firmware_version,
-                           sizeof(context->firmware_version), firmware_version,
-                           0U, 23U);
-    if (!valid) {
-        context->commit = 0U;
-        return;
+    // Never copy a previous commit word, even temporarily.
+    for (size_t i = offsetof(coffee_panic_context_t, flags); i < sizeof(*context); ++i) {
+        ((volatile uint8_t *)context)[i] = ((const uint8_t *)next)[i];
     }
-    for (size_t index = 0; index < sizeof(context->reserved); ++index) {
-        context->reserved[index] = 0U;
-    }
-    extension_write_u32(context->reserved,
-        COFFEE_PANIC_CONTEXT_TRIAL_GENERATION_OFFSET,
-        trial_poc_generation);
-    context->reserved[COFFEE_PANIC_CONTEXT_TRIAL_SLOT_OFFSET] =
-        trial_poc_slot;
     context->checksum = checksum_bytes((volatile const uint8_t *)context,
                                        sizeof(*context));
     panic_memory_barrier();
     context->commit = COFFEE_PANIC_COMMIT_MAGIC;
     panic_memory_barrier();
-}
-
-bool coffee_panic_record_set_candidate(const char *transaction_id,
-                                       const char *release_id) {
-    if (transaction_id == NULL || release_id == NULL) return false;
-    size_t transaction_length = 0U;
-    size_t release_length = 0U;
-    while (transaction_length < 65U && transaction_id[transaction_length] != '\0') {
-        ++transaction_length;
-    }
-    while (release_length < 65U && release_id[release_length] != '\0') {
-        ++release_length;
-    }
-    if (transaction_length != 64U || release_length != 64U) return false;
-    context_write(transaction_id, release_id, NULL, NULL,
-                  COFFEE_PANIC_CONTEXT_FLAG_CANDIDATE, 0U, UINT8_MAX);
     return context_valid();
-}
-
-bool coffee_panic_record_set_candidate_trial(
-    const char *transaction_id, const char *release_id,
-    uint32_t trial_poc_generation, uint8_t trial_poc_slot) {
-    if (transaction_id == NULL || release_id == NULL ||
-        trial_poc_generation == 0U ||
-        trial_poc_slot >= COFFEE_PANIC_POC_SLOT_COUNT) return false;
-    size_t transaction_length = 0U;
-    size_t release_length = 0U;
-    while (transaction_length < 65U && transaction_id[transaction_length] != '\0') {
-        ++transaction_length;
-    }
-    while (release_length < 65U && release_id[release_length] != '\0') {
-        ++release_length;
-    }
-    if (transaction_length != 64U || release_length != 64U) return false;
-    context_write(transaction_id, release_id, NULL, NULL,
-                  COFFEE_PANIC_CONTEXT_FLAG_CANDIDATE,
-                  trial_poc_generation, trial_poc_slot);
-    return context_valid();
-}
-
-bool coffee_panic_record_candidate_snapshot(
-    const char *expected_release_id, char *transaction_id,
-    size_t transaction_capacity, uint32_t *trial_poc_generation,
-    uint8_t *trial_poc_slot) {
-    if (expected_release_id == NULL || !context_valid() ||
-        (transaction_id != NULL && transaction_capacity < 65U)) return false;
-    volatile const coffee_panic_context_t *context = &coffee_panic_region.context;
-    if ((context->flags & COFFEE_PANIC_CONTEXT_FLAG_CANDIDATE) == 0U ||
-        context->transaction_id[0] == '\0') {
-        return false;
-    }
-    bool release_matches = true;
-    for (size_t index = 0; index < 65U; ++index) {
-        if (context->release_id[index] != expected_release_id[index]) {
-            release_matches = false;
-            break;
-        }
-        if (expected_release_id[index] == '\0') break;
-    }
-    if (!release_matches) return false;
-    if (transaction_id != NULL) {
-        for (size_t index = 0; index < 65U; ++index) {
-            transaction_id[index] = context->transaction_id[index];
-        }
-    }
-    if (trial_poc_generation != NULL) {
-        *trial_poc_generation = context_trial_poc_generation(context);
-    }
-    if (trial_poc_slot != NULL) {
-        *trial_poc_slot = context_trial_poc_generation(context) == 0U ||
-                          context_trial_poc_slot(context) >=
-                              COFFEE_PANIC_POC_SLOT_COUNT ?
-            UINT8_MAX : context_trial_poc_slot(context);
-    }
-    return transaction_id == NULL ||
-           (transaction_id[64] == '\0' &&
-            strlen(transaction_id) == COFFEE_PANIC_POC_ID_LENGTH);
 }
 
 void coffee_panic_record_prepare_boot(void) {
@@ -466,42 +344,6 @@ void coffee_panic_record_prepare_boot(void) {
         }
     }
     panic_memory_barrier();
-}
-
-bool coffee_panic_record_set_running(const char *release_id,
-                                     const char *runtime_id,
-                                     const char *firmware_version) {
-    if (release_id == NULL || runtime_id == NULL || firmware_version == NULL) {
-        return false;
-    }
-    size_t release_length = 0U;
-    while (release_length < 65U && release_id[release_length] != '\0') {
-        ++release_length;
-    }
-    if (release_length != 64U) return false;
-    coffee_panic_record_prepare_boot();
-    char transaction_id[65] = {0};
-    uint32_t flags = COFFEE_PANIC_CONTEXT_FLAG_RUNNING;
-    if (context_has_same_release(release_id)) {
-        for (size_t index = 0; index < sizeof(transaction_id); ++index) {
-            transaction_id[index] = coffee_panic_region.context.transaction_id[index];
-        }
-        if (transaction_id[0] != '\0') {
-            flags |= coffee_panic_region.context.flags &
-                     COFFEE_PANIC_CONTEXT_FLAG_CANDIDATE;
-        }
-    }
-    uint32_t trial_poc_generation = 0U;
-    uint8_t trial_poc_slot = UINT8_MAX;
-    if (context_has_same_release(release_id) &&
-        (flags & COFFEE_PANIC_CONTEXT_FLAG_CANDIDATE) != 0U) {
-        trial_poc_generation =
-            context_trial_poc_generation(&coffee_panic_region.context);
-        trial_poc_slot = context_trial_poc_slot(&coffee_panic_region.context);
-    }
-    context_write(transaction_id, release_id, runtime_id, firmware_version,
-                  flags, trial_poc_generation, trial_poc_slot);
-    return context_valid();
 }
 
 static void IRAM_ATTR copy_record_identity(

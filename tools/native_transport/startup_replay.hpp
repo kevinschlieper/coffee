@@ -1,4 +1,5 @@
 #pragma once
+#include "coffee_panic_record.h"
 #include "startup_diagnostics.h"
 #include <string>
 #include <vector>
@@ -38,8 +39,7 @@ extern "C" void coffee_diagnostic_heap(uint32_t *p) {
     p[2] = 32768;
     p[3] = 6400000;
 }
-extern "C" bool coffee_panic_record_candidate_snapshot(const char *, char *, size_t,
-                                                       uint32_t *, uint8_t *) {
+extern "C" bool coffee_rtc_context_read(coffee_panic_context_t *) {
     abort(); // The installed release is not in a trial.
 }
 extern "C" int coffee_diagnostic_open(const char *name, uint32_t *out) {
