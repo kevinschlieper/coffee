@@ -36,35 +36,7 @@ bool coffee_control_transmit(uint8_t port, bool acquire) {
         xSemaphoreGive(coffee_uart.tx_locks[port]) == pdTRUE;
 }
 
-static bool generated_commands_settled_locked(uint8_t mask) {
-    return coffee_commands_settled(mask);
-}
-
-static bool control_claim_pending_begin(uint8_t mask) {
-    state_lock();
-    const bool ok = coffee_command_claim(mask, true);
-    state_unlock();
-    return ok;
-}
-
-static bool control_claim_pending_end(uint8_t mask) {
-    state_lock();
-    const bool ok = coffee_command_claim(mask, false);
-    state_unlock();
-    return ok;
-}
-
-/* Heap-free wait. The binding releases the GIL for the complete operation. */
-static bool control_commands_settled(uint8_t mask) {
-    for (unsigned attempt = 0; attempt < 800; attempt++) {
-        state_lock();
-        bool settled = generated_commands_settled_locked(mask);
-        state_unlock();
-        if (settled) return true;
-        vTaskDelay(1);
-    }
-    return false;
-}
+void coffee_control_wait_tick(void) { vTaskDelay(1); }
 
 bool coffee_uart_preinfusion_update(const char *shot_id,
     uint32_t generation, bool active, bool pump_enabled) {

@@ -151,7 +151,6 @@ static coffee_profile_role_binding_t s_profile_roles[COFFEE_PROFILE_ROLE_COUNT];
 static void control_sync_owned_mask(void);
 static void control_sync_owned_mask_locked(void);
 static void reset_run_counters(void);
-static bool control_commands_settled(uint8_t mask);
 static const char *control_action_name(uint8_t action);
 static void dict_store_dynamic_key(mp_obj_t dict, const char *key, mp_obj_t value);
 static void dict_store(mp_obj_t dict, qstr key, mp_obj_t value);

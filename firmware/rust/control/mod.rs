@@ -216,11 +216,15 @@ pub unsafe extern "C" fn coffee_control_validate_frame(
 
 mod admission;
 mod authority;
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+mod barrier;
 #[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
 pub(crate) mod brew;
 mod frame;
 mod owners;
 mod prime;
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(crate) mod prime_lease;
 mod program;
 mod service;
 #[cfg(not(target_arch = "xtensa"))]

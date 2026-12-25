@@ -79,7 +79,10 @@ static void observe_byte(void) {
                        true, true, COFFEE_CAPTURE_COMPLETE);
 }
 static int xSemaphoreTake(void *lock, int delay) { (void)delay; return lock != NULL; }
-static void xSemaphoreGive(void *lock) { assert(lock); }
+static int xSemaphoreGive(void *lock) { assert(lock); return pdTRUE; }
+#define pdMS_TO_TICKS(t) (t)
+#define COFFEE_OWNER_API_TIMEOUT_MS 8000
+extern bool coffee_test_prime_claim(uint32_t, uint32_t *);
 static void vTaskDelay(int ticks) { assert(ticks == 1); }
 #ifdef COFFEE_SHOT_REPLAY
 extern int64_t esp_timer_get_time(void);
@@ -312,22 +315,22 @@ int main(void) {
     coffee_uart.published_lifecycle.worker_mask |= 1U << 1;
     // One claimant cannot release another's barrier. A failed operation
     // spanning both directions must leave both counts untouched.
-    assert(control_claim_pending_begin(3));
-    assert(control_claim_pending_begin(1));
-    assert(control_claim_pending_end(3));
+    assert(coffee_command_claim(3, true));
+    assert(coffee_command_claim(1, true));
+    assert(coffee_command_claim(3, false));
     assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OWNED);
     assert(coffee_command_submit(1, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_ACCEPTED);
-    for (unsigned i = 1; i < UINT8_MAX; ++i) assert(control_claim_pending_begin(1));
-    assert(!control_claim_pending_begin(3));
-    assert(!control_claim_pending_end(3));
+    for (unsigned i = 1; i < UINT8_MAX; ++i) assert(coffee_command_claim(1, true));
+    assert(!coffee_command_claim(3, true));
+    assert(!coffee_command_claim(3, false));
     assert(coffee_command_submit(1, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_ACCEPTED);
-    for (unsigned i = 1; i < UINT8_MAX; ++i) assert(control_claim_pending_end(1));
+    for (unsigned i = 1; i < UINT8_MAX; ++i) assert(coffee_command_claim(1, false));
     assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OWNED);
-    assert(control_claim_pending_end(1));
-    assert(!control_claim_pending_end(1));
+    assert(coffee_command_claim(1, false));
+    assert(!coffee_command_claim(1, false));
     assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_ACCEPTED);
     assert(submissions == 3 && receipt.id && receipt.error == COFFEE_ERR_BUSY);
-    assert(generated_commands_settled_locked(3));
+    assert(coffee_commands_settled(3));
     // The global capacity can fill before the other queue receives any
     // work. Rejection there needs a receipt but must not touch the driver.
     uint32_t reservations[COFFEE_ISSUE_LIMIT];
@@ -339,18 +342,17 @@ int main(void) {
     const uint32_t previous = receipt.id;
     assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_ACCEPTED);
     assert(receipt.id && receipt.id != previous && receipt.error == COFFEE_ERR_BUSY);
-    assert(submissions == 3 && !generated_commands_settled_locked(3) && generated_commands_settled_locked(1));
+    assert(submissions == 3 && !coffee_commands_settled(3) && coffee_commands_settled(1));
     coffee_command_receipt_t failed;
     for (unsigned i = 0; i < COFFEE_ISSUE_LIMIT; ++i) {
         coffee_command_submitted(reservations[i], false, &failed);
         assert(failed.error == COFFEE_ERR_BUSY);
     }
-    assert(generated_commands_settled_locked(3));
+    assert(coffee_commands_settled(3));
     // A new command preempts an active startup lease. The worker can
     // finish before send returns, but that cannot retire the reservation.
     uint32_t priming=0;
-    assert(coffee_control_startup_prime_claim(&core,esp_timer_get_time(),100000,&priming)==COFFEE_CONTROL_OK);
-    control_sync_owned_mask();
+    assert(coffee_test_prime_claim(100000,&priming));
     assert(priming && coffee_control_owned_mask()==1);
     complete_during_submit=true;
     assert(coffee_command_submit(0,bytes,sizeof(bytes),&receipt,coffee_uart_command_io)==COFFEE_ISSUE_ACCEPTED);

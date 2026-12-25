@@ -302,7 +302,6 @@ bool coffee_control_admit(
     const char profile_revision[COFFEE_CONTROL_PROFILE_REVISION_BYTES],
     uint32_t run_generation, uint64_t now_us, uint32_t lease_ms,
     bool service_session, bool *wake);
-#endif
 coffee_control_result_t coffee_control_startup_prime_claim(
     coffee_control_core_t *core, uint64_t now_us, uint32_t setup_timeout_us,
     uint32_t *generation_out);
@@ -315,6 +314,7 @@ bool coffee_control_startup_prime_current(
 bool coffee_control_startup_prime_release(
     coffee_control_core_t *core, uint32_t generation, uint64_t now_us,
     bool queue_safe_off);
+#endif
 bool coffee_control_startup_prime_generated_command_allowed(
     coffee_control_core_t *core, coffee_direction_t direction,
     uint64_t now_us);

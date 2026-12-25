@@ -326,6 +326,18 @@ impl Pump<'_> {
                 _ => {}
             }
         }
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        {
+            use crate::control::prime_lease;
+            let turn = &mut self.io.turn;
+            match op {
+                CLAIM => return i32::from(prime_lease::claim(1_000_000, &mut turn.generation)),
+                START => return i32::from(prime_lease::start(turn.generation, 3_000_000)),
+                OWNED => return i32::from(prime_lease::current(turn.generation)),
+                RELEASE => return i32::from(prime_lease::release(turn.generation)),
+                _ => {}
+            }
+        }
         match op {
             #[cfg(any(target_arch = "xtensa", feature = "record-host", feature = "pump-host"))]
             STARTUP_GATE | SWITCH_GATE => {
@@ -338,7 +350,9 @@ impl Pump<'_> {
             | AVAILABLE | STARTUP => {
                 return super::state::Access::receipt(op, &mut self.io.turn);
             }
+            #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
             CLAIM => self.io.turn.timeout_us = 1_000_000,
+            #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
             START => self.io.turn.timeout_us = 3_000_000,
             _ => {}
         }

@@ -22,20 +22,25 @@ unsafe extern "C" {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
-fn read<R>(action: impl FnOnce(&Commands) -> R) -> R {
+fn change<R>(action: impl FnOnce(&mut Commands) -> R) -> R {
     // SAFETY: the UART ledger has no other borrowers while locked.
     unsafe { coffee_uart_lock_state(true) };
-    let result = unsafe { locked(|commands| action(commands)) };
+    let result = unsafe { locked(action) };
     unsafe { coffee_uart_lock_state(false) };
     result
 }
 #[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
 pub(crate) fn settled(mask: u8) -> bool {
-    read(|c| c.settled(mask))
+    change(|c| c.settled(mask))
 }
 #[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
 pub(crate) fn owned() -> u8 {
-    read(|c| c.owned())
+    change(|c| c.owned())
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+pub(crate) fn claim(mask: u8, acquire: bool) -> bool {
+    change(|c| c.claim(mask, acquire))
 }
 
 /// The caller holds control_lock. Read the core in PSRAM before entering
@@ -59,11 +64,13 @@ unsafe extern "C" fn coffee_control_owned_mask() -> u8 {
     unsafe { locked(|state| state.owned()) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_command_claim(mask: u8, acquire: bool) -> bool {
     unsafe { locked(|state| state.claim(mask, acquire)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_commands_settled(mask: u8) -> bool {
     unsafe { locked(|state| state.settled(mask)) }

@@ -191,12 +191,6 @@ bool coffee_uart_brew_cleaning_handoff(const char *session_id,
 #ifdef __cplusplus
 extern "C" {
 #endif
-bool coffee_uart_startup_prime_claim(uint32_t setup_timeout_us,
-                                    uint32_t *generation_out);
-bool coffee_uart_startup_prime_start(uint32_t generation, uint32_t on_us);
-bool coffee_uart_startup_prime_current(uint32_t generation);
-bool coffee_uart_startup_prime_release(uint32_t generation,
-                                       bool queue_safe_off);
 void coffee_uart_startup_prime_cancel(void);
 #ifdef __cplusplus
 }

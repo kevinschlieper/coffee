@@ -950,22 +950,20 @@ int main() {
     def test_generated_pending_and_inflight_both_block_control_claim_settlement(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
-        source = read_native_source((CORE_DIR / "coffee_uart.c"))
-        settled = extract_function(source, "static bool generated_commands_settled_locked(")
         witness = r"""
 #include "generated_commands.h"
 #include <cassert>
-""" + settled + r"""
+
 int main() {
     uint32_t id;
     coffee_command_receipt_t out = {};
     assert(coffee_command_begin(0, 3, 100, true, false, &id, &out) == COFFEE_ISSUE_ACCEPTED);
-    assert(!generated_commands_settled_locked(1) && generated_commands_settled_locked(2));
+    assert(!coffee_commands_settled(1) && coffee_commands_settled(2));
     assert(coffee_command_take(0, id));
-    assert(!coffee_command_pending(0) && !generated_commands_settled_locked(3));
+    assert(!coffee_command_pending(0) && !coffee_commands_settled(3));
     assert(!coffee_command_take(1, id));
     assert(coffee_command_finish(0, id, COFFEE_FORWARD_COMPLETE, 3, 200) == 0);
-    assert(generated_commands_settled_locked(3));
+    assert(coffee_commands_settled(3));
     assert(coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
     coffee_command_submitted(id, true, &out);
     assert(out.id == id && out.state == 2);
@@ -1063,9 +1061,6 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source((CORE_DIR / "coffee_uart.c"))
-        settle_start = source.index("static bool generated_commands_settled_locked(")
-        settle_end = source.index("\nbool coffee_uart_preinfusion_update(", settle_start)
-        settling = source[settle_start:settle_end]
         adapter = source[source.index("static unsigned binding_calls;"):
                          source.index("\nstatic void state_lock(void) {")]
         witness = r'''
@@ -1080,43 +1075,39 @@ static unsigned delay_calls = 0;
 #define MP_THREAD_GIL_EXIT() do { assert(gil_held); gil_held = false; ++gil_exits; } while (0)
 #define MP_THREAD_GIL_ENTER() do { assert(!gil_held); assert(!state_locked); gil_held = true; ++gil_enters; } while (0)
 #include "generated_commands.h"
-static void state_lock() {
-    assert(!state_locked);
-    state_locked = true;
+extern "C" bool coffee_test_control_settle(uint8_t);
+extern "C" void coffee_uart_lock_state(bool enter) {
+    assert(state_locked != enter);
+    state_locked = enter;
 }
-static void state_unlock() {
-    assert(state_locked);
-    state_locked = false;
-}
-static void vTaskDelay(unsigned ticks) {
-    assert(ticks == 1);
+extern "C" void coffee_control_wait_tick() {
     assert(!gil_held && !state_locked);
     ++delay_calls;
 }
-''' + settling + "\n" + adapter + r'''
+''' + adapter + r'''
 int main() {
-    assert(control_claim_pending_begin(1));
+    assert(coffee_command_claim(1, true));
     binding_leave_vm();
     assert(binding_calls == 1);
-    assert(control_commands_settled(1));
+    assert(coffee_test_control_settle(1));
     binding_return_to_vm();
     assert(binding_calls == 0);
     assert(gil_held && gil_exits == 1 && gil_enters == 1);
     assert(delay_calls == 0 && !state_locked);
-    assert(control_claim_pending_end(1));
+    assert(coffee_command_claim(1, false));
     uint32_t id;
     coffee_command_receipt_t snapshot = {};
     assert(coffee_command_begin(0, 1, 100, true, false, &id, &snapshot) == COFFEE_ISSUE_ACCEPTED);
     coffee_command_submitted(id, true, &snapshot);
-    assert(control_claim_pending_begin(1));
+    assert(coffee_command_claim(1, true));
     binding_leave_vm();
     assert(binding_calls == 1);
-    assert(!control_commands_settled(1));
+    assert(!coffee_test_control_settle(1));
     binding_return_to_vm();
     assert(binding_calls == 0);
     assert(gil_held && gil_exits == 2 && gil_enters == 2);
     assert(delay_calls == 800 && !state_locked);
-    assert(control_claim_pending_end(1));
+    assert(coffee_command_claim(1, false));
     return 0;
 }
 '''
@@ -1127,7 +1118,7 @@ int main() {
             caller.write_text(witness, encoding="utf-8")
             built = subprocess.run([
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                "-I", str(CORE_DIR), str(caller), *rust_link_args(), "-o", str(binary)],
+                "-I", str(CORE_DIR), str(caller), *rust_link_args(feature="requests-host", discard_unused=True), "-o", str(binary)],
                 text=True, capture_output=True, check=False)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], text=True,

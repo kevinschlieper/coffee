@@ -5,23 +5,18 @@ import subprocess
 import tempfile
 import unittest
 from tools.rust_host import rust_link_args
-from tools.native_source import read_native_source
+from tools.native_source import read_native_source, extract_function
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "firmware/native_transport"
 
 
 def renewal_bridge(source):
-    sections = (
-        ("void coffee_uart_lock_state(bool enter) {",
-         "\nstatic void control_sync_owned_mask(void) {"),
-        ("void *coffee_signal_take(void) {", "\nbool coffee_uart_startup_prime_claim("),
-    )
-    output = []
-    for start, end in sections:
-        first = source.index(start)
-        output.append(source[first:source.index(end, first)])
-    return "\n".join(output)
+    return "\n".join(extract_function(source, signature) for signature in (
+        "void coffee_uart_lock_state(bool enter) {",
+        "static void control_sync_owned_mask_locked(void) {",
+        "void *coffee_signal_take(void) {", "void coffee_signal_give(",
+    ))
 
 
 def build_witness(directory, source):

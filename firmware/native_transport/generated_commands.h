@@ -50,8 +50,10 @@ typedef struct {
 extern "C" {
 #endif
 // All operations require the UART state lock. No slot references escape.
+#ifndef ESP_PLATFORM
 bool coffee_command_claim(uint8_t mask, bool acquire);
 bool coffee_commands_settled(uint8_t mask);
+#endif
 uint8_t coffee_command_pending(uint8_t port);
 uint8_t coffee_command_drain(uint8_t port);
 void coffee_command_cancel(uint8_t port, uint32_t id);

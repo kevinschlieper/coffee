@@ -630,7 +630,7 @@ def verify(rust):
              "coffee_capture_read_pref", "xTaskCreatePinnedToCore"}),
             ("coffee_machine_detach", {"coffee::brew::runtime::mail::revoke",
              "coffee::brew::runtime::mail::command", "coffee_brew_has_task", "coffee_brew_try_lock",
-             "coffee_brew_unlock", "coffee_brew_pause", "coffee_signal_settle", "coffee_signal_take",
+             "coffee_brew_unlock", "coffee_brew_pause", "coffee_control_wait_tick", "coffee_signal_take",
              "coffee_signal_give", "coffee_workspace_ledger", "coffee::pump::state::commands::release"})):
         callers = reachable([roots[name]["address"]])
         required = actions | {"coffee_uart_lock_state", "coffee_workspace_booted",
@@ -894,8 +894,8 @@ def verify(rust):
     if missing := required - {graph[pc]["name"] for pc in storage}:
         raise ValueError(f"missing storage driver paths to {sorted(missing)}")
     brew = reachable([roots["coffee_brew_task"]["address"]])
-    required = {"coffee_signal_take", "coffee_signal_give", "coffee_signal_begin",
-                "coffee_signal_settle", "coffee_signal_end", "coffee_record_random",
+    required = {"coffee_signal_take", "coffee_signal_give", "coffee_uart_lock_state",
+                "coffee_control_wait_tick", "coffee_record_random",
                 "coffee_record_send", "coffee_brew_enter", "coffee_brew_leave"}
     if missing := required - {graph[pc]["name"] for pc in brew}:
         raise ValueError(f"missing brew delivery or UART ownership paths to {sorted(missing)}")

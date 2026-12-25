@@ -113,10 +113,6 @@ extern "C" int32_t pump_exchange(uint8_t op, coffee_pump_turn_t *turn) {
     case COFFEE_DIMMER_WAIT:
         (void)ulTaskNotifyTake(pdTRUE, pump_timeout(turn->timeout_us));
         return 0;
-    case COFFEE_DIMMER_CLAIM: return coffee_uart_startup_prime_claim(static_cast<uint32_t>(turn->timeout_us), &turn->generation);
-    case COFFEE_DIMMER_OWNED: return coffee_uart_startup_prime_current(turn->generation);
-    case COFFEE_DIMMER_START: return coffee_uart_startup_prime_start(turn->generation, static_cast<uint32_t>(turn->timeout_us));
-    case COFFEE_DIMMER_RELEASE: return coffee_uart_startup_prime_release(turn->generation, true);
     default: return 0;
     }
 }

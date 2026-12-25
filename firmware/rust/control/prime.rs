@@ -107,6 +107,64 @@ pub extern "C" fn coffee_control_startup_prime_generated_command_allowed(
     })
 }
 
+impl Core {
+    pub(super) fn prime_claim(&mut self, now: u64, timeout: u32) -> u32 {
+        let c = self;
+        if !(1..=1_000_000).contains(&timeout) {
+            return INVALID;
+        }
+        if c.manual_owner(now) {
+            return BUSY;
+        }
+        c.expire_water(now);
+        if c.steam_water.active
+            || c.startup_prime.held()
+            || c.candidate_sequence[LCC] == u32::MAX
+            || c.service_generation == u32::MAX
+        {
+            return BUSY;
+        }
+        let p = &mut c.startup_prime;
+        let Some(generation) = p.generation.checked_add(1) else {
+            return CAPACITY;
+        };
+        p.clear();
+        p.generation = generation;
+        p.active = true;
+        p.setup_deadline_us = now.wrapping_add(timeout.into());
+        p.first_candidate_sequence = c.candidate_sequence[LCC] + 1;
+        p.descriptor = protocol::FRAMES[LCC].0;
+        p.gicar_descriptor = protocol::FRAMES[GICAR].0;
+        c.service_generation += 1;
+        OK
+    }
+
+    pub(super) fn prime_start(&mut self, generation: u32, now: u64, on: u32) -> u32 {
+        let c = self;
+        if generation == 0 || !(1..=3_000_000).contains(&on) {
+            return INVALID;
+        }
+        let p = &c.startup_prime;
+        if !p.active
+            || p.generation != generation
+            || p.programmed
+            || now >= p.setup_deadline_us
+            || c.manual_owner(now)
+        {
+            return SESSION;
+        }
+        if c.service_generation == u32::MAX {
+            return CAPACITY;
+        }
+        let p = &mut c.startup_prime;
+        p.programmed = true;
+        p.pulse_started_us = now;
+        p.lease_expires_us = now.wrapping_add(on.into());
+        c.service_generation += 1;
+        OK
+    }
+}
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_control_startup_prime_claim(
     core: Option<&mut Core>,
@@ -117,36 +175,14 @@ pub extern "C" fn coffee_control_startup_prime_claim(
     let (Some(c), Some(out)) = (core, out) else {
         return INVALID;
     };
-    if !(1..=1_000_000).contains(&timeout) {
-        return INVALID;
+    let status = c.prime_claim(now, timeout);
+    if status == OK {
+        out.write(c.startup_prime.generation);
     }
-    if c.manual_owner(now) {
-        return BUSY;
-    }
-    c.expire_water(now);
-    if c.steam_water.active
-        || c.startup_prime.held()
-        || c.candidate_sequence[LCC] == u32::MAX
-        || c.service_generation == u32::MAX
-    {
-        return BUSY;
-    }
-    let p = &mut c.startup_prime;
-    let Some(generation) = p.generation.checked_add(1) else {
-        return CAPACITY;
-    };
-    p.clear();
-    p.generation = generation;
-    p.active = true;
-    p.setup_deadline_us = now.wrapping_add(timeout.into());
-    p.first_candidate_sequence = c.candidate_sequence[LCC] + 1;
-    p.descriptor = protocol::FRAMES[LCC].0;
-    p.gicar_descriptor = protocol::FRAMES[GICAR].0;
-    c.service_generation += 1;
-    out.write(generation);
-    OK
+    status
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_control_startup_prime_start(
     core: Option<&mut Core>,
@@ -157,29 +193,10 @@ pub extern "C" fn coffee_control_startup_prime_start(
     let Some(c) = core else {
         return INVALID;
     };
-    if generation == 0 || !(1..=3_000_000).contains(&on) {
-        return INVALID;
-    }
-    let p = &c.startup_prime;
-    if !p.active
-        || p.generation != generation
-        || p.programmed
-        || now >= p.setup_deadline_us
-        || c.manual_owner(now)
-    {
-        return SESSION;
-    }
-    if c.service_generation == u32::MAX {
-        return CAPACITY;
-    }
-    let p = &mut c.startup_prime;
-    p.programmed = true;
-    p.pulse_started_us = now;
-    p.lease_expires_us = now.wrapping_add(on.into());
-    c.service_generation += 1;
-    OK
+    c.prime_start(generation, now, on)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_control_startup_prime_current(
     core: Option<&Core>,
@@ -188,6 +205,7 @@ pub extern "C" fn coffee_control_startup_prime_current(
 ) -> bool {
     core.is_some_and(|c| c.prime_current(generation, now))
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_control_startup_prime_release(
     core: Option<&mut Core>,

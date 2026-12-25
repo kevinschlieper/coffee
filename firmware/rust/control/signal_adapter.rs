@@ -5,18 +5,32 @@ use core::ffi::c_void;
 unsafe extern "C" {
     fn coffee_signal_take() -> *mut c_void;
     fn coffee_signal_give(publish: bool);
+    #[cfg(not(any(target_arch = "xtensa", feature = "requests-host")))]
     #[link_name = "coffee_signal_begin"]
     pub(super) safe fn reserve(mask: u8) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "requests-host")))]
     #[link_name = "coffee_signal_settle"]
     pub(super) safe fn settle(mask: u8) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "requests-host")))]
     #[link_name = "coffee_signal_end"]
     pub(super) safe fn finish(mask: u8) -> bool;
+    #[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+    #[link_name = "coffee_control_wait_tick"]
+    pub(super) safe fn wait_tick();
     #[link_name = "coffee_brew_tick"]
     pub(super) safe fn now() -> u64;
     #[link_name = "coffee_data_plane_pump_strength_startup_notify"]
     pub(super) safe fn notify();
     #[link_name = "coffee_brew_runtime_epoch"]
     pub(super) safe fn epoch() -> u32;
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+pub(crate) use super::barrier::{finish, reserve, settle};
+#[cfg(all(not(target_arch = "xtensa"), feature = "requests-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_control_settle(mask: u8) -> bool {
+    settle(mask)
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
@@ -49,6 +63,12 @@ pub(crate) fn transaction<T>(
     let (result, publish) = action(core, ledger);
     unsafe { coffee_signal_give(publish) };
     Some(result)
+}
+
+#[cfg(all(not(target_arch = "xtensa"), feature = "workspace-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_prime_claim(timeout: u32, out: &mut u32) -> bool {
+    super::prime_lease::claim(timeout, out)
 }
 
 // A standalone host witness drives individual operations between simulated

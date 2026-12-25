@@ -27,19 +27,11 @@ def session_object(path, *, replay=False):
         "static void control_sync_owned_mask_locked(void) {",
         "static void control_sync_owned_mask(void) {",
         "static bool generated_command_running(",
-        "static bool generated_commands_settled_locked(",
-        "static bool control_claim_pending_begin(",
-        "static bool control_claim_pending_end(",
-        "static bool control_commands_settled(uint8_t mask) {",
         "void *coffee_signal_take(",
         "void coffee_signal_give(",
-        "bool coffee_signal_settle(",
+        "void coffee_control_wait_tick(",
+        "bool coffee_control_transmit(",
     )
-    if replay:
-        functions += (
-            "bool coffee_signal_begin(",
-            "bool coffee_signal_end(",
-        )
     functions += ("static bool coffee_uart_retry(",)
     (path / "state.h").write_text(types)
     (path / "owner.h").write_text("\n".join(

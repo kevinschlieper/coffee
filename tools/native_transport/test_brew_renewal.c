@@ -43,13 +43,13 @@ void coffee_data_plane_pump_strength_startup_notify(void) {
     assert(!locked && !pending);
     wakeups++;
 }
-static bool control_claim_pending_begin(uint8_t mask) {
+bool coffee_signal_begin(uint8_t mask) {
     assert(!locked && mask != 0 && !pending);
     pending = mask;
     barriers++;
     return true;
 }
-static bool control_commands_settled(uint8_t mask) {
+bool coffee_signal_settle(uint8_t mask) {
     assert(!locked && pending == mask);
     drains++;
     if (replace_owner) {
@@ -59,7 +59,7 @@ static bool control_commands_settled(uint8_t mask) {
     }
     return !stalled;
 }
-static bool control_claim_pending_end(uint8_t mask) {
+bool coffee_signal_end(uint8_t mask) {
     assert(!locked && pending == mask);
     // Opening command admission before publishing the latest mask exposes
     // a window in which raw UART submission bypasses an active owner.

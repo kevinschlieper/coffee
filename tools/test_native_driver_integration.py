@@ -1955,11 +1955,8 @@ int main() {
         source = read_native_source((ROOT / "firmware/native_transport/coffee_uart.c"))
         # Exercise the actual Rust owner with only platform I/O replaced.
         handlers = ("void coffee_uart_lock_state(", "static void control_sync_owned_mask_locked(void) {",
-                    "static bool generated_commands_settled_locked(", "static bool control_claim_pending_begin(",
-                    "static bool control_claim_pending_end(", "static bool control_commands_settled(uint8_t mask) {",
                     "void *coffee_signal_take(", "void coffee_signal_give(", "void *coffee_workspace_ledger(",
-                    "bool coffee_signal_begin(", "bool coffee_signal_settle(", "bool coffee_signal_end(",
-                    "bool coffee_control_transmit(")
+                    "void coffee_control_wait_tick(", "bool coffee_control_transmit(")
         ports = "\n".join(extract_function(source, signature) for signature in handlers)
         service = extract_function(source, "static mp_obj_t coffee_uart_control_service(")
         harness = r'''

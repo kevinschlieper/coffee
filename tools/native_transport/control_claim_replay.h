@@ -35,7 +35,7 @@ static int check_claims(void) {
                 coffee_command_submitted(id, true, &command);
             }
             const uint8_t mask = fault == SECOND_TX_BUSY ? 3 : 2;
-            assert(control_claim_pending_begin(mask));
+            assert(coffee_command_claim(mask, true));
             const uint8_t digest[32] = {1};
             coffee_control_request_receipt_t receipt = {};
             const coffee_uart_control_native_error_t result = service ?
@@ -51,8 +51,8 @@ static int check_claims(void) {
             assert(!state_held && !s_control_lock_held && !tx_held[0] && !tx_held[1]);
             // Releasing too much steals our reference. Releasing too little
             // leaves a barrier which blocks the next generated command.
-            assert(control_claim_pending_end(mask));
-            assert(!control_claim_pending_end(1) && !control_claim_pending_end(2));
+            assert(coffee_command_claim(mask, false));
+            assert(!coffee_command_claim(1, false) && !coffee_command_claim(2, false));
             if (id) coffee_command_cancel(1, id);
             assert(coffee_commands_settled(3));
         }
