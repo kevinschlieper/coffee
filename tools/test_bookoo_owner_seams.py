@@ -54,18 +54,6 @@ class NativeOwnerSeamTests(unittest.TestCase):
         status = function_body(NATIVE, "static mp_obj_t status_object(")
         self.assertIn("MP_QSTR_last_error_stage", status)
 
-    def test_mtu_setup_precedes_discovery_and_fences_each_connection_generation(self):
-        for signature in (
-            "static int gatt_discover_service(void *context, uint16_t handle,",
-            "static int gatt_discover_characteristics(void *context, uint16_t handle,",
-            "static int gatt_discover_descriptors(void *context, uint16_t handle,",
-            "static int gatt_write_cccd(void *context, uint16_t handle,",
-        ):
-            self.assertIn("(void *)(uintptr_t)connection_generation",
-                          function_body(NATIVE, signature))
-        self.assertIn('COFFEE_SCALE_STAGE_MTU_EXCHANGE: name = "mtu_exchange"',
-                      function_body(NATIVE, "static mp_obj_t stage_name("))
-
     def test_diagnostic_callbacks_keep_their_original_request_identity(self):
         self.run_scale_owner("test_scale_discovery.c", "probe")
 

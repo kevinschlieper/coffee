@@ -51,13 +51,7 @@ PUMP_CALLBACKS = {
     )
 }
 PUMP_CALLBACKS[xt.PRESSURE] = set(PUMP_TABLE[9:11])
-RADIO_CALLBACKS = {
-    "coffee::scale::gatt::request": set(ble.GATT[:2]),
-    "coffee::scale::gatt::characteristics": {ble.GATT[2]},
-    "coffee::scale::gatt::descriptors": {ble.GATT[3]},
-    "coffee::scale::gatt::subscribe": {ble.GATT[4]},
-}
-DISPATCH = {**PUMP_CALLBACKS, **RADIO_CALLBACKS,
+DISPATCH = {**PUMP_CALLBACKS,
             "coffee::display::worker::invoke": {"coffee_panel_service"},
             "coffee::display::touch::invoke": {"coffee_touch_service"}}
 # A review read and write share one binding. The two direct callers
@@ -985,7 +979,7 @@ def verify(rust):
     if missing := required - {graph[pc]["name"] for pc in launch}:
         raise ValueError(f"missing radio launch paths to {sorted(missing)}")
     manager = reachable([roots["coffee_scale_task"]["address"]])
-    required = {*RADIO_CALLBACKS, "coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_send_request_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
+    required = {"coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_send_request_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
                 "ble_gattc_write_flat", "ble_hs_hci_cmd_tx", "npl_freertos_sem_pend",
                 "xQueueReceive", "coffee::inbox::submit::scale_from"}
     if missing := required - {graph[pc]["name"] for pc in manager}:
@@ -1019,6 +1013,12 @@ def verify(rust):
         ports = [pc for pc in calls if graph[pc]["name"] == send]
         if len(ports) != 1 or "xQueueGenericSend" not in {graph[pc]["name"] for pc in reachable(ports)}:
             raise ValueError(f"missing {sensor} queue send")
+    # All five operations must be direct calls by Rust code reachable
+    # from the real manager. An unrelated NimBLE path is not a witness.
+    operations = {target for pc in manager if pc in rust["functions"]
+                  for target in rust["functions"][pc]["platform_callees"].values()}
+    if missing := set(ble.GATT) - operations:
+        raise ValueError(f"missing direct GATT submissions to {sorted(missing)}")
     required = {*ble.GATT, *ble.CONTROLLER, "ble_hs_hci_acl_tx_now", "ble_gattc_exchange_mtu",
                 "ble_att_tx", "ble_transport_acl_put", "npl_freertos_mutex_pend", "ets_printf",
                 "nimble_port_init", "ble_hs_init", "esp_bt_controller_init", "esp_bt_controller_enable",

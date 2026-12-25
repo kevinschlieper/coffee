@@ -1,5 +1,6 @@
 //! Platform entry point, exclusive task storage and synchronous radio calls.
-use super::gatt::{Gatt, Ops};
+use super::gatt::Gatt;
+use super::gatt_adapter::Ops;
 use super::manager::{self, Batch};
 use super::{CAPACITY, RawFrame};
 use crate::inbox_adapter::queue::ScaleBuffer;
@@ -84,7 +85,16 @@ static SLOT: Slot = Slot(UnsafeCell::new(Buffers {
 }));
 
 #[unsafe(no_mangle)]
-pub extern "C" fn coffee_scale_task(driver: &Driver) {
+pub extern "C" fn coffee_scale_task(
+    #[cfg(target_arch = "xtensa")] _argument: crate::Context,
+    #[cfg(not(target_arch = "xtensa"))] driver: &Driver,
+) {
+    #[cfg(target_arch = "xtensa")]
+    let driver = &Driver {
+        gatt: Ops {
+            invalid_state: manager::INVALID_STATE,
+        },
+    };
     if ACTIVE.swap(true, Ordering::Acquire) {
         return;
     }

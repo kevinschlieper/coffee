@@ -21,6 +21,7 @@ mod diagnostics;
 #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
 mod diagnostics_adapter;
 mod gatt;
+mod gatt_adapter;
 mod handoff;
 mod handoff_adapter;
 mod lifecycle;
@@ -537,7 +538,9 @@ fn advertisement(mut fields: &[u8]) -> (bool, bool, &[u8]) {
         };
         match kind {
             2 | 3 if value.len() % 2 == 0 => {
-                service |= value.chunks_exact(2).any(|uuid| uuid == [0xfe, 0x0f]);
+                service |= value
+                    .chunks_exact(2)
+                    .any(|uuid| uuid == gatt::SERVICE_UUID.to_le_bytes());
             }
             8 | 9 if name.is_empty() => name = value,
             _ => {}

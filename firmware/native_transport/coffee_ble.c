@@ -127,11 +127,6 @@ typedef coffee_radio_link_t callback_event_t;
 _Static_assert(sizeof(callback_event_t) <= 88, "callback queue storage");
 typedef coffee_radio_request_t owner_request_t;
 
-static const ble_uuid16_t BOOKOO_SERVICE_UUID = BLE_UUID16_INIT(0x0FFE);
-static const ble_uuid16_t BOOKOO_NOTIFY_UUID = BLE_UUID16_INIT(0xFF11);
-static const ble_uuid16_t BOOKOO_COMMAND_UUID = BLE_UUID16_INIT(0xFF12);
-static const ble_uuid16_t BOOKOO_CCCD_UUID = BLE_UUID16_INIT(0x2902);
-
 static portMUX_TYPE owner_mux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE pipeline_mux = portMUX_INITIALIZER_UNLOCKED;
 static StaticQueue_t callback_queue_control;

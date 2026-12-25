@@ -533,7 +533,8 @@ static int fake_exchange_mtu(void *context, uint16_t connection,
 }
 
 static int fake_discover_service(void *context, uint16_t connection,
-                                 uint32_t connection_generation) {
+                                 uint32_t connection_generation, uint16_t uuid) {
+    assert(uuid == 0x0FFE);
     fake_gatt_adapter_t *fake = context;
     fake->service_calls++;
     fake->connection = connection;
@@ -569,7 +570,9 @@ static int fake_discover_descriptors(void *context, uint16_t connection,
 
 static int fake_write_cccd(void *context, uint16_t connection,
                            uint32_t connection_generation,
-                           uint16_t descriptor, uint32_t request_id) {
+                           uint16_t descriptor, uint32_t request_id,
+                           const uint8_t value[2]) {
+    assert(value[0] == 1 && value[1] == 0);
     fake_gatt_adapter_t *fake = context;
     fake->cccd_writes++;
     fake->connection = connection;
@@ -609,7 +612,7 @@ static void test_gatt_mtu_setup_order_failures_generation_and_timeout(void) {
         .write_cccd = fake_write_cccd,
     };
 
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     assert(coffee_scale_gatt_setup_begin(&gatt, 7, 4, 100, 1000,
         &ops) == 0);
     assert(fake.mtu_calls == 1 && fake.service_calls == 0);
@@ -621,14 +624,14 @@ static void test_gatt_mtu_setup_order_failures_generation_and_timeout(void) {
         247, 23, -77, -88, &ops) == COFFEE_SCALE_GATT_SETUP_RESULT_STALE);
     assert(fake.service_calls == 1);
 
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     fake.mtu_result = -31;
     assert(coffee_scale_gatt_setup_begin(&gatt, 8, 5, 100, 1000,
         &ops) == -31);
     assert(gatt.setup_phase == COFFEE_SCALE_GATT_SETUP_FAILED);
     assert(gatt.setup_error == -31 && fake.service_calls == 1);
 
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     fake.mtu_result = 0;
     assert(coffee_scale_gatt_setup_begin(&gatt, 8, 6, 100, 1000,
         &ops) == 0);
@@ -638,10 +641,10 @@ static void test_gatt_mtu_setup_order_failures_generation_and_timeout(void) {
 
     /* A disconnect/reconnect can reuse the handle; the old result cannot
      * start discovery for the new generation. */
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     assert(coffee_scale_gatt_setup_begin(&gatt, 9, 7, 100, 1000,
         &ops) == 0);
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     assert(coffee_scale_gatt_setup_begin(&gatt, 9, 8, 200, 1000,
         &ops) == 0);
     assert(coffee_scale_gatt_setup_mtu_result(&gatt, 9, 7, 300, 0,
@@ -652,7 +655,7 @@ static void test_gatt_mtu_setup_order_failures_generation_and_timeout(void) {
         COFFEE_SCALE_GATT_SETUP_RESULT_DISCOVERY_STARTED);
     assert(fake.service_calls == 2);
 
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     assert(coffee_scale_gatt_setup_begin(&gatt, 10, 9, 300, 500,
         &ops) == 0);
     assert(coffee_scale_gatt_setup_mtu_result(&gatt, 10, 9, 800, 0,
@@ -665,7 +668,7 @@ static void test_gatt_mtu_setup_order_failures_generation_and_timeout(void) {
         COFFEE_SCALE_GATT_SETUP_RESULT_STALE);
     assert(fake.service_calls == 2);
 
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     assert(coffee_scale_gatt_setup_begin(&gatt, 11, 10, 400, 500,
         &ops) == 0);
     assert(!coffee_scale_gatt_setup_expire(&gatt, 899, -88));
@@ -711,7 +714,7 @@ static void test_peer_mtu_evidence_and_setup_orderings(void) {
     assert(evidence.mtu == 247 && evidence.observed_us == 104);
 
     /* Peer-first: a completed early GAP event starts discovery directly. */
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     assert(coffee_scale_gatt_setup_begin_peer_mtu(&gatt, 7, 4, 200, 1000,
         &evidence, 4, 23, -77, -88, &ops) == 0);
     assert(fake.mtu_calls == 0 && fake.service_calls == 1);
@@ -721,7 +724,7 @@ static void test_peer_mtu_evidence_and_setup_orderings(void) {
     /* Central-first while outstanding has a separate pending state. A peer
      * result cannot resolve this request because its own GATT callback does. */
     coffee_scale_gatt_mtu_evidence_reset(&evidence);
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     fake.mtu_result = 0;
     assert(coffee_scale_gatt_setup_begin_wait_peer_mtu(&gatt, 7, 4, 300,
         1000, already, &ops) == 0);
@@ -737,7 +740,7 @@ static void test_peer_mtu_evidence_and_setup_orderings(void) {
     /* The peer event can arrive after the local GATT call returned EALREADY.
      * Keep its original deadline and wait for the queued positive evidence. */
     coffee_scale_gatt_mtu_evidence_reset(&evidence);
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     fake.mtu_result = already;
     assert(coffee_scale_gatt_setup_begin_wait_peer_mtu(&gatt, 7, 4, 500,
         1000, already, &ops) == 0);
@@ -758,7 +761,7 @@ static void test_peer_mtu_evidence_and_setup_orderings(void) {
 
     /* Bare EALREADY stays pending and fails at the original deadline. */
     coffee_scale_gatt_mtu_evidence_reset(&evidence);
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     assert(coffee_scale_gatt_setup_begin_wait_peer_mtu(&gatt, 7, 5, 2000,
         1000, already, &ops) == 0);
     assert(gatt.setup_phase == COFFEE_SCALE_GATT_SETUP_MTU_PEER_PENDING);
@@ -773,7 +776,7 @@ static void test_peer_mtu_evidence_and_setup_orderings(void) {
 
     /* Same handle on another generation cannot apply old completion evidence. */
     coffee_scale_gatt_mtu_evidence_reset(&evidence);
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     assert(coffee_scale_gatt_setup_begin_wait_peer_mtu(&gatt, 7, 6, 4000,
         1000, already, &ops) == 0);
     assert(coffee_scale_gatt_mtu_evidence_record(&evidence, 7, 5, 5,
@@ -799,7 +802,7 @@ static void run_gatt_subscription_scenario(uint16_t cccd_handle,
         .discover_descriptors = fake_discover_descriptors,
         .write_cccd = fake_write_cccd,
     };
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     begin_gatt_after_mtu(&gatt, &fake, &ops, 7, 1);
     assert(fake.service_calls == 1 && fake.connection == 7);
     assert(coffee_scale_gatt_service_event(&gatt, 0, done, 0x0FFE,
@@ -837,7 +840,7 @@ static void run_gatt_subscription_scenario(uint16_t cccd_handle,
     assert(!coffee_scale_gatt_subscription_result(&gatt, -1));
     assert(gatt.phase == COFFEE_SCALE_GATT_FAILED);
 
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     fake.descriptor_calls = fake.cccd_writes = 0;
     begin_gatt_after_mtu(&gatt, &fake, &ops, 7, 2);
     assert(coffee_scale_gatt_service_event(&gatt, 0, done, 0x0FFE,
@@ -886,7 +889,7 @@ static void test_gatt_mac_definition_value_and_cccd_route(void) {
         .write_cccd = fake_write_cccd,
     };
 
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     begin_gatt_after_mtu(&gatt, &fake, &ops, 7, 1);
     assert(coffee_scale_gatt_service_event(&gatt, 0, done, 0x0FFE,
         14, 20, &ops) == 0);
@@ -935,7 +938,7 @@ static void run_command_notification_probe(uint16_t command_cccd,
         .write_cccd = fake_write_cccd,
     };
 
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     begin_gatt_after_mtu(&gatt, &fake, &ops, 7, 1);
     assert(coffee_scale_gatt_service_event(&gatt, 0, done, 0x0FFE,
         14, 24, &ops) == 0);
@@ -1027,7 +1030,7 @@ static void test_command_notification_probe_uses_discovered_cccd(void) {
         .discover_descriptors = fake_discover_descriptors,
         .write_cccd = fake_write_cccd,
     };
-    coffee_scale_gatt_init(&gatt, 0x0FFE, 0xFF11, 0xFF12, 0x2902);
+    coffee_scale_gatt_init(&gatt);
     begin_gatt_after_mtu(&gatt, &fake, &ops, 7, 1);
     assert(coffee_scale_gatt_service_event(&gatt, 0, done, 0x0FFE,
         14, 24, &ops) == 0);

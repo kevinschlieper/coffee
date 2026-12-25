@@ -1,33 +1,25 @@
-static int gatt_exchange_mtu(void *context, uint16_t handle,
-                             uint32_t connection_generation) {
-    (void)context;
+int gatt_exchange_mtu(uint16_t handle, uint32_t connection_generation) {
     return ble_gattc_exchange_mtu(handle, setup_mtu_callback,
         (void *)(uintptr_t)connection_generation);
 }
 
-static int gatt_discover_service(void *context, uint16_t handle,
-                                 uint32_t connection_generation) {
-    (void)context;
-    return ble_gattc_disc_svc_by_uuid(handle,
-        (const ble_uuid_t *)&BOOKOO_SERVICE_UUID.u,
+int gatt_discover_service(uint16_t handle, uint32_t connection_generation, uint16_t uuid) {
+    // NimBLE copies the UUID into its pending discovery procedure.
+    const ble_uuid16_t service = BLE_UUID16_INIT(uuid);
+    return ble_gattc_disc_svc_by_uuid(handle, &service.u,
         service_discovery_callback,
         (void *)(uintptr_t)connection_generation);
 }
 
-static int gatt_discover_characteristics(void *context, uint16_t handle,
-                                         uint32_t connection_generation,
-                                         uint16_t start, uint16_t end) {
-    (void)context;
+int gatt_discover_characteristics(uint16_t handle, uint32_t connection_generation,
+        uint16_t start, uint16_t end) {
     return ble_gattc_disc_all_chrs(handle, start, end,
         characteristic_discovery_callback,
         (void *)(uintptr_t)connection_generation);
 }
 
-static int gatt_discover_descriptors(void *context, uint16_t handle,
-                                    uint32_t connection_generation,
-                                    uint16_t start, uint16_t end,
-                                    uint32_t request_id) {
-    (void)context;
+int gatt_discover_descriptors(uint16_t handle, uint32_t connection_generation,
+        uint16_t start, uint16_t end, uint32_t request_id) {
     void *callback_argument = (void *)(uintptr_t)connection_generation;
     ble_gatt_dsc_fn *callback = descriptor_discovery_callback;
 #ifdef COFFEE_BLE_ATT_RX_DIAG
@@ -42,15 +34,12 @@ static int gatt_discover_descriptors(void *context, uint16_t handle,
         callback, callback_argument);
 }
 
-static int gatt_write_cccd(void *context, uint16_t handle,
-                           uint32_t connection_generation,
-                           uint16_t descriptor, uint32_t request_id) {
-    (void)context;
-    const uint8_t enable_notifications[] = { 0x01, 0x00 };
+int gatt_write_cccd(uint16_t handle, uint32_t connection_generation,
+        uint16_t descriptor, uint32_t request_id, const uint8_t value[2]) {
 #ifdef COFFEE_BLE_ATT_RX_DIAG
     if (request_id != 0) {
         return ble_gattc_write_flat(handle, descriptor,
-            enable_notifications, sizeof(enable_notifications),
+            value, 2,
             diagnostic_command_write_callback,
             (void *)(uintptr_t)request_id);
     }
@@ -58,7 +47,7 @@ static int gatt_write_cccd(void *context, uint16_t handle,
     (void)request_id;
 #endif
     return ble_gattc_write_flat(handle, descriptor,
-        enable_notifications, sizeof(enable_notifications),
+        value, 2,
         write_complete_callback,
         (void *)(uintptr_t)connection_generation);
 }

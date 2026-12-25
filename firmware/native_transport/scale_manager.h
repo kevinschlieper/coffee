@@ -98,10 +98,6 @@ typedef struct {
     uint16_t cid;
     uint16_t notify_flag;
     uint16_t write_flag;
-    uint16_t service;
-    uint16_t notify;
-    uint16_t command;
-    uint16_t cccd;
 } coffee_radio_config_t;
 
 typedef struct {
@@ -209,14 +205,14 @@ uint8_t coffee_scale_gatt_status_locked(coffee_radio_handles_t *handles, uint64_
 #endif
 int32_t coffee_scale_tare_enter(void);
 void coffee_scale_leave(void);
-typedef struct {
 #ifndef ESP_PLATFORM
+typedef struct {
     int (*startup)(uint8_t, coffee_radio_turn_t *);
     int (*service)(uint8_t, coffee_radio_turn_t *);
-#endif
     coffee_scale_gatt_ops_t gatt;
 } coffee_radio_driver_t;
-void coffee_scale_task(void *driver);
+#endif
+void coffee_scale_task(void *argument);
 enum { TARE_REFUSED, TARE_FULL, TARE_ACCEPTED, TARE_OFFLINE, TARE_PROBING,
        TARE_PENDING, TARE_NO_PRIOR };
 bool coffee_scale_send_request_locked(const coffee_radio_request_t *item);

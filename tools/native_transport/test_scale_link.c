@@ -1,4 +1,4 @@
-/* Drive the same connection owner and callback table used by FreeRTOS.
+/* Drive the production connection owner through the NimBLE submissions.
  * Operations return asynchronously through the manager's callback queue. */
 #include "scale_manager.h"
 #include <assert.h>
@@ -78,19 +78,19 @@ static const coffee_radio_link_t responses[] = {
     { .kind = COFFEE_RADIO_RX_SETUP,
       .mtu = 64 },
     { .kind = COFFEE_RADIO_RX_SERVICE,
-      .uuid = 1, .start = 6, .end = 24 },
+      .uuid = 0x0ffe, .start = 6, .end = 24 },
     { .kind = COFFEE_RADIO_RX_SERVICE,
       .status = DONE },
     { .kind = COFFEE_RADIO_RX_CHARACTERISTIC,
-      .uuid = 2,
+      .uuid = 0xff11,
       .properties = 16, .definition = 8, .value = 9 },
     { .kind = COFFEE_RADIO_RX_CHARACTERISTIC,
-      .uuid = 3,
+      .uuid = 0xff12,
       .properties = 24, .definition = 15, .value = 16 },
     { .kind = COFFEE_RADIO_RX_CHARACTERISTIC,
       .status = DONE },
     { .kind = COFFEE_RADIO_RX_DESCRIPTOR,
-      .source = 9, .uuid = 4, .value = 10 },
+      .source = 9, .uuid = 0x2902, .value = 10 },
     { .kind = COFFEE_RADIO_RX_DESCRIPTOR,
       .status = DONE },
     { .kind = COFFEE_RADIO_RX_WRITE, .subkind = COFFEE_RADIO_SUBSCRIBE_WRITE },
@@ -100,44 +100,7 @@ static uint64_t clock_us(void) {
     assert(!owner_mux);
     return 10100;
 }
-static int exchange(void *ctx, uint16_t conn, uint32_t generation) {
-    assert(!ctx && conn == 8 && generation == 42 && stages++ == 0);
-    return scenario == PEER || scenario == EXPIRED ? ALREADY : 0;
-}
-static int discover(void *ctx, uint16_t conn, uint32_t generation) {
-    assert(!ctx && conn == 8 && generation == 42);
-    assert(stages == (scenario != EARLY));
-    assert(!owner_mux && scale_view().status.stage == COFFEE_SCALE_STAGE_SERVICE_DISCOVERY);
-    stages = 2;
-    return scenario == FAILED ? BROKEN : 0;
-}
-static int characteristics(void *ctx, uint16_t conn, uint32_t generation,
-                           uint16_t start, uint16_t end) {
-    assert(!ctx && conn == 8 && generation == 42 && stages++ == 2);
-    assert(!owner_mux && scale_view().status.stage == COFFEE_SCALE_STAGE_CHARACTERISTIC_DISCOVERY);
-    assert(start == 6 && end == 24);
-    return 0;
-}
-static int descriptors(void *ctx, uint16_t conn, uint32_t generation,
-                       uint16_t start, uint16_t end, uint32_t id) {
-    assert(!ctx && conn == 8 && generation == 42);
-    if (id) assert(id == 1 && start == 16 && end == 24 && stages++ == 5);
-    else {
-        assert(!owner_mux && scale_view().status.stage == COFFEE_SCALE_STAGE_CCCD_DISCOVERY);
-        assert(start == 9 && end == 14 && stages++ == 3);
-    }
-    return 0;
-}
-static int subscribe(void *ctx, uint16_t conn, uint32_t generation,
-                     uint16_t handle, uint32_t id) {
-    assert(!ctx && conn == 8 && generation == 42);
-    if (id) assert(id == 1 && handle == 17 && stages++ == 6);
-    else {
-        assert(!owner_mux && scale_view().status.state == COFFEE_SCALE_SUBSCRIBING);
-        assert(handle == 10 && stages++ == 4);
-    }
-    return 0;
-}
+#include "scale_gatt_replay.h"
 
 static int startup(uint8_t command, coffee_radio_turn_t *turn) {
     switch (command) {
@@ -146,7 +109,6 @@ static int startup(uint8_t command, coffee_radio_turn_t *turn) {
             .timeout = TIMEOUT, .invalid = -1, .invalid_argument = -2,
             .already = ALREADY, .done = DONE, .cid = 4,
             .notify_flag = 16, .write_flag = 8,
-            .service = 1, .notify = 2, .command = 3, .cccd = 4,
         };
         return 1;
     case COFFEE_RADIO_FENCE:
@@ -299,7 +261,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
                 turn->link.kind = COFFEE_RADIO_RX_DESCRIPTOR;
                 turn->link.subkind = COFFEE_RADIO_PROBE_DESC;
                 turn->link.source = 16;
-                turn->link.uuid = 4;
+                turn->link.uuid = 0x2902;
                 turn->link.value = step == 0 ? 18 : 17;
                 if (step == 2) turn->link.status = DONE;
             } else {

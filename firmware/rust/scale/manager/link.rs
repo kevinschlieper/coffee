@@ -436,7 +436,7 @@ impl Manager<'_> {
             self.report_reset();
             let status = self.turn.link.status;
             with_lifecycle(|owner| owner.fail(super::super::lifecycle::SYNC_STAGE, status));
-            *self.gatt = Gatt::new(&self.turn.config);
+            *self.gatt = Gatt::default();
             return;
         }
         if kind == LINK_TERM_FAILURE {
@@ -449,7 +449,7 @@ impl Manager<'_> {
                 return;
             }
             let status = self.turn.link.status;
-            *self.gatt = Gatt::new(&self.turn.config);
+            *self.gatt = Gatt::default();
             self.report_disconnect();
             self.io(CLOCK);
             let waiting = with_lifecycle(|owner| {
@@ -473,7 +473,7 @@ impl Manager<'_> {
     fn gatt_event(&mut self, kind: u8) {
         let cfg = &self.turn.config;
         if kind == LINK_BEGIN {
-            *self.gatt = Gatt::new(cfg);
+            *self.gatt = Gatt::default();
         }
         let event = &self.turn.link;
         let ops = Some(&self.driver.gatt);

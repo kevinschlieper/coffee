@@ -4,12 +4,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifndef ESP_PLATFORM
 typedef struct {
     void *context;
     int (*exchange_mtu)(void *context, uint16_t connection,
                         uint32_t connection_generation);
     int (*discover_service)(void *context, uint16_t connection,
-                            uint32_t connection_generation);
+                            uint32_t connection_generation, uint16_t uuid);
     int (*discover_characteristics)(void *context, uint16_t connection,
                                     uint32_t connection_generation,
                                    uint16_t start, uint16_t end);
@@ -19,15 +20,12 @@ typedef struct {
                                 uint32_t request_id);
     int (*write_cccd)(void *context, uint16_t connection,
                       uint32_t connection_generation, uint16_t descriptor,
-                      uint32_t request_id);
+                      uint32_t request_id, const uint8_t value[2]);
     int32_t invalid_state;
-#ifndef __XTENSA__
     // Standalone protocol replays have no live lifecycle.
     uint64_t (*clock_us)(void);
-#endif
 } coffee_scale_gatt_ops_t;
 
-#ifndef ESP_PLATFORM
 /* A GAP MTU event is positive evidence that NimBLE completed the ATT MTU
  * exchange. Keep its connection identity with the value so an early event
  * cannot authorize setup on a later connection that reuses the handle. */
@@ -137,15 +135,9 @@ typedef struct {
     coffee_scale_gatt_command_probe_phase_t command_probe_phase;
     uint32_t command_probe_request_id;
     uint16_t cccd;
-    uint16_t service_uuid;
-    uint16_t notify_uuid;
-    uint16_t command_uuid;
-    uint16_t cccd_uuid;
 } coffee_scale_gatt_t;
 
-void coffee_scale_gatt_init(coffee_scale_gatt_t *gatt,
-                            uint16_t service_uuid, uint16_t notify_uuid,
-                            uint16_t command_uuid, uint16_t cccd_uuid);
+void coffee_scale_gatt_init(coffee_scale_gatt_t *gatt);
 void coffee_scale_gatt_mtu_evidence_reset(
     coffee_scale_gatt_mtu_evidence_t *evidence);
 bool coffee_scale_gatt_mtu_evidence_record(

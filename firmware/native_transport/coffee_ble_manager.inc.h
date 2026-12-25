@@ -14,9 +14,7 @@ int coffee_scale_startup(uint8_t command, coffee_radio_turn_t *turn) {
             .no_memory = ESP_ERR_NO_MEM, .invalid_state = ESP_ERR_INVALID_STATE,
             .already = BLE_HS_EALREADY, .done = BLE_HS_EDONE,
             .cid = BLE_L2CAP_CID_ATT, .notify_flag = BLE_GATT_CHR_F_NOTIFY,
-            .write_flag = BLE_GATT_CHR_F_WRITE, .service = BOOKOO_SERVICE_UUID.value,
-            .notify = BOOKOO_NOTIFY_UUID.value, .command = BOOKOO_COMMAND_UUID.value,
-            .cccd = BOOKOO_CCCD_UUID.value,
+            .write_flag = BLE_GATT_CHR_F_WRITE,
         };
         turn->now_us = (uint64_t)esp_timer_get_time();
         portENTER_CRITICAL(&owner_mux);
@@ -101,14 +99,3 @@ int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn) {
 #if defined(ESP_PLATFORM) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif
-
-static const coffee_radio_driver_t scale_driver = {
-    .gatt = {
-        .exchange_mtu = gatt_exchange_mtu,
-        .discover_service = gatt_discover_service,
-        .discover_characteristics = gatt_discover_characteristics,
-        .discover_descriptors = gatt_discover_descriptors,
-        .write_cccd = gatt_write_cccd,
-        .invalid_state = ESP_ERR_INVALID_STATE,
-    },
-};

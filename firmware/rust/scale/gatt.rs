@@ -1,26 +1,15 @@
 //! The BLE manager owns this state. NimBLE operations enqueue results
 //! for later processing and must not re-enter the manager synchronously.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 #[cfg(not(target_arch = "xtensa"))]
 use super::MaybeUninit;
-use crate::Context;
+use super::gatt_adapter::Ops;
 
-callback!(request, Request, (conn:u16,generation:u32)->i32);
-callback!(characteristics, Characteristics, (conn:u16,generation:u32,start:u16,end:u16)->i32);
-callback!(descriptors, Descriptors, (conn:u16,generation:u32,start:u16,end:u16,id:u32)->i32);
-callback!(subscribe, Subscribe, (conn:u16,generation:u32,handle:u16,id:u32)->i32);
-
-#[repr(C)]
-pub struct Ops {
-    ctx: Context,
-    exchange: Option<Request>,
-    discover: Option<Request>,
-    chars: Option<Characteristics>,
-    descriptors: Option<Descriptors>,
-    write: Option<Subscribe>,
-    invalid_state: i32,
-    #[cfg(not(target_arch = "xtensa"))]
-    clock_us: Option<extern "C" fn() -> u64>,
-}
+pub(super) const SERVICE_UUID: u16 = 0x0ffe;
+const NOTIFY_UUID: u16 = 0xff11;
+const COMMAND_UUID: u16 = 0xff12;
+const CCCD_UUID: u16 = 0x2902;
+const NOTIFICATIONS: [u8; 2] = 1u16.to_le_bytes();
 
 #[cfg_attr(not(target_arch = "xtensa"), repr(C))]
 #[derive(Clone, Copy)]
@@ -62,10 +51,6 @@ pub struct Gatt {
     error: i32,
     handles: Handles,
     cccd: u16,
-    service_uuid: u16,
-    notify_uuid: u16,
-    command_uuid: u16,
-    cccd_uuid: u16,
 }
 
 const SERVICE: u32 = 1;
@@ -85,7 +70,7 @@ const DISCOVERING: u32 = 1;
 pub(super) const ERROR: u32 = 2;
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-use crate::snapshots::{RadioConfig, RadioHandles};
+use crate::snapshots::RadioHandles;
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 impl Ops {
@@ -164,16 +149,6 @@ impl Evidence {
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 impl Gatt {
-    pub(super) fn new(config: &RadioConfig) -> Self {
-        Self {
-            service_uuid: config.service,
-            notify_uuid: config.notify,
-            command_uuid: config.command,
-            cccd_uuid: config.cccd,
-            ..Self::default()
-        }
-    }
-
     pub(super) fn publish(&self, out: &mut RadioHandles) {
         let h = &self.handles;
         *out = RadioHandles {
@@ -226,21 +201,10 @@ pub extern "C" fn coffee_scale_notification_route(
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-pub extern "C" fn coffee_scale_gatt_init(
-    out: Option<&mut MaybeUninit<Gatt>>,
-    service: u16,
-    notify: u16,
-    command: u16,
-    cccd: u16,
-) {
-    let Some(out) = out else { return };
-    out.write(Gatt {
-        service_uuid: service,
-        notify_uuid: notify,
-        command_uuid: command,
-        cccd_uuid: cccd,
-        ..Gatt::default()
-    });
+pub extern "C" fn coffee_scale_gatt_init(out: Option<&mut MaybeUninit<Gatt>>) {
+    if let Some(out) = out {
+        out.write(Gatt::default());
+    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -348,16 +312,13 @@ impl Gatt {
         let Some(driver) = ops else {
             return self.setup_failed(-1);
         };
-        let Some(discover) = driver.discover else {
-            return self.setup_failed(-1);
-        };
         self.setup = STARTED;
         self.phase = SERVICE;
         self.handles = Handles::default();
         self.cccd = 0;
         #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
         driver.enter(super::lifecycle::SERVICE);
-        let status = request(discover, driver.ctx, conn, generation);
+        let status = driver.discover(conn, generation, SERVICE_UUID);
         if status == 0 {
             DISCOVERING
         } else {
@@ -375,21 +336,13 @@ fn exchange(
     already: Option<i32>,
     ops: Option<&Ops>,
 ) -> i32 {
-    let (
-        Some(g),
-        Some(Ops {
-            ctx,
-            exchange: Some(f),
-            ..
-        }),
-    ) = (g, ops)
-    else {
+    let (Some(g), Some(driver)) = (g, ops) else {
         return -1;
     };
     if already == Some(0) || !g.prepare(conn, generation, now, timeout) {
         return -1;
     }
-    let result = request(*f, *ctx, conn, generation);
+    let result = driver.exchange(conn, generation);
     if already == Some(result) {
         // Keep the original deadline while waiting for the peer event.
         g.setup = PEER_PENDING;
@@ -504,7 +457,7 @@ pub extern "C" fn coffee_scale_gatt_setup_begin_peer_mtu(
     let (Some(g), Some(e)) = (g, e) else {
         return -1;
     };
-    if ops.and_then(|o| o.discover).is_none()
+    if ops.is_none()
         || !coffee_scale_gatt_mtu_evidence_matches(Some(e), conn, generation, att, minimum)
         || !g.prepare(conn, generation, now, wait)
     {
@@ -561,29 +514,19 @@ pub extern "C" fn coffee_scale_gatt_service_event(
     }
     let h = &mut g.handles;
     if status == 0 {
-        if uuid == g.service_uuid && start != 0 && end >= start {
+        if uuid == SERVICE_UUID && start != 0 && end >= start {
             h.service_start = start;
             h.service_end = end;
         }
         return 0;
     }
-    let Some(f) = o.chars else {
-        return g.fail(status);
-    };
     if status != done || h.service_start == 0 || h.service_end < h.service_start {
         return g.fail(status);
     }
     g.phase = CHARACTERISTICS;
     #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
     o.enter(super::lifecycle::CHARACTERISTICS);
-    let result = characteristics(
-        f,
-        o.ctx,
-        g.conn,
-        g.generation,
-        h.service_start,
-        h.service_end,
-    );
+    let result = o.characteristics(g.conn, g.generation, h.service_start, h.service_end);
     g.submitted(result)
 }
 
@@ -617,13 +560,13 @@ pub extern "C" fn coffee_scale_gatt_characteristic_event(
         if definition == 0 || value <= definition {
             return g.fail(-1);
         }
-        if uuid == g.notify_uuid {
+        if uuid == NOTIFY_UUID {
             if props & notify == 0 {
                 return g.fail(-1);
             }
             h.notify_def = definition;
             h.notify = value;
-        } else if uuid == g.command_uuid {
+        } else if uuid == COMMAND_UUID {
             if props & write == 0 {
                 return g.fail(-1);
             }
@@ -635,9 +578,6 @@ pub extern "C" fn coffee_scale_gatt_characteristic_event(
         narrow_range(h.command_def, &mut h.command_end, definition);
         return 0;
     }
-    let Some(f) = o.descriptors else {
-        return g.fail(status);
-    };
     if status != done || h.notify == 0 || h.command == 0 {
         return g.fail(status);
     }
@@ -654,7 +594,7 @@ pub extern "C" fn coffee_scale_gatt_characteristic_event(
     g.phase = DESCRIPTORS;
     #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
     o.enter(super::lifecycle::CCCD);
-    let result = descriptors(f, o.ctx, g.conn, g.generation, h.notify, h.notify_end, 0);
+    let result = o.descriptors(g.conn, g.generation, h.notify, h.notify_end, 0);
     g.submitted(result)
 }
 
@@ -676,15 +616,11 @@ pub extern "C" fn coffee_scale_gatt_descriptor_event(
     }
     let h = &g.handles;
     if status == 0 {
-        if source == h.notify && uuid == g.cccd_uuid && handle > h.notify && handle <= h.notify_end
-        {
+        if source == h.notify && uuid == CCCD_UUID && handle > h.notify && handle <= h.notify_end {
             g.cccd = handle;
         }
         return 0;
     }
-    let Some(f) = o.write else {
-        return g.fail(status);
-    };
     if status != done || g.cccd == 0 {
         return g.fail(status);
     }
@@ -693,7 +629,7 @@ pub extern "C" fn coffee_scale_gatt_descriptor_event(
         return g.fail(o.invalid_state);
     }
     g.phase = SUBSCRIBING;
-    g.submitted(subscribe(f, o.ctx, g.conn, g.generation, g.cccd, 0))
+    g.submitted(o.subscribe(g.conn, g.generation, g.cccd, 0, &NOTIFICATIONS))
 }
 
 #[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
@@ -751,21 +687,19 @@ pub extern "C" fn coffee_scale_gatt_command_probe_begin(
     let (Some(g), Some(o)) = (g, ops) else {
         return -1;
     };
-    let Some(f) = o.descriptors else { return -1 };
     let h = &mut g.handles;
     if id == 0
         || g.phase != READY
         || !h.command_notify
         || h.command == 0
         || h.command_end < h.command
-        || o.write.is_none()
     {
         return -1;
     }
     h.command_cccd = 0;
     h.probe_id = id;
     h.probe_phase = PROBE_DISCOVERING;
-    let result = descriptors(f, o.ctx, g.conn, g.generation, h.command, h.command_end, id);
+    let result = o.descriptors(g.conn, g.generation, h.command, h.command_end, id);
     if result != 0 {
         h.probe_phase = PROBE_FAILED;
     }
@@ -791,10 +725,7 @@ pub extern "C" fn coffee_scale_gatt_command_probe_descriptor_event(
         return -1;
     }
     if status == 0 {
-        if source == h.command
-            && uuid == g.cccd_uuid
-            && handle > h.command
-            && handle <= h.command_end
+        if source == h.command && uuid == CCCD_UUID && handle > h.command && handle <= h.command_end
         {
             h.command_cccd = handle;
         }
@@ -804,12 +735,8 @@ pub extern "C" fn coffee_scale_gatt_command_probe_descriptor_event(
         h.probe_phase = PROBE_FAILED;
         return if status == done { -1 } else { status };
     }
-    let Some(f) = o.write else {
-        h.probe_phase = PROBE_FAILED;
-        return -1;
-    };
     h.probe_phase = PROBE_SUBSCRIBING;
-    let result = subscribe(f, o.ctx, g.conn, g.generation, h.command_cccd, id);
+    let result = o.subscribe(g.conn, g.generation, h.command_cccd, id, &NOTIFICATIONS);
     if result != 0 {
         h.probe_phase = PROBE_FAILED;
     }
@@ -837,7 +764,7 @@ pub extern "C" fn coffee_scale_gatt_command_probe_subscription_result(
 
 #[cfg(not(target_arch = "xtensa"))]
 const _: () = {
-    assert!(size_of::<Gatt>() == 72);
+    assert!(size_of::<Gatt>() == 64);
     assert!(core::mem::offset_of!(Gatt, handles) == 32);
     assert!(core::mem::offset_of!(Gatt, cccd) == 60);
     assert!(size_of::<Evidence>() == 24);

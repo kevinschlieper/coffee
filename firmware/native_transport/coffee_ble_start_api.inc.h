@@ -34,7 +34,7 @@ bool coffee_scale_launch_manager(void) {
     TaskHandle_t task = NULL;
     BaseType_t result = xTaskCreateWithCaps(coffee_scale_task,
         COFFEE_BLE_MANAGER_TASK_NAME, COFFEE_BLE_MANAGER_STACK_BYTES,
-        (void *)&scale_driver, COFFEE_BLE_MANAGER_PRIORITY, &task,
+        NULL, COFFEE_BLE_MANAGER_PRIORITY, &task,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (result == pdPASS) {
         portENTER_CRITICAL(&owner_mux);

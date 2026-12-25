@@ -207,6 +207,8 @@ DIRECT_IMPORTS = {
     "coffee_telemetry_offer", "coffee_telemetry_receive", "coffee_telemetry_signal",
     "coffee_wake_take",
     "coffee_startup_diagnostics_worker", "coffee_record_clock", "coffee_record_wall",
+    "gatt_exchange_mtu", "gatt_discover_service", "gatt_discover_characteristics",
+    "gatt_discover_descriptors", "gatt_write_cccd",
     "coffee_scale_startup", "coffee_scale_service",
     "coffee_scale_tare_enter", "coffee_scale_leave",
     "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave",
@@ -242,9 +244,6 @@ CALLBACKS.add("coffee::display::touch::invoke")
 CALLBACKS.update("coffee::pump::port::" + name for name in (
     "create", "attach", "release", "read", "write", "probe",
     "clock", "serial", "power", "selection", "exchange",
-))
-CALLBACKS.update("coffee::scale::gatt::" + name for name in (
-    "request", "characteristics", "descriptors", "subscribe",
 ))
 # The BLE diagnostic configuration links probe operations on demand.
 DIAGNOSTICS = {
