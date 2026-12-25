@@ -3,6 +3,14 @@
 #![forbid(unsafe_code)]
 include!(concat!(env!("OUT_DIR"), "/display_geometry.rs"));
 
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sampling {
+    Waiting,
+    Ready,
+    Paused,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Geometry {
@@ -189,14 +197,16 @@ impl Rotation {
         true
     }
 
-    pub(super) fn poll(&mut self) -> u8 {
+    pub(super) fn poll(&mut self) -> Sampling {
         // The touch worker calls this even if it started after admission.
         // Keep its acknowledgement until it actually sees the release.
         self.view.paused = self.view.pending;
         if self.view.paused {
-            PAUSED
+            Sampling::Paused
+        } else if self.initialized {
+            Sampling::Ready
         } else {
-            u8::from(self.initialized)
+            Sampling::Waiting
         }
     }
 

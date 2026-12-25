@@ -1,6 +1,6 @@
 //! The data-plane lock protects rotation and touch publication.
 //! Return only detached copies. No driver call may overlap a loan.
-use super::rotation::{Disposition, Rotation, Token, View};
+use super::rotation::{Disposition, Rotation, Sampling, Token, View};
 use super::touch::History;
 use crate::snapshots::{TouchBatch, TouchEvent};
 use core::{cell::UnsafeCell, mem::MaybeUninit};
@@ -74,7 +74,7 @@ unsafe extern "C" fn coffee_rotation_request_locked(rotation: u8, started: bool)
 }
 #[unsafe(no_mangle)]
 #[inline(never)]
-unsafe extern "C" fn coffee_rotation_poll_locked() -> u8 {
+unsafe extern "C" fn coffee_rotation_poll_locked() -> Sampling {
     unsafe { locked(Rotation::poll) }
 }
 #[unsafe(no_mangle)]
@@ -169,7 +169,7 @@ mod panel {
         with_lock(|| unsafe { coffee_touch_read_locked(available(), after, limit, out) })
     }
 
-    pub(in crate::display) fn poll() -> u8 {
+    pub(in crate::display) fn poll() -> Sampling {
         with_lock(|| unsafe { coffee_rotation_poll_locked() })
     }
 
@@ -208,12 +208,6 @@ mod panel {
 pub(crate) use panel::install_touch;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 pub(super) use panel::{begin, finish, inspect, poll, store};
-
-#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_touch_task(driver: &super::touch::Driver) {
-    super::touch::run(driver);
-}
 
 struct Events(UnsafeCell<History>);
 // SAFETY: the same lock serializes geometry, startup, sampling and reads.

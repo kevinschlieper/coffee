@@ -36,29 +36,13 @@ typedef struct {
     coffee_touch_event_t events[COFFEE_TOUCH_EVENT_BATCH_MAX];
 } coffee_touch_event_batch_t;
 
-// The task owns sampling and wake suppression. The adapter only lends the
-// display and input peripherals for the duration of a call.
-#define COFFEE_TOUCH_IO_OPEN 1U
-#define COFFEE_TOUCH_IO_WAIT 2U
-#define COFFEE_TOUCH_IO_PAUSE 3U
-#define COFFEE_TOUCH_IO_SAMPLE 4U
-#define COFFEE_TOUCH_IO_FIRST 5U
-#define COFFEE_TOUCH_IO_PAUSED 2U
-
-typedef struct {
-    coffee_touch_event_t event;
-    uint32_t tick;
-} coffee_touch_turn_t;
-
 #ifdef __cplusplus
 extern "C" {
 #endif
-typedef struct {
-    int (*service)(uint8_t command, coffee_touch_turn_t *turn);
-} coffee_touch_driver_t;
-void coffee_touch_task(void *driver);
+void coffee_touch_task(void *argument);
 
 #ifndef __XTENSA__
+#define COFFEE_TOUCH_IO_PAUSED 2U
 void coffee_test_install_touch(void *task);
 void coffee_test_touch_commit(coffee_touch_event_t *event);
 // All history access is serialized with the published display geometry.

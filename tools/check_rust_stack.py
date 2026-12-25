@@ -151,7 +151,8 @@ START_IO = {"coffee_start_" + op for op in (
 DIRECT_IMPORTS = {
     *START_IO,
     *DISPLAY_CAPTURE_IO, *DISPLAY_LAYOUT_IO,
-    "coffee_touch_signal",
+    "coffee_touch_signal", "coffee_touch_ticks", "coffee_touch_delay",
+    "coffee_touch_pause", "coffee_touch_sample",
     *UART_BOOT_IO,
     *QUEUE,
     *SLOT_DRIVERS, *NVS_READ, *NVS_WRITE, "nvs_get_u64",
@@ -240,7 +241,6 @@ DIRECT_IMPORTS = {
 # Every one must call precisely the pointer received in a2. The call graph
 # ends at the external callback, whose separate budget includes all reentry.
 CALLBACKS = {"coffee::display::worker::invoke"}
-CALLBACKS.add("coffee::display::touch::invoke")
 CALLBACKS.update("coffee::pump::port::" + name for name in (
     "create", "attach", "release", "read", "write", "probe",
     "clock", "serial", "power", "selection", "exchange",

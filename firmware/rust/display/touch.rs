@@ -2,65 +2,51 @@
 //! lift. A rotation in the middle of a gesture has the same release fence.
 #![forbid(unsafe_code)]
 use super::rotation::Geometry;
-use crate::snapshots::{TouchBatch, TouchEvent, TouchTurn};
+use crate::snapshots::{TouchBatch, TouchEvent};
 
-include!(concat!(env!("OUT_DIR"), "/touch_commands.rs"));
-
-type Service = extern "C" fn(u8, &mut TouchTurn) -> i32;
-
-#[repr(C)]
-pub struct Driver {
-    service: Service,
-}
-
-#[inline(never)]
-extern "C" fn invoke(service: Service, command: u8, turn: &mut TouchTurn) -> i32 {
-    service(command, turn)
-}
+include!(concat!(env!("OUT_DIR"), "/touch_limits.rs"));
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
-pub(super) fn run(driver: &Driver) {
-    let mut turn = TouchTurn::EMPTY;
-    let service = driver.service;
-    invoke(service, OPEN, &mut turn);
+pub(super) fn run() {
+    use super::{rotation::Sampling, touch_adapter as io};
+
+    const PERIOD_MS: u32 = 20;
+    io::milestone(c"touch_task_enter", c"enter");
+    let mut last = io::ticks();
     let mut first = true;
     let mut contact = false;
     let mut suppress = false;
-    loop {
-        if invoke(service, WAIT, &mut turn) < 0 {
-            return;
-        }
+    while io::delay(&mut last, PERIOD_MS) {
         match super::rotation_adapter::poll() {
-            0 => continue,
-            PAUSED => {
+            Sampling::Waiting => continue,
+            Sampling::Paused => {
                 suppress |= contact;
-                while super::rotation_adapter::poll() == PAUSED {
-                    invoke(service, PAUSE, &mut turn);
+                while super::rotation_adapter::poll() == Sampling::Paused {
+                    io::pause(PERIOD_MS);
                 }
                 continue;
             }
-            _ => {}
+            Sampling::Ready => {}
         }
-        invoke(service, SAMPLE, &mut turn);
+        let mut event = TouchEvent::EMPTY;
+        io::sample(&mut event);
         if first {
             first = false;
-            invoke(service, FIRST, &mut turn);
+            io::milestone(c"touch_first_sample_returned", c"ok");
         }
-        contact = turn.event.touch_count != 0;
-        let wake = super::handoff::sleeping() && contact && turn.event.was_pressed != 0;
-        if wake || turn.event.center_button != 0 {
+        contact = event.touch_count != 0;
+        let wake = super::handoff::sleeping() && contact && event.was_pressed != 0;
+        if wake || event.center_button != 0 {
             super::handoff::press();
         }
         suppress |= wake;
         if !contact {
             suppress = false;
         } else if !suppress
-            && (turn.event.touch_count > 1
-                || turn.event.pressed != 0
-                || turn.event.was_released != 0)
+            && (event.touch_count > 1 || event.pressed != 0 || event.was_released != 0)
         {
-            turn.event.at_us = super::presentation_adapter::clock();
-            commit(&turn.event);
+            event.at_us = super::presentation_adapter::clock();
+            commit(&event);
         }
     }
 }

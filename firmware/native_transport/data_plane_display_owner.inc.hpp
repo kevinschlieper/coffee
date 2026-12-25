@@ -25,50 +25,38 @@ extern "C" bool coffee_display_capture_rgb(void *panel,
     return true;
 }
 
-extern "C" int coffee_touch_service(uint8_t command, coffee_touch_turn_t *turn) {
-    switch (command) {
-    case COFFEE_TOUCH_IO_OPEN:
-        coffee_startup_diagnostics_worker("touch_task_enter", "touch", "enter", nullptr);
-        turn->tick = xTaskGetTickCount();
-        break;
-    case COFFEE_TOUCH_IO_WAIT: {
-        TickType_t last = turn->tick;
-        vTaskDelayUntil(&last, pdMS_TO_TICKS(20));
-        turn->tick = last;
-        break;
-    }
-    case COFFEE_TOUCH_IO_PAUSE:
-        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20));
-        break;
-    case COFFEE_TOUCH_IO_SAMPLE: {
-        M5.update();
-        auto &event = turn->event;
-        event.center_button = M5.BtnB.wasPressed();
-        event.touch_count = M5.Touch.getCount();
-        if (!event.touch_count) break;
-        // M5GFX already rotates these coordinates, including points off
-        // the LCD. BtnB on CoreS3 is synthesized from the same touch.
-        const auto detail = M5.Touch.getDetail(0);
-        event.x = detail.x;
-        event.y = detail.y;
-        event.distance_x = detail.distanceX();
-        event.distance_y = detail.distanceY();
-        event.pressed = detail.isPressed();
-        event.was_pressed = detail.wasPressed();
-        event.was_released = detail.wasReleased();
-        event.was_clicked = detail.wasClicked();
-        break;
-    }
-    case COFFEE_TOUCH_IO_FIRST:
-        coffee_startup_diagnostics_worker(
-            "touch_first_sample_returned", "touch", "ok", nullptr);
-        break;
-    default: return -1;
-    }
-    return 0;
+extern "C" uint32_t coffee_touch_ticks() {
+    return xTaskGetTickCount();
 }
 
-const coffee_touch_driver_t touch_driver = {coffee_touch_service};
+extern "C" bool coffee_touch_delay(uint32_t *tick, uint32_t period_ms) {
+    TickType_t last = *tick;
+    vTaskDelayUntil(&last, pdMS_TO_TICKS(period_ms));
+    *tick = last;
+    return true;
+}
+
+extern "C" void coffee_touch_pause(uint32_t timeout_ms) {
+    (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(timeout_ms));
+}
+
+extern "C" void coffee_touch_sample(coffee_touch_event_t *event) {
+    M5.update();
+    event->center_button = M5.BtnB.wasPressed();
+    event->touch_count = M5.Touch.getCount();
+    if (!event->touch_count) return;
+    // M5GFX already rotates these coordinates, including points off
+    // the LCD. BtnB on CoreS3 is synthesized from the same touch.
+    const auto detail = M5.Touch.getDetail(0);
+    event->x = detail.x;
+    event->y = detail.y;
+    event->distance_x = detail.distanceX();
+    event->distance_y = detail.distanceY();
+    event->pressed = detail.isPressed();
+    event->was_pressed = detail.wasPressed();
+    event->was_released = detail.wasReleased();
+    event->was_clicked = detail.wasClicked();
+}
 
 extern "C" void coffee_panel_sound_locked(
     const coffee_brew_runtime_snapshot_t *, uint8_t, coffee_display_timing::Audio *);

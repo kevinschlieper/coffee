@@ -52,8 +52,7 @@ PUMP_CALLBACKS = {
 }
 PUMP_CALLBACKS[xt.PRESSURE] = set(PUMP_TABLE[9:11])
 DISPATCH = {**PUMP_CALLBACKS,
-            "coffee::display::worker::invoke": {"coffee_panel_service"},
-            "coffee::display::touch::invoke": {"coffee_touch_service"}}
+            "coffee::display::worker::invoke": {"coffee_panel_service"}}
 # A review read and write share one binding. The two direct callers
 # translate their own errors. All other calls retain the common helper.
 SHOT_SUBMIT = "coffee_data_plane_shot_submit"
@@ -953,7 +952,8 @@ def verify(rust):
     if missing := required - {graph[pc]["name"] for pc in pump}:
         raise ValueError(f"missing pump owner calls to {sorted(missing)}")
     inputs = reachable([roots["coffee_touch_task"]["address"]])
-    required = {"coffee_touch_service", touch.TOUCH_UPDATE, touch.PANEL_READ, touch.TOUCH_READ,
+    required = {"coffee_touch_ticks", "coffee_touch_delay", "coffee_touch_pause",
+                "coffee_touch_sample", touch.TOUCH_UPDATE, touch.PANEL_READ, touch.TOUCH_READ,
                 "vPortYield", "vTaskSwitchContext", "coffee_startup_diagnostics_worker"}
     if missing := required - {graph[pc]["name"] for pc in inputs}:
         raise ValueError(f"missing touch paths to {sorted(missing)}")
@@ -1833,7 +1833,7 @@ class Platform:
             drivers.bind_cache(self)
             drivers.bind_flash(self, ble, main=True)
             nvs.bind(self, ble, main=True)
-        if "coffee_touch_service" in self.by_name:
+        if "coffee_touch_sample" in self.by_name:
             touch.bind(self)
         if "coffee_canvas_draw" in self.by_name:
             drivers.bind_dma(self, ble, main=True)

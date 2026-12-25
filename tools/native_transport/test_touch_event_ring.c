@@ -22,42 +22,56 @@ void coffee_data_plane_control_owner_wake_ui(void) {
     ++commits;
 }
 
-static int sample(uint8_t command, coffee_touch_turn_t *turn) {
-    assert(!locked);
-    switch (command) {
-    case COFFEE_TOUCH_IO_OPEN: return 0;
-    case COFFEE_TOUCH_IO_WAIT:
-        if (coffee_test_take_button()) {
-            assert(tick == 2 || tick == 5);
-            ++wakes;
-            assert(!coffee_test_take_button());
-        }
-        if (++tick == 2) assert(coffee_rotation_open_locked(1, 320, 240));
-        if (tick == 8) assert(coffee_rotation_request_locked(0, true));
-        return tick == 12 ? -1 : 0;
-    case COFFEE_TOUCH_IO_PAUSE:
-        assert(tick == 8 && pauses < 2);
-        if (++pauses == 2) assert(coffee_rotation_request_locked(1, true));
-        return 0;
-    case COFFEE_TOUCH_IO_SAMPLE:
-        coffee_panel_power(tick > 2);
-        turn->event = (coffee_touch_event_t){
-            .touch_count = tick == 5 || tick == 10 ? 0 : (tick == 11 ? 2 : 1),
-            .pressed = tick == 2 || tick == 6,
-            .was_pressed = tick == 2 || tick == 6,
-            .was_released = tick == 4 || tick == 9,
-            .center_button = tick == 5,
-        };
-        return 0;
-    case COFFEE_TOUCH_IO_FIRST: assert(tick == 2); ++first; return 0;
-    default: assert(false); return -1;
+void coffee_startup_diagnostics_worker(const char *stage, const char *task,
+        const char *status, const char *error) {
+    assert(!locked && !strcmp(task, "touch") && !error);
+    if (!tick) {
+        assert(!strcmp(stage, "touch_task_enter") && !strcmp(status, "enter"));
+    } else {
+        assert(tick == 2 && !strcmp(stage, "touch_first_sample_returned"));
+        assert(!strcmp(status, "ok"));
+        ++first;
     }
 }
 
+uint32_t coffee_touch_ticks(void) {
+    assert(!locked);
+    return 40;
+}
+
+bool coffee_touch_delay(uint32_t *last, uint32_t period_ms) {
+    assert(!locked && *last == 40 + tick * 20 && period_ms == 20);
+    *last += period_ms;
+    if (coffee_test_take_button()) {
+        assert(tick == 2 || tick == 5);
+        ++wakes;
+        assert(!coffee_test_take_button());
+    }
+    if (++tick == 2) assert(coffee_rotation_open_locked(1, 320, 240));
+    if (tick == 8) assert(coffee_rotation_request_locked(0, true));
+    return tick != 12;
+}
+
+void coffee_touch_pause(uint32_t timeout_ms) {
+    assert(!locked && timeout_ms == 20 && tick == 8 && pauses < 2);
+    if (++pauses == 2) assert(coffee_rotation_request_locked(1, true));
+}
+
+void coffee_touch_sample(coffee_touch_event_t *event) {
+    assert(!locked && tick >= 2 && tick != 8);
+    coffee_panel_power(tick > 2);
+    *event = (coffee_touch_event_t){
+        .touch_count = tick == 5 || tick == 10 ? 0 : (tick == 11 ? 2 : 1),
+        .pressed = tick == 2 || tick == 6,
+        .was_pressed = tick == 2 || tick == 6,
+        .was_released = tick == 4 || tick == 9,
+        .center_button = tick == 5,
+    };
+}
+
 int main(void) {
-    coffee_touch_driver_t driver = {sample};
     assert(coffee_rotation_init_locked(1, false));
-    coffee_touch_task(&driver);
+    coffee_touch_task(NULL);
     assert(commits == 2 && first == 1 && wakes == 2 && pauses == 2);
 
     for (int i = 0; i < 40; ++i) {

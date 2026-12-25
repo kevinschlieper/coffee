@@ -64,6 +64,8 @@ pub(crate) use rotation_adapter::install_touch;
 )]
 mod touch;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+mod touch_adapter;
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 mod worker;
 #[allow(dead_code)]
 mod field {

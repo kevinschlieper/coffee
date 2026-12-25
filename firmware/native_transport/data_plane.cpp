@@ -264,7 +264,7 @@ extern "C" bool coffee_start_wait() {
 extern "C" void *coffee_start_touch() {
     TaskHandle_t task = nullptr;
     if (xTaskCreate(coffee_touch_task, "coffee_touch", 3072,
-                    const_cast<coffee_touch_driver_t *>(&touch_driver),
+                    nullptr,
                     tskIDLE_PRIORITY + 2, &task) != pdPASS) return nullptr;
     return task;
 }

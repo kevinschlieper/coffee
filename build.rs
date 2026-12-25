@@ -75,7 +75,6 @@ const RECORDS: &[(&str, &str)] = &[
     ("radio_config", "RadioConfig"),
     ("radio_link", "RadioLink"),
     ("radio_handles", "RadioHandles"),
-    ("touch_turn", "TouchTurn"),
     ("touch_event", "TouchEvent"),
     ("touch_event_batch", "TouchBatch"),
     ("radio_request", "RadioRequest"),
@@ -468,10 +467,12 @@ fn main() {
         let value = sizes[format!("COFFEE_DISPLAY_{field}").as_str()];
         writeln!(geometry, "const {field}: {ty} = {value};").unwrap();
     }
-    writeln!(
-        geometry,
-        "const PAUSED: u8 = {};",
-        sizes["COFFEE_TOUCH_IO_PAUSED"]
+    fs::write(
+        output.join("touch_limits.rs"),
+        format!(
+            "const CAPACITY: usize = {};\npub(super) const BATCH_MAX: u8 = {};",
+            sizes["COFFEE_TOUCH_EVENT_CAPACITY"], sizes["COFFEE_TOUCH_EVENT_BATCH_MAX"]
+        ),
     )
     .unwrap();
     fs::write(output.join("display_geometry.rs"), geometry).unwrap();
@@ -480,7 +481,6 @@ fn main() {
         ("COFFEE_RX_", "rx_commands.rs"),
         ("COFFEE_METER_", "meter_commands.rs"),
         ("COFFEE_STEAM_MODE_SOURCE_", "steam_sources.rs"),
-        ("COFFEE_TOUCH_IO_", "touch_commands.rs"),
         ("COFFEE_RADIO_", "radio_commands.rs"),
         ("COFFEE_TARE_CMD_", "tare_commands.rs"),
         ("COFFEE_DRIVE_", "drive_commands.rs"),
@@ -499,14 +499,6 @@ fn main() {
         ("COFFEE_BOOK_", "recipe_commands.rs"),
     ] {
         let mut commands = String::new();
-        if prefix == "COFFEE_TOUCH_IO_" {
-            writeln!(
-                commands,
-                "const CAPACITY: usize = {};\npub(super) const BATCH_MAX: u8 = {};",
-                sizes["COFFEE_TOUCH_EVENT_CAPACITY"], sizes["COFFEE_TOUCH_EVENT_BATCH_MAX"]
-            )
-            .unwrap();
-        }
         for (name, value) in &sizes {
             if let Some(key) = name.strip_prefix(prefix) {
                 let ty = if prefix == "COFFEE_RADIO_" && key == "INVALID_STATE" {
