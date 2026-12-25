@@ -71,13 +71,17 @@ MAX_INTERNAL_BYTES = 880
 # The telemetry worker now calls the recorder directly. Freeze the entire
 # path at the last verified depth with C++ dispatch in both configurations.
 COMPLETE_TASK_CAPS = {"coffee_brew_task": 1952, "coffee_display_task": 3040,
-                      "coffee_telemetry_task": 2240}
+                      "coffee_telemetry_task": 2240,
+                      # Before Rust called history and shutdown directly,
+                      # the driver-inclusive peaks were 2080 and 1488.
+                      "coffee_uart_worker_task": 2080, "coffee_uart_supervisor_task": 1488}
 # The old 224-byte schedule called back through C before re-entering an
 # independently capped Rust operation. The direct Rust task must fit in
 # their sum, with each operation still checked against MAX_INTERNAL_BYTES.
 # Panel build 20261219220845 retained 400 + 32 + 128 + 272 bytes in
 # task, invoke, panel service and render pass before entering composition.
-INTERNAL_CAPS = {**COMPLETE_TASK_CAPS, "coffee_storage_task": 224 + MAX_INTERNAL_BYTES,
+INTERNAL_CAPS = {**COMPLETE_TASK_CAPS, "coffee_uart_worker_task": 2 * MAX_INTERNAL_BYTES,
+                 "coffee_storage_task": 224 + MAX_INTERNAL_BYTES,
                  "coffee_display_task": 400 + 32 + 128 + 272 + MAX_INTERNAL_BYTES}
 # In addition to the internal cap, check these workers a second time
 # from their entry point with every native import expanded.

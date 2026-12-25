@@ -176,6 +176,48 @@ def _digest_literals(p, pc):
         "62e6f13b53d67fdd780e20d89a6e8ee503b197ac16ac3f1d2571c147fdd324c9")
 
 
+def _statistics_keys(p, pc):
+    """Check a load pattern straddling date_label and month_label pointers.
+
+    Both keys are consumed as a11 by adjacent dictionary lookups. Require
+    the actual immutable strings, both reachable loads and their calls.
+    """
+    base = pc - 2
+    if base % 4 or any(a < base + 8 and base < a + size
+                       for a, (size, _) in p.symbols.items()):
+        return False
+    if any(base <= entry < base + 8 for entry in p.frames):
+        return False
+    first, second = p.words(p.elf, base, 8)
+    if second != first + len(b"date_label\0"):
+        return False
+    labels = b"date_label\0month_label\0"
+    rodata = elf_image.elf_sections(p.elf)[".flash.rodata"]
+    if (rodata["flags"] & 4 or first < rodata["address"]
+            or first + len(labels) > rodata["address"] + rodata["size"]):
+        return False
+    data = b"".join(w.to_bytes(4, "little") for w in p.words(p.elf, first, 24))
+    if not data.startswith(labels):
+        return False
+    name = "coffee_uart_display_context"
+    start, size = p.by_name[name]
+    if p.frames.get(start) != {2528} or size != 5098:
+        return False
+    body = reference_body(p, start, size, name, 2528, pc, "display lookup")
+    for offset, word in ((0xee0, base), (0xefc, base + 4)):
+        site = start + offset
+        load = body.get(site)
+        if (not load or load[1] != "l32r" or load[2][0] != "a11"
+                or int(load[2][1].split()[0], 16) != word
+                or body.get(site + 3, (0,))[1:] != ("or", ["a10", "a4", "a4"])
+                or body.get(site + 6, (0,))[1:] != ("or", ["a1", "a1", "a1"])):
+            return False
+        call = body.get(site + 9)
+        if not call or call[1] != "call8" or int(call[2][0].split()[0], 16) != p.by_name["coffee_display_member"][0]:
+            return False
+    return True
+
+
 def _sdio_masks(p, pc):
     """Classify a putative TLS load straddling two SDIO interrupt masks.
 
@@ -427,7 +469,7 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
         owners = [(start, size, name) for start, (size, name) in p.symbols.items()
                   if start <= pc < start + size]
         if (not owners and context == "TLS" and target == "pthread_key_create"
-                and (_sdio_masks(p, pc) or _nvs_load_error(p, pc))):
+                and (_sdio_masks(p, pc) or _nvs_load_error(p, pc) or _statistics_keys(p, pc))):
             continue
         if (not owners and context == "TLS" and target == "vTaskSetThreadLocalStoragePointerAndDelCallback"
                 and _digest_literals(p, pc)):

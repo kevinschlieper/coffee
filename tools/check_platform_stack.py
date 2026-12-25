@@ -378,6 +378,34 @@ def wifi_costs(data):
     return frame + known[root], entered[sink]
 
 
+def verify_uart_segments(rust):
+    """Keep both sides of each former driver boundary within 880 bytes.
+
+    The complete driver-inclusive cap is checked separately, on the full
+    graph. This additional check keeps a smaller helper from buying the
+    scheduler more stack (or vice versa).
+    """
+    operations = {"coffee::transport::capture::history::raw",
+                  "coffee::transport::capture::history::control",
+                  "coffee::pump::state::commands::steam_ready",
+                  "coffee::client::workspace::stop_workers"}
+    tasks = {"coffee_uart_worker_task", "coffee_uart_supervisor_task"}
+    nodes = rust["functions"]
+    segments = dict(rust["rom_leaf_bytes"])
+    seen = set()
+    for pc, node in sorted(nodes.items(), key=lambda pair: pair[1]["peak_bytes"]):
+        name = node["name"]
+        peak = node["frame_bytes"] + max((segments[target] for target in node["callees"]), default=0)
+        if name in operations | tasks:
+            size = node["peak_bytes"] if name in operations else peak
+            if name in seen or size > xt.MAX_INTERNAL_BYTES:
+                raise ValueError(f"unverified UART segment {name} ({size} B)")
+            seen.add(name)
+        segments[pc] = 0 if name in operations else peak
+    if missing := (operations | tasks) - seen:
+        raise ValueError(f"missing UART segments: {sorted(missing)}")
+
+
 def verify(rust):
     """Reconstruct driver peaks from the linked receipt and closed Rust roots."""
     data = rust["platform"]
@@ -1157,16 +1185,17 @@ def verify(rust):
         normal = reachable((r["address"] for r in roots.values()), allowed)
         if unexpected := sensitive & {graph[pc]["name"] for pc in normal}:
             raise ValueError(f"unexpected caller context for {sorted(unexpected)}")
+    verify_uart_segments(rust)
     supervisor = reachable([roots["coffee_uart_supervisor_task"]["address"]])
-    # The port adapter reads the admitted config and the Rust ledger. These
-    # subtrees have no platform imports, so their peaks are terminal
-    # weights on the caller's edges in the joined graph.
-    port_edges = {child for pc in supervisor if graph[pc]["name"] == "uart_port_io"
-                  for child in graph[pc]["callees"]}
-    for entry in ("coffee_command_drain", "coffee_command_cancel", "coffee_uart_port_config"):
-        if not any(pc in port_edges and node["name"] == entry
-                   for pc, node in rust["functions"].items()):
-            raise ValueError(f"unverified UART port call to {entry}")
+    # The C driver reads the admitted configuration. The Rust supervisor
+    # now cancels each ticket itself as it drains the driver's queue.
+    for caller, entry in (("uart_port_io", "coffee_uart_port_config"),
+                          ("<coffee::transport::lifecycle::port::Io>::call",
+                           "<coffee::transport::receipts::Commands>::cancel")):
+        if not any(rust["functions"].get(child, {}).get("name") == entry
+                   for pc in supervisor if graph[pc]["name"] == caller
+                   for child in graph[pc]["callees"]):
+            raise ValueError(f"unverified UART port call {caller} -> {entry}")
     required = {RING_CONSTRUCTOR, "coffee_uart_supervisor_io", "uart_port_io",
                 "coffee::transport::run_adapter::publish", "coffee_uart_lock_state",
                 "coffee_uart_pending_rx", "coffee_uart_pop_command", "uart_flush_input",

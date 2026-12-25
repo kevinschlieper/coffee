@@ -892,9 +892,9 @@ class FirmwareReceiptTests(unittest.TestCase):
                         # The driver install path dominates the total. Removing
                         # a smaller cancellation edge must still be detected.
                         caller = next(node for node in rust["platform"]["functions"].values()
-                                      if node["name"] == "uart_port_io")
+                                      if node["name"] == "<coffee::transport::lifecycle::port::Io>::call")
                         cancel = next(pc for pc, fn in rust["functions"].items()
-                                      if fn["name"] == "coffee_command_cancel")
+                                      if fn["name"] == "<coffee::transport::receipts::Commands>::cancel")
                         caller["callees"].remove(cancel)
                     elif change == "stop binding":
                         # A consistent but smaller claim omits part of
