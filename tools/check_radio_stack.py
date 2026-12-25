@@ -493,8 +493,10 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
             frame, = frames
         elif (frames is None and (name, size) == ("wifi_nvs_cfg_init", 2736)
               and (context, target) in {("TLS", "pthread_key_create"),
+                                        ("shutdown", "esp_register_shutdown_handler"),
                                         ("shutdown", "esp_unregister_shutdown_handler")}):
-            # An S32I.N stack offset followed by MOV.N can resemble L32R.
+            # A displacement in S32I.N followed by another S32I.N or
+            # MOV.N can look like a reference to a shutdown or TLS hook.
             # The pinned blob has no CFI. Verify ENTRY and all reachable
             # instruction boundaries below before excluding the overlap.
             frame = 48
