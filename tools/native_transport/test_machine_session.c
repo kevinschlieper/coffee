@@ -135,7 +135,6 @@ bool coffee_data_plane_start(void) {
 }
 #ifdef COFFEE_SHOT_REPLAY
 extern void coffee_data_plane_pump_strength_startup_notify(void);
-extern void coffee_data_plane_release_pump_control(void);
 #else
 static void coffee_data_plane_pump_strength_startup_notify(void) {}
 void coffee_data_plane_release_pump_control(void) { releases++; }

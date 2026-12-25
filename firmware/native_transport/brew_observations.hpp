@@ -11,9 +11,6 @@
 
 struct PumpOwner;
 class ShotRecipes;
-extern "C" bool coffee_drive_admit(PumpOwner *, const char *, const coffee_drive_stop_t *,
-    const coffee_shot_live_summary_t *, const coffee_drive_run_t *, uint64_t);
-extern "C" bool coffee_drive_cancel(PumpOwner *, const char *, uint32_t, uint32_t, uint32_t);
 extern "C" void coffee_drive_telemetry(const PumpOwner *, const ShotRecipes *,
     const coffee_shot_live_summary_t *, const coffee_brew_input_t *,
     const coffee_drive_run_t *, coffee_drive_telemetry_t *);

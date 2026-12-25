@@ -95,6 +95,19 @@ pub(super) extern "C" fn coffee_pump_status(s: &State, out: &mut MaybeUninit<Pum
     port::copy(&mut d.error, &s.error);
 }
 
+impl State {
+    pub(super) fn steam_ready(&self) -> bool {
+        self.steam_mode != 0
+            && self.worker_available != 0
+            && self.shot_active == 0
+            && self.active_override == 0
+            && self.brew_flush_override == 0
+            && self.desired_valid != 0
+            && self.desired_percent == DEFAULT
+            && self.set_ack_uncertain == 0
+    }
+}
+
 #[unsafe(no_mangle)]
 pub(super) extern "C" fn coffee_pump_view(
     s: &State,
@@ -118,14 +131,7 @@ pub(super) extern "C" fn coffee_pump_view(
             reset_once: s.reset_once,
             desired_valid: s.desired_valid,
             desired_percent: s.desired_percent,
-            steam_ready: (s.steam_mode != 0
-                && s.worker_available != 0
-                && s.shot_active == 0
-                && s.active_override == 0
-                && s.brew_flush_override == 0
-                && s.desired_valid != 0
-                && s.desired_percent == DEFAULT
-                && s.set_ack_uncertain == 0) as u8,
+            steam_ready: s.steam_ready() as u8,
         });
     }
     if let Some(id) = id {

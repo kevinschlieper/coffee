@@ -81,6 +81,7 @@ impl Link {
     }
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 pub(super) fn pending(link: &mut Link) {
     link.clear(link.interface_mode != I2C);
     link.error(b"");

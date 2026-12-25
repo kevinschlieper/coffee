@@ -399,6 +399,8 @@ extern "C" void coffee_data_plane_startup_confirmed(void) {
 
 #include "data_plane_shot_storage_api.inc.hpp"
 
-#include "data_plane_pump_flow_api.inc.hpp"
+extern "C" void coffee_data_plane_pump_strength_startup_notify(void) {
+    pump_strength_notify_worker();
+}
 
 #include "data_plane_ota_api.inc.hpp"

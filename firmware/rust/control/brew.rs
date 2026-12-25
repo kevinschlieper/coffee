@@ -4,6 +4,21 @@
 #![forbid(unsafe_code)]
 use super::{signal_adapter as port, *};
 
+// A newly admitted manual command owns the idle pump. Preempt any
+// provisional prime and publish the UART mask before waking the worker.
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(crate) fn cancel_prime() {
+    if port::locked(true, |core| {
+        let held = core.startup_prime.held();
+        core.preempt();
+        held
+    })
+    .unwrap_or(false)
+    {
+        port::notify();
+    }
+}
+
 type Session = [u8; 64];
 const OUTPUT: u32 = crate::snapshots::BREW_OUTPUT_OWNER_ID;
 const LEASE_MS: u32 = 500;

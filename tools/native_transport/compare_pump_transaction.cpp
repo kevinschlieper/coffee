@@ -13,7 +13,7 @@ static coffee_pump_flow_learning_state_t s_pump_flow_learning_state;
 static coffee_pump_flow_model_t s_pump_flow_model;
 static uint32_t s_pump_flow_model_revision, s_brew_pump_command_generation;
 #else
-static PumpOwner s_pump;
+#include "pump_command_port.hpp"
 static auto &s_pump_strength = s_pump.state;
 static auto &s_pump_flow_model = s_pump.model;
 static auto &s_pump_flow_learning_state = s_pump.prior;
@@ -26,10 +26,17 @@ static struct { bool pending; } s_pump_auto_stop_handoff;
 static auto &s_pump_auto_stop_handoff = s_pump.stop;
 #endif
 static bool woken;
+#ifdef REFERENCE
 static void pump_strength_notify_worker() { woken = true; }
 #define portENTER_CRITICAL(lock) ((void)0)
 #define portEXIT_CRITICAL(lock) ((void)0)
 #include "pump_publication.inc"
+#else
+extern "C" void coffee_data_plane_pump_strength_startup_notify() {
+    assert(!pump_locked);
+    woken = true;
+}
+#endif
 
 static void emit(float value) {
     if (std::isnan(value)) std::printf(" nan");

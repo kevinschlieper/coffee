@@ -147,7 +147,7 @@ fn reason_pair(code: u32) -> (&'static str, &'static str) {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub extern "C" fn coffee_brew_steam_input_safe(input: Option<&Signals>) -> bool {
     input.is_some_and(|s| {
         matches!(s.link(), Reason::Safe)

@@ -103,8 +103,6 @@ extern "C" {
 void coffee_pump_view(const coffee_pump_strength_state_t *, coffee_drive_view_t *,
     char * = nullptr, coffee_shot_preinfusion_t * = nullptr,
     coffee_drive_inlet_t * = nullptr, coffee_pump_flow_settings_t * = nullptr);
-bool coffee_pump_calibration_valid(const coffee_pump_flow_settings_t *,
-    const coffee_pump_flow_model_t *, const coffee_pump_flow_learning_state_t *);
 #ifndef ESP_PLATFORM
 void coffee_pump_initialize(coffee_pump_strength_state_t *);
 bool coffee_pump_apply(coffee_pump_strength_state_t *, uint8_t,
@@ -374,7 +372,7 @@ public:
     coffee_pump_flow_learning_state_t prior = {};
     coffee_pump_flow_shot_fit_t fit = {};
     char completed[COFFEE_SHOT_ID_BYTES] = {};
-    uint8_t initialized = 0, telemetry_ready = 0;
+    uint8_t initialized = 0, telemetry_ready = 0, worker_created = 0;
     uint32_t revision = UINT32_MAX, model_revision = 0, generation = 1;
     coffee_drive_stop_t stop = {};
 #endif
@@ -382,7 +380,6 @@ public:
 static_assert(sizeof(PumpOwner) == 1288, "pump owner layout");
 extern "C" {
 void coffee_drive_start_locked(PumpOwner *);
-void coffee_drive_status_locked(const PumpOwner *, coffee_pump_strength_status_t *);
 #ifndef ESP_PLATFORM
 void coffee_drive_init(PumpOwner *, coffee_pump_link_status_t *);
 #endif
@@ -395,10 +392,6 @@ void coffee_drive_status(const PumpOwner *, coffee_pump_strength_status_t *);
 #endif
 bool coffee_drive_command(PumpOwner *, uint8_t, const coffee_drive_request_t *,
     coffee_drive_effects_t * = nullptr);
-bool coffee_drive_configure(PumpOwner *, uint32_t, const coffee_pump_flow_settings_t *,
-    const coffee_pump_flow_model_t *, const coffee_pump_flow_learning_state_t *, bool *);
-bool coffee_drive_fit(const PumpOwner *, const char *, uint32_t, coffee_pump_flow_shot_fit_t *);
-bool coffee_drive_learn(PumpOwner *, const char *, uint32_t, const coffee_pump_flow_learning_state_t *);
 #ifndef ESP_PLATFORM
 int32_t coffee_drive_receipt(PumpOwner *, uint8_t, coffee_pump_turn_t *, bool = false);
 #endif

@@ -20,6 +20,10 @@ pub(crate) use access::Access;
 pub(crate) mod capture;
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
 pub(crate) mod capture_adapter;
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(crate) mod commands;
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+mod commands_adapter;
 pub(crate) mod decision;
 mod owner;
 pub(crate) use owner::Owner;
@@ -335,7 +339,7 @@ pub(super) extern "C" fn coffee_pump_apply(
     r: &Request,
     settings: Option<&Settings>,
     learning: Option<&Learning>,
-    effects: Option<&mut MaybeUninit<crate::snapshots::DriveEffects>>,
+    effects: Option<&mut crate::snapshots::DriveEffects>,
 ) -> bool {
     let previous = s.desired_generation;
     let accepted = match op {
@@ -396,10 +400,10 @@ pub(super) extern "C" fn coffee_pump_apply(
         _ => false,
     };
     if let Some(out) = effects {
-        out.write(crate::snapshots::DriveEffects {
+        *out = crate::snapshots::DriveEffects {
             notify: (accepted && previous != s.desired_generation) as u8,
             idle_started: (accepted && s.shot_active == 0 && s.idle_apply_pending != 0) as u8,
-        });
+        };
     }
     accepted
 }

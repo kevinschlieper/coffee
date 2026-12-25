@@ -1555,64 +1555,48 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++") or \
             shutil.which("g++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
-        flow_api = extract(source,
-            'extern "C" bool coffee_data_plane_pump_flow_configure(',
-            '\nextern "C" bool coffee_data_plane_steam_water_ready(')
         harness = r'''
-#include "pump_strength_state.hpp"
-#include <assert.h>
-typedef int portMUX_TYPE;
-static portMUX_TYPE s_lock;
-#define portENTER_CRITICAL(lock) ((void)(lock))
-#define portEXIT_CRITICAL(lock) ((void)(lock))
-[[maybe_unused]] static PumpOwner s_pump;
+#include "pump_command_port.hpp"
 static unsigned worker_notifications;
-static void pump_strength_notify_worker() { ++worker_notifications; }
-extern "C" bool coffee_data_plane_pump_flow_configure(
-    bool, uint32_t, uint32_t);
-extern "C" bool coffee_data_plane_pump_flow_configure_settings(
-    const coffee_pump_flow_settings_t *, uint32_t);
-extern "C" bool coffee_data_plane_pump_flow_configure_model(
-    const coffee_pump_flow_settings_t *, const coffee_pump_flow_model_t *,
-    uint32_t);
-extern "C" bool coffee_data_plane_pump_flow_configure_state(
-    const coffee_pump_flow_settings_t *, const coffee_pump_flow_model_t *,
-    const coffee_pump_flow_learning_state_t *, uint32_t);
-''' + flow_api + r'''
+extern "C" void coffee_data_plane_pump_strength_startup_notify() {
+    assert(!pump_locked);
+    ++worker_notifications;
+}
 int main() {
     coffee_pump_strength_init(&s_pump.state);
     coffee_pump_strength_worker_available(&s_pump.state, true, nullptr);
     coffee_pump_flow_settings_t settings = s_pump.state.flow_settings;
     settings.drive_exponent = 1.4f;
     settings.pressure_coefficient_per_bar = 0.4f;
-    assert(coffee_data_plane_pump_flow_configure_settings(&settings, 0));
+    assert(coffee_data_plane_pump_flow_configure_state(&settings, nullptr, nullptr, 0));
     assert(s_pump.state.flow_revision == 1);
     assert(s_pump.state.flow_settings.drive_exponent == 1.4f &&
            s_pump.state.flow_settings.pressure_coefficient_per_bar == 0.4f);
 
     coffee_pump_flow_settings_t invalid = settings;
     invalid.pressure_coefficient_per_bar = 2.1f;
-    assert(!coffee_data_plane_pump_flow_configure_settings(&invalid, 1));
+    assert(!coffee_data_plane_pump_flow_configure_state(&invalid, nullptr, nullptr, 1));
     assert(s_pump.state.flow_revision == 1);
-    assert(!coffee_data_plane_pump_flow_configure_settings(&settings, 0));
+    assert(!coffee_data_plane_pump_flow_configure_state(&settings, nullptr, nullptr, 0));
     assert(s_pump.state.flow_revision == 1);
 
     coffee_pump_flow_model_t model = {};
     model.flow_valid = model.pressure_valid = 1;
     model.flow_cg_s[0] = 123;
     model.pressure_mbar[0] = 456;
-    assert(coffee_data_plane_pump_flow_configure_model(&settings, &model, 1));
+    assert(coffee_data_plane_pump_flow_configure_state(&settings, &model, nullptr, 1));
     assert(s_pump.state.flow_revision == 2 &&
            s_pump.model_revision == 2 &&
            s_pump.model.flow_cg_s[0] == 123 &&
            s_pump.model.pressure_mbar[0] == 456);
     model.pressure_mbar[0] = 12001;
-    assert(!coffee_data_plane_pump_flow_configure_model(&settings, &model, 2));
+    assert(!coffee_data_plane_pump_flow_configure_state(&settings, &model, nullptr, 2));
     assert(s_pump.state.flow_revision == 2 &&
            s_pump.model.pressure_mbar[0] == 456);
 
-    assert(coffee_data_plane_pump_flow_configure(false, 1250, 2));
+    settings.enabled = 0;
+    settings.delay_ms = 1250;
+    assert(coffee_data_plane_pump_flow_configure_state(&settings, nullptr, nullptr, 2));
     assert(!s_pump.state.flow_enabled &&
            s_pump.state.flow_delay_ms == 1250);
     assert(s_pump.state.flow_settings.drive_exponent == 1.4f &&
@@ -1645,7 +1629,8 @@ int main() {
             source_file.write_text(harness, encoding="utf-8")
             built = subprocess.run([
                 compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                "-I", str(NATIVE), str(source_file), *rust_link_args(), "-o", str(executable),
+                "-I", str(NATIVE), "-I", str(ROOT / "tools/native_transport"),
+                str(source_file), *rust_link_args(feature="pump-api-host", discard_unused=True), "-o", str(executable),
             ], cwd=ROOT, text=True, capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             result = subprocess.run([str(executable)], cwd=ROOT, text=True,
@@ -1762,7 +1747,6 @@ int main() {
             '#include "coffee_text.h"',
             extract_function(source, 'extern "C" bool coffee_query_available('),
             extract_function(source, 'extern "C" bool coffee_query_send('),
-            extract_function(source, 'extern "C" bool coffee_data_plane_stop_learning_status('),
             '#include "data_plane_record_queue.inc.hpp"',
             '#include "data_plane_shot_store_events.inc.hpp"',
             extract_function(source, 'extern "C" void coffee_failure_shots('),
@@ -1794,26 +1778,12 @@ int main() {
                     'extern "C" bool coffee_data_plane_brew_input(',
                     'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
             extract_function(source, 'extern "C" bool coffee_data_plane_brew_runtime_snapshot('),
-            extract(source,
-                    'extern "C" void coffee_data_plane_pump_strength_startup_notify(',
-                    'extern "C" bool coffee_data_plane_pump_strength_override('),
+            extract_function(source, 'extern "C" void coffee_data_plane_pump_strength_startup_notify('),
             '#include "data_plane_gicar_parser.inc.hpp"',
             '#include "data_plane_telemetry_cleaning_edges.inc.hpp"',
             '#include "data_plane_gicar_egress.inc.hpp"',
             extract(source, "void process_telemetry_record(",
                     "void process_telemetry_input("),
-            extract(source,
-                    'extern "C" bool coffee_data_plane_pump_strength_override(',
-                    'extern "C" bool coffee_data_plane_pump_strength_reset('),
-            extract(source,
-                    'extern "C" bool coffee_data_plane_pump_strength_reset(',
-                    'extern "C" bool coffee_data_plane_pump_flow_configure('),
-            extract(source,
-                    'extern "C" bool coffee_data_plane_pump_flow_configure(',
-                    'extern "C" bool coffee_data_plane_live_recipe('),
-            extract(source,
-                    'extern "C" bool coffee_data_plane_pump_strength_status(',
-                    '\nextern "C" bool coffee_data_plane_pump_interface_select('),
             extract(source, 'extern "C" bool coffee_storage_read(',
                     'extern "C" uint32_t coffee_storage_stack_free('),
         ))
@@ -1865,6 +1835,12 @@ static coffee_brew_input_t s_brew_input = {};
 static coffee_brew_pump_measurements_t s_brew_pump_measurements = {};
 coffee_pressure_status_t s_pressure_status = {};
 [[maybe_unused]] static PumpOwner s_pump;
+static bool configure_flow(bool enabled, uint16_t delay_ms, uint32_t expected) {
+    auto settings = s_pump.state.flow_settings;
+    settings.enabled = enabled;
+    settings.delay_ms = delay_ms;
+    return coffee_data_plane_pump_flow_configure_state(&settings, nullptr, nullptr, expected);
+}
 static uint32_t s_test_critical_exits = 0U;
 static uint32_t s_test_stale_measurement_exit = 0U;
 static bool s_test_bump_measurement_on_exit = false;
@@ -2105,7 +2081,6 @@ extern "C" bool coffee_uart_preinfusion_stop_request(const char *shot_id,
 }
 extern "C" void coffee_data_plane_preinfusion_stop_failed(const char *,
         uint32_t);
-extern "C" void coffee_uart_startup_prime_cancel(void) {}
 static uint8_t s_random_byte = 1;
 void esp_fill_random(void *buffer, size_t length) {
     memset(buffer, s_random_byte++, length);
@@ -3177,12 +3152,12 @@ static bool live_summary_publication_case(bool flow_enabled_first,
     }
     coffee_pump_strength_startup_calibration_update(&s_pump.state,
         COFFEE_PUMP_STARTUP_CALIBRATION_READY, true, 49, true, 0, nullptr);
-    if (flow_enabled_first && !coffee_data_plane_pump_flow_configure(
+    if (flow_enabled_first && !configure_flow(
             true, 0, s_pump.state.flow_revision)) return false;
     s_pump.model_revision = s_pump.state.flow_revision;
     if (!coffee_data_plane_pump_strength_override(40, nullptr,
             s_pump.state.idle_generation) ||
-        (!flow_enabled_first && !coffee_data_plane_pump_flow_configure(true,
+        (!flow_enabled_first && !configure_flow(true,
             0, s_pump.state.flow_revision)) ||
         !s_pump.state.idle_request_valid ||
         s_pump.state.desired_percent != 40 ||
@@ -3701,7 +3676,7 @@ static bool auto_stop_handoff_publication_case(bool lifecycle_mismatch) {
     }
     coffee_pump_strength_startup_calibration_update(&s_pump.state,
         COFFEE_PUMP_STARTUP_CALIBRATION_READY, true, 49, true, 0, nullptr);
-    if (!coffee_data_plane_pump_flow_configure(
+    if (!configure_flow(
             true, 0, s_pump.state.flow_revision) ||
         !coffee_data_plane_pump_strength_override(40, nullptr,
             s_pump.state.idle_generation)) return false;
@@ -3802,7 +3777,7 @@ static bool auto_stop_handoff_publication_case(bool lifecycle_mismatch) {
     coffee_pump_strength_failure(&s_pump.state, "set_no_ack");
     if (coffee_data_plane_pump_strength_override(55, started.shot_id, 0) ||
         coffee_data_plane_pump_strength_reset(started.shot_id, 0) ||
-        coffee_data_plane_pump_flow_configure(false, 1000,
+        configure_flow(false, 1000,
             s_pump.state.flow_revision)) return false;
 
     if (!parse_gicar_cycle(&state, false, 1400000) ||
@@ -4055,7 +4030,7 @@ static bool flow_handback_publication_case() {
     s_pressure_status.has_filtered_pressure = 1;
     s_pressure_status.filtered_pressure_millibar = 1000;
     coffee_test_pressure(&s_pressure_status);
-    if (!coffee_data_plane_pump_flow_configure(true, 0,
+    if (!configure_flow(true, 0,
             s_pump.state.flow_revision) ||
         !coffee_data_plane_pump_strength_override(40, nullptr,
             s_pump.state.idle_generation) ||
@@ -4278,7 +4253,7 @@ static bool native_preinfusion_flow_case() {
         const auto choice = s_recipes.selected();
         coffee_recipes_select(&choice.recipe, &choice.program);
     }
-    assert(coffee_data_plane_pump_flow_configure(true, 0,
+    assert(configure_flow(true, 0,
         s_pump.state.flow_revision));
     s_control_core = {};
     coffee_control_core_init(&s_control_core);
@@ -4448,7 +4423,7 @@ static bool preinfusion_dataplane_control_composition_case(
         coffee_recipes_select(&choice.recipe, &choice.program);
     }
     if (guard_only) s_pump.state.flow_settings.max_pressure_mbar = 2000;
-    if (!coffee_data_plane_pump_flow_configure(true, 1000,
+    if (!configure_flow(true, 1000,
             s_pump.state.flow_revision)) return false;
     TelemetryState state = {};
     coffee_shot_live_summary_t live = {};
@@ -5099,7 +5074,7 @@ static bool idle_manual_handoff_case(bool replay = false) {
     coffee_recipes_select(&recipe, &program);
     coffee_pump_strength_startup_calibration_update(&s_pump.state,
         COFFEE_PUMP_STARTUP_CALIBRATION_READY, true, 49, true, 0, nullptr);
-    if (!coffee_data_plane_pump_flow_configure(true, 0,
+    if (!configure_flow(true, 0,
             s_pump.state.flow_revision) ||
         !coffee_data_plane_pump_strength_override(43, nullptr,
             s_pump.state.idle_generation)) return false;

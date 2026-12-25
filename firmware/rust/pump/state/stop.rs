@@ -2,17 +2,19 @@
 //! both outputs are off. Admission, cancellation and commands all use the
 //! same locked pump owner. Telemetry gets a detached view.
 #![forbid(unsafe_code)]
-use super::{Id, owner::Owner};
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+use super::Id;
+use super::owner::Owner;
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+use crate::{brew::input::CLEANING, snapshots::DriveStop};
 use crate::{
-    brew::{
-        input::{CLEANING, fresh},
-        recipes::Recipes,
-    },
+    brew::{input::fresh, recipes::Recipes},
     recorder::{constants::LIVE_MACHINE, same_id},
-    snapshots::{DriveRun, DriveStop, DriveTelemetry, Live, Signals},
+    snapshots::{DriveRun, DriveTelemetry, Live, Signals},
 };
 
 impl Owner {
+    #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
     pub(super) fn admit(
         &mut self,
         shot: &Id,
@@ -45,6 +47,7 @@ impl Owner {
         true
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
     pub(super) fn cancel(&mut self, shot: &Id, owner: u32, generation: u32, epoch: u32) -> bool {
         if self.stop.pending == 0
             || self.stop.owner_id != owner

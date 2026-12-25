@@ -19,6 +19,12 @@ unsafe extern "C" {
     pub(super) safe fn epoch() -> u32;
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_uart_startup_prime_cancel() {
+    super::brew::cancel_prime();
+}
+
 pub(super) fn locked<T>(publish: bool, action: impl FnOnce(&mut Core) -> T) -> Option<T> {
     // SAFETY: take returns the unique live core only on success. Its
     // borrow ends before give publishes the mask and releases the lock.

@@ -175,6 +175,16 @@ impl StopInput {
 }
 
 impl Observations {
+    pub(crate) fn drive_run(&self) -> crate::snapshots::DriveRun {
+        crate::snapshots::DriveRun {
+            generation: self.cache.run_generation,
+            epoch: self.cache.lifecycle_epoch,
+            active: self.cache.run_active,
+            timer: self.input.timer_state,
+            ..crate::snapshots::DriveRun::EMPTY
+        }
+    }
+
     pub(crate) fn signals(&self) -> Signals {
         self.input
     }

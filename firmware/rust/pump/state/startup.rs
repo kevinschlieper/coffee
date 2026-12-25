@@ -26,6 +26,9 @@ impl Owner {
     }
 
     pub(super) fn worker_created(&mut self, created: bool) -> bool {
+        // A task can exist before a successful first connection. Only
+        // reject interface changes when there is no consumer for them.
+        self.worker_created = created.into();
         if !created {
             self.drive.worker(false, b"task_create");
             return false;

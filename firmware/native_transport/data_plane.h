@@ -810,7 +810,6 @@ void coffee_panel_power(bool awake);
 bool coffee_wake_take_locked(uint64_t *deadline);
 #endif
 void coffee_learning_read_locked(coffee_temperature_learning_runtime_status_t *);
-void coffee_stop_read_locked(coffee_stop_learning_runtime_status_t *);
 }
 #endif
 
@@ -1016,27 +1015,15 @@ void coffee_data_plane_pump_strength_startup_notify(void);
 bool coffee_data_plane_pump_strength_override(
     uint32_t percent, const char *expected_shot_id,
     uint32_t expected_idle_generation);
+void coffee_data_plane_preinfusion_stop_failed(
+    const char *shot_id, uint32_t generation);
 bool coffee_data_plane_pump_strength_auto_stop_admit(
     const char *shot_id, uint32_t owner_id, uint32_t run_generation,
     uint32_t lifecycle_epoch, uint64_t admitted_us);
-bool coffee_data_plane_pump_strength_auto_stop_cancel(
-    const char *shot_id, uint32_t owner_id, uint32_t run_generation,
-    uint32_t lifecycle_epoch);
 bool coffee_data_plane_pump_strength_reset(
     const char *expected_shot_id, uint32_t expected_idle_generation);
 bool coffee_data_plane_steam_water_ready(void);
 /* Temporarily set the existing pump-strength owner to 100% for ready flush. */
-bool coffee_data_plane_brew_flush_override(bool active);
-void coffee_data_plane_release_pump_control(void);
-bool coffee_data_plane_pump_flow_configure(
-    bool enabled, uint32_t delay_ms, uint32_t expected_revision);
-bool coffee_data_plane_pump_flow_configure_settings(
-    const coffee_pump_flow_settings_t *settings,
-    uint32_t expected_revision);
-bool coffee_data_plane_pump_flow_configure_model(
-    const coffee_pump_flow_settings_t *settings,
-    const coffee_pump_flow_model_t *model,
-    uint32_t expected_revision);
 bool coffee_data_plane_pump_flow_configure_state(
     const coffee_pump_flow_settings_t *settings,
     const coffee_pump_flow_model_t *model,

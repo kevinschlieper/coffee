@@ -48,10 +48,7 @@ extern "C" fn coffee_observe_projection(owner: &Observations, live: &Live, view:
 
 #[unsafe(no_mangle)]
 extern "C" fn coffee_observe_drive(owner: &Observations, run: &mut DriveRun) {
-    run.generation = owner.cache.run_generation;
-    run.epoch = owner.cache.lifecycle_epoch;
-    run.active = owner.cache.run_active;
-    run.timer = owner.input.timer_state;
+    *run = owner.drive_run();
 }
 
 #[unsafe(no_mangle)]

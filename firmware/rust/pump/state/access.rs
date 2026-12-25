@@ -47,6 +47,17 @@ impl Access {
         unsafe { &self.owner.as_ref().drive }
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+    pub(super) fn pending_interface(&mut self) {
+        // SAFETY: the same lock protects the link and its pending command.
+        unsafe { super::port::readings::pending_locked() }
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+    pub(super) fn pump_status(&self, out: &mut MaybeUninit<crate::snapshots::PumpStatus>) {
+        unsafe { owner::status_locked(self.owner.as_ref(), out) };
+    }
+
     pub(crate) fn enter() -> Self {
         let mut slot = MaybeUninit::uninit();
         unsafe {

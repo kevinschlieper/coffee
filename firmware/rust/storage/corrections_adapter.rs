@@ -2,11 +2,13 @@
 //! _locked bindings are called under the existing data-plane lock.
 //! Inputs are detached C records, never Python objects.
 use super::corrections::Corrections;
+use crate::snapshots::Learning;
 #[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
 use crate::snapshots::StopLearning;
+#[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
+use crate::snapshots::StopStatus;
 #[cfg(any(feature = "delivery-host", target_arch = "xtensa"))]
 use crate::snapshots::TemperatureLearning;
-use crate::snapshots::{Learning, StopStatus};
 #[cfg(any(feature = "delivery-host", target_arch = "xtensa"))]
 use core::ffi::CStr;
 use core::{cell::UnsafeCell, mem::MaybeUninit};
@@ -41,13 +43,18 @@ unsafe extern "C" fn coffee_learning_read_locked(out: &mut MaybeUninit<Learning>
     }
 }
 
+#[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_stop_read_locked(out: &mut MaybeUninit<StopStatus>) {
-    unsafe {
-        held(|s| {
-            out.write(s.stop);
-        })
-    }
+extern "C" fn coffee_data_plane_stop_learning_status(
+    out: Option<&mut MaybeUninit<StopStatus>>,
+) -> bool {
+    let Some(out) = out else {
+        return false;
+    };
+    locked(|s| {
+        out.write(s.stop);
+    });
+    true
 }
 
 #[cfg(any(feature = "delivery-host", target_arch = "xtensa"))]

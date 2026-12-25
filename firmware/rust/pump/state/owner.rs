@@ -15,6 +15,7 @@ pub(crate) struct Owner {
     pub(super) completed: Id,
     pub(super) initialized: u8,
     pub(super) telemetry_ready: u8,
+    pub(super) worker_created: u8,
     pub(super) revision: u32,
     pub(super) model_revision: u32,
     pub(super) generation: u32,
@@ -89,8 +90,8 @@ extern "C" fn coffee_drive_state(owner: &Owner) -> &State {
     &owner.drive
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_drive_status_locked(owner: &Owner, out: &mut MaybeUninit<PumpStatus>) {
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(super) unsafe fn status_locked(owner: &Owner, out: &mut MaybeUninit<PumpStatus>) {
     coffee_drive_status(owner, out);
     // SAFETY: projection has fully initialized the output. The same
     // lock covers the drive and the last published hardware reading.
@@ -112,16 +113,16 @@ extern "C" fn coffee_drive_status(owner: &Owner, dest: &mut MaybeUninit<PumpStat
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_drive_command(
+pub(super) extern "C" fn coffee_drive_command(
     owner: &mut Owner,
     command: u8,
     request: &Request,
-    effects: Option<&mut MaybeUninit<DriveEffects>>,
+    effects: Option<&mut DriveEffects>,
 ) -> bool {
     if owner.stop.pending != 0 && matches!(command, op::OVERRIDE | op::RESET | op::QUEUE_INTERFACE)
     {
         if let Some(effects) = effects {
-            effects.write(DriveEffects::EMPTY);
+            *effects = DriveEffects::EMPTY;
         }
         return false;
     }
@@ -142,8 +143,8 @@ extern "C" fn coffee_drive_command(
     accepted
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_configure(
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(super) fn configure(
     owner: &mut Owner,
     expected: u32,
     settings: &Settings,
@@ -155,7 +156,7 @@ extern "C" fn coffee_drive_configure(
         *notify = false;
         return false;
     }
-    let accepted = shot::coffee_pump_configure(
+    let accepted = shot::configure(
         &mut owner.drive,
         &mut owner.model,
         &mut owner.prior,
@@ -172,13 +173,8 @@ extern "C" fn coffee_drive_configure(
     accepted
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_fit(
-    owner: &Owner,
-    id: &Id,
-    revision: u32,
-    out: &mut MaybeUninit<Fit>,
-) -> bool {
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(super) fn fit(owner: &Owner, id: &Id, revision: u32, out: &mut MaybeUninit<Fit>) -> bool {
     if revision != owner.revision || !decision::same(&owner.completed, id) {
         return false;
     }
@@ -186,13 +182,8 @@ extern "C" fn coffee_drive_fit(
     true
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_learn(
-    owner: &mut Owner,
-    id: &Id,
-    revision: u32,
-    learning: &Learning,
-) -> bool {
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(super) fn learn(owner: &mut Owner, id: &Id, revision: u32, learning: &Learning) -> bool {
     if owner.drive.shot_active != 0
         || revision != owner.revision
         || !decision::same(&owner.completed, id)
@@ -214,29 +205,6 @@ extern "C" fn coffee_drive_receipt(
     idle: bool,
 ) -> i32 {
     receipts::coffee_pump_receipt(&mut owner.drive, op, turn, idle)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_admit(
-    owner: &mut Owner,
-    shot: &Id,
-    stop: &DriveStop,
-    live: &Live,
-    run: &DriveRun,
-    now: u64,
-) -> bool {
-    owner.admit(shot, stop, live, run, now)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_cancel(
-    owner: &mut Owner,
-    shot: &Id,
-    id: u32,
-    generation: u32,
-    epoch: u32,
-) -> bool {
-    owner.cancel(shot, id, generation, epoch)
 }
 
 #[unsafe(no_mangle)]

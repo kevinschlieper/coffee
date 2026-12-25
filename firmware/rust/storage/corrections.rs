@@ -1,15 +1,16 @@
 //! One projection of the two learning records, protected by the data-plane
 //! lock. Multiple queued updates can contribute to one pending flag.
 #![forbid(unsafe_code)]
-#[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
-use crate::snapshots::StopLearning;
+use crate::snapshots::Learning;
 #[cfg(any(feature = "delivery-host", target_arch = "xtensa"))]
 use crate::snapshots::TemperatureLearning;
-use crate::snapshots::{Learning, StopStatus};
+#[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
+use crate::snapshots::{StopLearning, StopStatus};
 #[cfg(any(feature = "delivery-host", target_arch = "xtensa"))]
 use core::ffi::CStr;
 
 pub(crate) struct Corrections {
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
     pub(super) stop: StopStatus,
     pub(super) thermal: Learning,
     #[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
@@ -32,6 +33,7 @@ fn text(out: &mut [u8; 128], error: Option<&CStr>) {
 
 impl Corrections {
     pub(super) const EMPTY: Self = Self {
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
         stop: StopStatus::EMPTY,
         thermal: Learning {
             reset_epoch: 1,

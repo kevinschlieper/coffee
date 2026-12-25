@@ -37,6 +37,7 @@ mod client;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 mod client_adapter;
 mod control;
+mod id_adapter;
 mod job_adapter;
 mod jobs;
 

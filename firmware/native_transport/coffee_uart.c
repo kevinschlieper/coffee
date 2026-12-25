@@ -51,11 +51,6 @@ extern void coffee_data_plane_set_identity(const char *runtime_id,
                                             const char *transport_revision);
 #include "uart_history.h"
 extern bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id);
-extern bool coffee_data_plane_pump_strength_auto_stop_admit(
-    const char *shot_id, uint32_t owner_id, uint32_t run_generation,
-    uint32_t lifecycle_epoch, uint64_t admitted_us);
-extern void coffee_data_plane_preinfusion_stop_failed(
-    const char *shot_id, uint32_t generation);
 extern bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot);
 extern bool coffee_data_plane_machine_events(
     uint32_t after_sequence, uint8_t limit,

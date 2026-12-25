@@ -501,13 +501,6 @@ class NativeCoreTests(unittest.TestCase):
         compiler = shutil.which("c++") or shutil.which("clang++") or \
             shutil.which("g++")
         self.assertIsNotNone(compiler)
-        data_plane = read_native_source("data_plane.cpp")
-        start = data_plane.index(
-            'extern "C" bool coffee_data_plane_pump_interface_select(')
-        end = data_plane.index(
-            '\nextern "C" void coffee_data_plane_pump_strength_startup_notify(',
-            start)
-        production_api = data_plane[start:end]
         witness = r'''
 #include "data_plane.h"
 #include "coffee_text.h"
@@ -517,17 +510,13 @@ class NativeCoreTests(unittest.TestCase):
 #include <cstdint>
 #include "pump_strength_state.hpp"
 
-coffee_data_plane_status_t s_status = {};
-BrewObservationOwner s_brew_observations = {};
-static void *s_pump_strength_task = reinterpret_cast<void *>(1);
-static int s_lock = 0;
-static int worker_notifications = 0;
-[[maybe_unused]] static PumpOwner s_pump;
+#include "pump_command_port.hpp"
+static unsigned worker_notifications;
 static coffee_pump_link_status_t s_pump_link_status = {};
-
-#define portENTER_CRITICAL(lock) ((void)(lock))
-#define portEXIT_CRITICAL(lock) ((void)(lock))
-void pump_strength_notify_worker() { ++worker_notifications; }
+extern "C" void coffee_data_plane_pump_strength_startup_notify() {
+    assert(!pump_locked);
+    ++worker_notifications;
+}
 
 '''
         main = r'''
@@ -546,6 +535,9 @@ int main() {
     s_pump_link_status.i2c_address_probe_result = 0x105;
     coffee_test_pump_link(&s_pump_link_status, true);
     const uint32_t idle_generation = s_pump.state.idle_generation;
+    assert(!coffee_data_plane_pump_interface_select(COFFEE_PUMP_INTERFACE_I2C, idle_generation));
+    assert(!worker_notifications);
+    (void)coffee_drive_worker_created(&s_pump, true);
 
     assert(coffee_data_plane_pump_interface_select(
         COFFEE_PUMP_INTERFACE_I2C, idle_generation));
@@ -584,7 +576,7 @@ int main() {
     assert(!coffee_data_plane_pump_interface_select(
         COFFEE_PUMP_INTERFACE_I2C, idle_generation));
     s_pump.stop.pending = 0;
-    s_pump_strength_task = nullptr;
+    (void)coffee_drive_worker_created(&s_pump, false);
     assert(!coffee_data_plane_pump_interface_select(
         COFFEE_PUMP_INTERFACE_I2C, idle_generation));
     assert(worker_notifications == 1);
@@ -594,12 +586,12 @@ int main() {
         with tempfile.TemporaryDirectory(prefix="coffee-pump-interface-api-") as directory:
             witness_path = Path(directory) / "pump_interface_api.cpp"
             binary = Path(directory) / "pump_interface_api"
-            witness_path.write_text(witness +
-                                    production_api + main,
+            witness_path.write_text(witness + main,
                                     encoding="utf-8")
             built = subprocess.run([
                 compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                "-I", str(CORE_DIR), str(witness_path), *rust_link_args(), "-o", str(binary),
+                "-I", str(CORE_DIR), "-I", str(ROOT / "tools/native_transport"),
+                str(witness_path), *rust_link_args(feature="pump-api-host", discard_unused=True), "-o", str(binary),
             ], text=True, capture_output=True, check=False, timeout=120)
             self.assertEqual(built.returncode, 0,
                              built.stdout + built.stderr)
@@ -4400,21 +4392,17 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         uart = read_native_source((CORE_DIR / "coffee_uart.c"))
-        data = read_native_source("data_plane.cpp")
         frame_io = extract_function(uart, "int coffee_uart_frame_io(")
-        steam_ready = extract_function(data, 'extern "C" bool coffee_data_plane_steam_water_ready(')
         template = ROOT / "tools/native_transport/test_steam_water_forwarding.cpp"
         witness = template.read_text(encoding="utf-8")
-        for marker, body in (("/* INSERT_FRAME_IO */", frame_io),
-                             ("/* INSERT_DATA_PLANE */", steam_ready)):
-            self.assertEqual(witness.count(marker), 1)
-            witness = witness.replace(marker, body)
+        self.assertEqual(witness.count("/* INSERT_FRAME_IO */"), 1)
+        witness = witness.replace("/* INSERT_FRAME_IO */", frame_io)
         with tempfile.TemporaryDirectory(prefix="coffee-steam-forwarding-") as directory:
             path = Path(directory) / "steam_forwarding.cpp"
             binary = Path(directory) / "steam_forwarding"
             path.write_text(witness, encoding="utf-8")
             built = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra",
-                "-Werror", "-Wno-missing-field-initializers", "-I", str(CORE_DIR), "-I", str(template.parent), str(path), *rust_link_args(),
+                "-Werror", "-Wno-missing-field-initializers", "-I", str(CORE_DIR), "-I", str(template.parent), str(path), *rust_link_args(feature="pump-api-host", discard_unused=True),
                 "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], text=True, capture_output=True)

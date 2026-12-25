@@ -327,26 +327,27 @@ def build_dimmer(binary, root, archive=None, reference=False):
                    check=True)
 
 
-def compare_pump(base, archive):
+def compare_pump(base):
     outputs = []
     for label, root in (("original", base), ("rust", ROOT)):
         binary = base / ("decisions-" + label)
         native = root / "firmware/native_transport"
-        args = ["-DREFERENCE"] if root == base else [archive]
-        # Exercise the production publisher and calibration admission with
-        # the same state each completed transaction exposes to the UI.
-        publication = (native / "data_plane.cpp").read_text()
-        commands = (native / "data_plane_pump_flow_api.inc.hpp").read_text()
-        (base / "pump_publication.inc").write_text(
-            (publication[publication.index("void pump_strength_copy_status("):
-                         publication.index("void pump_strength_notify_worker(")]
-             if root == base else "") +
-            commands[commands.index('extern "C" bool coffee_data_plane_pump_flow_configure_state('):
-                     commands.index('extern "C" bool coffee_data_plane_pump_flow_shot_fit(')])
+        # Exercise the same admission and publication observed by the UI.
+        if root == base:
+            args = ["-DREFERENCE"]
+            publication = (native / "data_plane.cpp").read_text()
+            commands = (native / "data_plane_pump_flow_api.inc.hpp").read_text()
+            (base / "pump_publication.inc").write_text(
+                publication[publication.index("void pump_strength_copy_status("):
+                            publication.index("void pump_strength_notify_worker(")] +
+                commands[commands.index('extern "C" bool coffee_data_plane_pump_flow_configure_state('):
+                         commands.index('extern "C" bool coffee_data_plane_pump_flow_shot_fit(')])
+        else:
+            args = rust_link_args(feature="pump-api-host", discard_unused=True)
         subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                         "-O2", "-ffp-contract=off", "-I", native, "-I", base,
                         ROOT / "tools/native_transport/compare_pump_transaction.cpp",
-                        native / "brew_pump_decision.cpp", *args, "-lm", "-o", binary],
+                        native / "brew_pump_decision.cpp", *args, *(["-lm"] if root == base else []), "-o", binary],
                        check=True)
         outputs.append(subprocess.check_output([binary], timeout=30).splitlines())
     for count, (old, new) in enumerate(zip(*outputs, strict=True), 1):
@@ -480,7 +481,7 @@ def run():
         base = reference_tree(work)
         compare_brew_turns(base)
         compare_dimmer(base, archive)
-        compare_pump(base, archive)
+        compare_pump(base)
         compare_responses(work, base, archive)
         compare_admission(work, base)
         compare_calendar(work, flags, archive)

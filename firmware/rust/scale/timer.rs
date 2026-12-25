@@ -128,21 +128,7 @@ impl Event {
     }
 }
 
-// Read only through the terminating byte. Some C callers pass a short string.
-unsafe fn shot_id(ptr: *const u8) -> Option<Id> {
-    if ptr.is_null() {
-        return None;
-    }
-    let mut id = [0; 33];
-    for (i, dst) in id.iter_mut().enumerate() {
-        let byte = unsafe { *ptr.add(i) };
-        if byte == 0 {
-            return (i != 0).then_some(id);
-        }
-        *dst = byte;
-    }
-    None
-}
+use crate::id_adapter::shot_id;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_bookoo_timer_phase_observe(

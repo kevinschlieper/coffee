@@ -67,7 +67,6 @@ DATA_PLANE_OWNER_FILES = {
         "data_plane_brew_pump_observations.inc.hpp",
         "data_plane_pump_live_projection.inc.hpp",
         "data_plane_pump_owner.inc.hpp",
-        "data_plane_pump_flow_api.inc.hpp",
     ),
     "flow": (
         "data_plane_telemetry_state.inc.hpp",
@@ -76,7 +75,6 @@ DATA_PLANE_OWNER_FILES = {
         "data_plane_telemetry_queue_drops.inc.hpp",
         "data_plane_pump_live_projection.inc.hpp",
         "data_plane_pump_owner.inc.hpp",
-        "data_plane_pump_flow_api.inc.hpp",
     ),
     "core": ("data_plane.cpp", "data_plane_startup.inc.hpp"),
 }

@@ -47,11 +47,15 @@ unsafe extern "C" {
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_brew_runtime_start"]
     pub(crate) safe fn start_brew(task_create_failed: &mut bool) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_data_plane_release_pump_control"]
     pub(crate) safe fn release();
     #[link_name = "coffee_signal_settle"]
     pub(crate) safe fn settle(mask: u8) -> bool;
 }
+
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use crate::pump::state::commands::release;
 
 pub(crate) fn locked<T>(op: impl FnOnce(&mut Client) -> T) -> T {
     // SAFETY: all readers use the same state lock and no borrow escapes.

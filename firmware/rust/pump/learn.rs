@@ -101,6 +101,7 @@ impl Learning {
             && det >= -0.00001
             && self.evidence.iter().all(|v| (-32.0..=0.0001).contains(v))
     }
+    #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
     pub(super) fn revise(&mut self, old: &Settings, new: &Settings) {
         if !self.valid() {
             // Fixed-size numeric state. Drop stale statistics before installing

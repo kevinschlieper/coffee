@@ -3,6 +3,11 @@
 use super::*;
 #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
 pub(super) use crate::brew::recipes::delivery::brew_lifecycle;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) use crate::pump::state::commands::{
+    admit as pump_strength_auto_stop_admit, cancel as pump_strength_auto_stop_cancel,
+    flush as brew_flush_override,
+};
 use core::{
     cell::UnsafeCell,
     ffi::c_void,
@@ -20,6 +25,7 @@ pub(super) fn with_events<T>(cursor: u32, read: impl FnOnce(&Batch) -> T) -> Opt
 
 #[cfg(not(any(target_arch = "xtensa", feature = "signal-host")))]
 type Session = [u8; 64];
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 type Shot = [u8; 33];
 
 unsafe extern "C" {
@@ -96,6 +102,7 @@ unsafe extern "C" {
     pub(super) safe fn brew_request_snapshot(dest: &mut Request);
     #[link_name = "coffee_data_plane_brew_input"]
     pub(super) safe fn brew_input(dest: &mut Signals) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_data_plane_brew_flush_override"]
     pub(super) safe fn brew_flush_override(active: bool) -> bool;
     #[cfg(not(any(target_arch = "xtensa", feature = "lifecycle-host")))]
@@ -107,6 +114,7 @@ unsafe extern "C" {
         close: u8,
         reason: Option<&[u8; 64]>,
     ) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_data_plane_pump_strength_auto_stop_admit"]
     pub(super) safe fn pump_strength_auto_stop_admit(
         shot: &Shot,
@@ -115,6 +123,7 @@ unsafe extern "C" {
         epoch: u32,
         at: u64,
     ) -> bool;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_data_plane_pump_strength_auto_stop_cancel"]
     pub(super) safe fn pump_strength_auto_stop_cancel(
         shot: &Shot,

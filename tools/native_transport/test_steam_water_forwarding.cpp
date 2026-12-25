@@ -18,9 +18,8 @@ extern "C" {
 static uint64_t s_now = 3000000;
 static int s_lock;
 static bool s_mutex;
-static BrewObservationOwner s_brew_observations = {};
+#include "pump_command_port.hpp"
 static coffee_brew_input_t s_brew_input = {};
-[[maybe_unused]] static PumpOwner s_pump;
 static coffee_control_core_t s_core;
 static struct { void *control_lock; coffee_control_request_ledger_t control_ledger; } coffee_uart;
 #define COFFEE_CONTROL_CORE s_core
@@ -31,9 +30,7 @@ static struct { void *control_lock; coffee_control_request_ledger_t control_ledg
 static int xSemaphoreTake(void *, unsigned) { assert(!s_mutex); s_mutex=true; return pdTRUE; }
 static void xSemaphoreGive(void *) { assert(s_mutex); s_mutex=false; }
 static uint64_t esp_timer_get_time() { return s_now; }
-static uint64_t now_us() { return s_now; }
-extern "C" void coffee_data_plane_preinfusion_stop_failed(const char *,
-        uint32_t) {}
+extern "C" uint64_t coffee_slot_clock() { return s_now; }
 static void control_sync_owned_mask_locked() {
     assert(s_mutex);
     coffee_control_publish_routes(&s_core, [](bool) { assert(s_mutex); });
@@ -43,7 +40,6 @@ static void control_sync_owned_mask() {
     control_sync_owned_mask_locked();
     xSemaphoreGive(coffee_uart.control_lock);
 }
-/* INSERT_DATA_PLANE */
 
 static std::vector<uint8_t> s_sent;
 static unsigned s_frames;

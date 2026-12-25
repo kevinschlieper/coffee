@@ -201,8 +201,8 @@ impl State {
 
 // Check the ten calibration points and the learning evidence before the
 // publisher takes the lock. A disabled model may have either curve missing.
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_pump_calibration_valid(
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(super) fn calibration_valid(
     settings: Option<&Settings>,
     model: Option<&crate::pump::Model>,
     learning: Option<&Learning>,
@@ -229,7 +229,8 @@ pub(super) extern "C" fn coffee_pump_calibration_valid(
 
 // The immutable inputs are borrowed by the caller through validation and
 // publication. Recheck the live revision and publish all changes together.
-pub(super) extern "C" fn coffee_pump_configure(
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(super) fn configure(
     state: &mut State,
     calibration: &mut crate::pump::Model,
     prior: &mut Learning,

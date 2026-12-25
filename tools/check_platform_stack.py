@@ -104,7 +104,12 @@ LAUNCHERS = {f"coffee_start_{operation}": f"coffee_{worker}_task" for operation,
     ("storage", "storage"), ("reader", "telemetry"), ("touch", "touch"),
     ("display", "display"), ("pump", "pump"),
 )}
-CLIENTS = {"coffee_data_plane_machine_events", "coffee_data_plane_pressure_status", "coffee_data_plane_start_error", "coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
+PUMP_CLIENTS = {"coffee_data_plane_pump_strength_status", "coffee_data_plane_pump_interface_select",
+                "coffee_data_plane_pump_strength_override", "coffee_data_plane_pump_strength_reset",
+                "coffee_data_plane_pump_flow_configure_state", "coffee_data_plane_pump_flow_shot_fit",
+                "coffee_data_plane_pump_flow_learning_commit", "coffee_data_plane_selected_recipe",
+                "coffee_data_plane_live_recipe"}
+CLIENTS = {*PUMP_CLIENTS, "coffee_data_plane_stop_learning_status", "coffee_data_plane_machine_events", "coffee_data_plane_pressure_status", "coffee_data_plane_start_error", "coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
            "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
            "coffee_uart_copy_current_stop_input",
            "coffee_data_plane_control_owner_wait", "coffee_data_plane_control_owner_wake",
@@ -504,6 +509,8 @@ def verify(rust):
     for name, required in (
             (PREPARE_ROWS, {"coffee_slot_lock", "coffee_slot_alloc", "coffee_slot_free"}),
             (ROLLBACK_ROWS, {"coffee_slot_lock", "coffee_slot_free"}),
+            *((name, {"coffee_brew_enter", "coffee_brew_leave"}) for name in sorted(PUMP_CLIENTS)),
+            ("coffee_data_plane_stop_learning_status", {"coffee_slot_lock"}),
             ("coffee_data_plane_machine_events", {"coffee_slot_lock"}),
             ("coffee_data_plane_pressure_status", {"coffee_slot_lock", "coffee_slot_clock"}),
             ("coffee_data_plane_start_error", {"coffee_slot_lock"}),
@@ -614,7 +621,7 @@ def verify(rust):
             ("coffee_machine_detach", {"coffee::brew::runtime::mail::revoke",
              "coffee::brew::runtime::mail::command", "coffee_brew_has_task", "coffee_brew_try_lock",
              "coffee_brew_unlock", "coffee_brew_pause", "coffee_signal_settle", "coffee_signal_take",
-             "coffee_signal_give", "coffee_workspace_ledger", "coffee_data_plane_release_pump_control"})):
+             "coffee_signal_give", "coffee_workspace_ledger", "coffee::pump::state::commands::release"})):
         callers = reachable([roots[name]["address"]])
         required = actions | {"coffee_uart_lock_state", "coffee_workspace_booted",
                               "coffee_workspace_bind", "coffee_data_plane_stop_input_run_invalidate"}

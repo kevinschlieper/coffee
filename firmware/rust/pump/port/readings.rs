@@ -61,8 +61,8 @@ pub(super) fn sample(status: &Status, event: Option<&Event>) {
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_pump_link_pending_locked() {
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(in crate::pump) unsafe fn pending_locked() {
     unsafe { with_link(super::dimmer::pending) }
 }
 

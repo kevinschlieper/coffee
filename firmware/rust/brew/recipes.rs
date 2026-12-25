@@ -228,6 +228,15 @@ impl Recipes {
         (self.status.live_valid != 0).then_some(&self.live.recipe)
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+    pub(crate) fn selected(&self) -> &Recipe {
+        &self.selected.recipe
+    }
+
+    pub(crate) fn finish_request(&mut self) {
+        self.status.request.valid = 0;
+    }
+
     pub(crate) fn status(&self) -> &RecipeStatus {
         &self.status
     }
@@ -420,7 +429,7 @@ impl Recipes {
 
     pub(super) fn update(&mut self, op: u8) -> bool {
         match op {
-            FINISH => self.status.request.valid = 0,
+            FINISH => self.finish_request(),
             CLEAR_LIVE => {
                 if self.status.live_valid != 0 {
                     self.status.live_valid = 0;
