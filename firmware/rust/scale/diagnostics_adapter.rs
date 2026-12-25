@@ -1,21 +1,21 @@
 //! All shared access requires the existing NimBLE owner_mux. The VM only
 //! receives detached copies and never holds the lock while sorting.
 use super::diagnostics::{self, Event, History, Receive, Snapshot, Status};
-use core::{cell::UnsafeCell, ffi::c_char, mem::MaybeUninit};
+use core::{ffi::c_char, mem::MaybeUninit};
 
-struct State {
+pub(super) struct State {
     history: History,
     receive: Receive,
 }
-struct Shared(UnsafeCell<State>);
-// SAFETY: every reader and writer holds owner_mux for the entire borrow.
-unsafe impl Sync for Shared {}
-// SAFETY: the empty ring and counters consist only of integers, flags and
-// opaque union bytes. Zero means no pending termination or recorded event.
-static STATE: Shared = Shared(UnsafeCell::new(unsafe { core::mem::zeroed() }));
+impl State {
+    // SAFETY: the empty ring and counters consist only of integers, flags and
+    // opaque union bytes. Zero means no pending termination or recorded event.
+    pub(super) const EMPTY: Self = unsafe { core::mem::zeroed() };
+}
 
 unsafe fn locked<T>(f: impl FnOnce(&mut State) -> T) -> T {
-    f(unsafe { &mut *STATE.0.get() })
+    // SAFETY: the caller holds owner_mux for the entire borrow.
+    unsafe { super::lifecycle_adapter::borrowed(|radio| f(&mut radio.diagnostics)) }
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -58,12 +58,9 @@ extern "C" fn coffee_scale_link_event(event: &mut Event) {
     }
     // NimBLE takes its own lock. Never hold owner_mux across the lookup.
     if event.receive(|e| manager(|o| e.current(o)), |e| coffee_scale_actual(e)) {
-        manager(|owner| {
-            if event.current(owner) {
-                // SAFETY: the same lock protects identity and history.
-                unsafe {
-                    locked(|state| state.history.record(*event));
-                }
+        super::lifecycle_adapter::access(|radio| {
+            if event.current(&radio.lifecycle) {
+                radio.diagnostics.history.record(*event);
             }
         });
     }
@@ -74,21 +71,16 @@ extern "C" fn coffee_scale_link_event(event: &mut Event) {
     feature = "scale-host"
 ))]
 pub(super) fn terminated(turn: &crate::snapshots::RadioTurn, origin: u8, status: i32) {
-    super::lifecycle_adapter::manager(|_| {
-        // SAFETY: history shares the lifecycle lock. Retain the identity
-        // from the request even if a callback already changed the link.
-        unsafe {
-            locked(|state| {
-                state.history.terminate(
-                    turn.now_us,
-                    turn.link.connection,
-                    turn.link.generation,
-                    origin,
-                    turn.terminate_reason,
-                    status,
-                )
-            })
-        }
+    // Retain the identity from the request even if a callback already changed the link.
+    super::lifecycle_adapter::access(|radio| {
+        radio.diagnostics.history.terminate(
+            turn.now_us,
+            turn.link.connection,
+            turn.link.generation,
+            origin,
+            turn.terminate_reason,
+            status,
+        )
     });
 }
 
@@ -120,17 +112,19 @@ unsafe extern "C" fn coffee_scale_link_diag_record_termination(
     all(target_arch = "xtensa", feature = "ble-diagnostics"),
     feature = "scale-host"
 ))]
-pub(super) unsafe fn complete(kind: u8, link: &crate::snapshots::RadioLink) {
-    unsafe {
-        locked(|s| {
-            s.history.complete(
-                kind,
-                link.received_us,
-                link.connection,
-                link.generation,
-                link.status,
-            )
-        })
+impl State {
+    pub(super) fn complete(&mut self, kind: u8, link: &crate::snapshots::RadioLink) {
+        self.history.complete(
+            kind,
+            link.received_us,
+            link.connection,
+            link.generation,
+            link.status,
+        )
+    }
+
+    pub(super) fn summary(&self) -> (Receive, Status) {
+        (self.receive, self.history.view.status)
     }
 }
 
@@ -164,15 +158,6 @@ unsafe extern "C" fn coffee_scale_link_diag_record_termination_failure(
                 .complete(diagnostics::FAILURE, time, handle, generation, status)
         })
     }
-}
-
-#[cfg(any(
-    all(target_arch = "xtensa", feature = "ble-diagnostics"),
-    feature = "scale-host"
-))]
-pub(super) unsafe fn summary() -> (Receive, Status) {
-    // SAFETY: caller holds owner_mux. Copy only counters and ring metadata.
-    unsafe { locked(|state| (state.receive, state.history.view.status)) }
 }
 
 #[cfg(not(target_arch = "xtensa"))]

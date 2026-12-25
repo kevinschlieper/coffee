@@ -28,10 +28,7 @@ pub(super) fn timer<T>(f: impl FnOnce(&Owner, &mut timer::Owner, &mut timer::Que
 
 #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
 pub(super) fn trace<T>(f: impl FnOnce(&mut Owner, &mut super::trace::Trace) -> T) -> T {
-    // SAFETY: the trace metadata and lifecycle share owner_mux.
-    super::lifecycle_adapter::manager(|owner| unsafe {
-        super::trace_adapter::locked(|trace| f(owner, trace))
-    })
+    access(|radio| f(&mut radio.lifecycle, &mut radio.trace))
 }
 
 #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]

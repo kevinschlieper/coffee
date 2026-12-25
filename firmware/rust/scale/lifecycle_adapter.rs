@@ -10,11 +10,15 @@ use core::cell::UnsafeCell;
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 
-// All three command sources share the lifecycle lock. Split one loan
-// among the current link, timer, bounded event queue and tare receipt.
+// One borrow under owner_mux covers the link, its commands and all
+// diagnostic metadata. A trace payload loan refers to separate PSRAM.
 pub(super) struct Radio {
     #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
     pub memory: super::start::Memory,
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
+    pub diagnostics: super::diagnostics_adapter::State,
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
+    pub trace: super::trace::Trace,
     pub lifecycle: Owner,
     pub timer: super::timer::Owner,
     pub events: super::timer::Queue,
@@ -28,6 +32,10 @@ unsafe impl Sync for State {}
 static STATE: State = State(UnsafeCell::new(Radio {
     #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
     memory: super::start::Memory::EMPTY,
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
+    diagnostics: super::diagnostics_adapter::State::EMPTY,
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
+    trace: super::trace::Trace::empty(super::trace_adapter::EMPTY),
     lifecycle: Owner::NEW,
     timer: super::timer::Owner::IDLE,
     events: super::timer::Queue::EMPTY,
@@ -212,13 +220,10 @@ unsafe extern "C" fn coffee_scale_lifecycle_cancel_retry_locked() {
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn scan_due(now: u64) -> bool {
-    manager(|owner| {
+    access(|radio| {
         #[cfg(any(feature = "ble-diagnostics", feature = "scale-host"))]
-        // SAFETY: the trace and retry deadline share owner_mux.
-        unsafe {
-            super::trace_adapter::locked(|trace| trace.expire(now))
-        };
-        owner.due(now)
+        radio.trace.expire(now);
+        radio.lifecycle.due(now)
     })
 }
 
@@ -231,10 +236,7 @@ pub(super) fn deadline() -> u64 {
             .min(radio.tare.deadline())
             .min(radio.timer.wake_deadline());
         #[cfg(any(feature = "ble-diagnostics", feature = "scale-host"))]
-        // SAFETY: trace storage is disjoint and uses the same lock.
-        let next = next.min(unsafe {
-            super::trace_adapter::locked(|trace| trace.deadline().unwrap_or(u64::MAX))
-        });
+        let next = next.min(radio.trace.deadline().unwrap_or(u64::MAX));
         next
     })
 }
@@ -369,7 +371,9 @@ pub(super) fn disconnect(link: &crate::snapshots::RadioLink) -> bool {
             feature = "scale-host"
         ))]
         if accepted {
-            unsafe { super::diagnostics_adapter::complete(super::diagnostics::DISCONNECT, link) }
+            radio
+                .diagnostics
+                .complete(super::diagnostics::DISCONNECT, link);
         }
         accepted
     })
@@ -380,10 +384,14 @@ pub(super) fn disconnect(link: &crate::snapshots::RadioLink) -> bool {
     feature = "scale-host"
 ))]
 pub(super) fn termination_failed(link: &crate::snapshots::RadioLink) {
-    manager(|owner| {
-        if owner.diagnostic_current(link.connection, link.generation, false) {
-            // SAFETY: the same lock protects identity and history.
-            unsafe { super::diagnostics_adapter::complete(super::diagnostics::FAILURE, link) }
+    access(|radio| {
+        if radio
+            .lifecycle
+            .diagnostic_current(link.connection, link.generation, false)
+        {
+            radio
+                .diagnostics
+                .complete(super::diagnostics::FAILURE, link);
         }
     })
 }

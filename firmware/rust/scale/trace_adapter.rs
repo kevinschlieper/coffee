@@ -3,20 +3,15 @@
 #[cfg(not(target_arch = "xtensa"))]
 use super::trace::{CAPACITY, Packet};
 use super::trace::{Record, Snapshot, Trace};
-use core::{cell::UnsafeCell, mem::MaybeUninit};
+use core::mem::MaybeUninit;
 
-struct State(UnsafeCell<Trace>);
-// SAFETY: all entries require owner_mux. The two-phase payload loan is
-// independent of the metadata and pins the storage until completion.
-unsafe impl Sync for State {}
 // SAFETY: Snapshot contains only integer counters and booleans. Zero
 // means empty, with neither a connection nor an active deadline.
-const EMPTY: Snapshot = unsafe { core::mem::zeroed() };
-static STATE: State = State(UnsafeCell::new(Trace::empty(EMPTY)));
+pub(super) const EMPTY: Snapshot = unsafe { core::mem::zeroed() };
 
-pub(super) unsafe fn locked<T>(f: impl FnOnce(&mut Trace) -> T) -> T {
-    let owner = unsafe { &mut *STATE.0.get() };
-    f(owner)
+unsafe fn locked<T>(f: impl FnOnce(&mut Trace) -> T) -> T {
+    // SAFETY: the caller holds owner_mux for the metadata borrow.
+    unsafe { super::lifecycle_adapter::borrowed(|radio| f(&mut radio.trace)) }
 }
 
 #[unsafe(no_mangle)]

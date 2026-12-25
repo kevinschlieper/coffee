@@ -18,9 +18,8 @@ extern "C" fn coffee_scale_report(timeout: i32, out: &mut Report) -> u32 {
         (out.timer, out.timer_drops) = radio.timer.summary(&radio.events);
         out.memory = radio.memory;
         #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
-        // SAFETY: optional history is disjoint and uses the same lock.
-        unsafe {
-            (out.diagnostics.receive, out.diagnostics.link) = super::diagnostics_adapter::summary();
+        {
+            (out.diagnostics.receive, out.diagnostics.link) = radio.diagnostics.summary();
         }
     });
     out.age(port::now());
