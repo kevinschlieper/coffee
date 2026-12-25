@@ -411,6 +411,34 @@ class FirmwareReceiptTests(unittest.TestCase):
             raw[target] ^= 0x10
             copy.write_bytes(raw)
 
+            # Diagnostic build 20261226003205 placed the unregister
+            # literal at the displacement encoded across two narrow
+            # stores in a Wi-Fi function without unwind information.
+            # Redirect a real load in that function to the same literal.
+            name = "ieee80211_auth_construct"
+            start, size = owner.by_name[name]
+            body = radio.reference_body(owner, start, size, name, 80, start + 10, "shutdown")
+            self.assertEqual(body[start + 9][:2], (start + 11, "s32i.n"))
+            self.assertEqual(body[start + 11][:2], (start + 13, "s32i.n"))
+            load = next(pc for pc, (_, op, args) in body.items()
+                        if op == "l32r" and "<g_ic>" in args[1])
+            caller = "clear_default_wifi_handlers$isra$0"
+            start, size = owner.by_name[caller]
+            frame, = owner.frames[start]
+            caller_body = radio.reference_body(owner, start, size, caller, frame, start, "shutdown")
+            literal, = (int(args[1].split()[0], 16) for _, op, args in caller_body.values()
+                        if op == "l32r" and "<esp_unregister_shutdown_handler>" in args[1])
+            delta = (literal - ((load + 3) & ~3)) // 4
+            self.assertTrue(-65536 <= delta < 0)
+            site = offset(load) + 1
+            saved = raw[site:site + 2]
+            raw[site:site + 2] = (65536 + delta).to_bytes(2, "little")
+            copy.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, "unexpected shutdown reference to esp_unregister_shutdown_handler"):
+                owner.verify_restart_exit()
+            raw[site:site + 2] = saved
+            copy.write_bytes(raw)
+
             # The VM can suppress logging during raw REPL. Restoring a
             # different register opens an indirect call without changing
             # the pointer inventory or any frame in the graph.

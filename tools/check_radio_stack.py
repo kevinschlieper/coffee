@@ -605,6 +605,12 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
             # The second byte of ENTRY can look like L32R. This vendor
             # object lacks CFI. Require ENTRY and the full branch walk.
             frame = 96
+        elif (frames is None and (name, size) == ("ieee80211_auth_construct", 679)
+              and (context, target) == ("shutdown", "esp_unregister_shutdown_handler")):
+            # At one link address two adjacent S32I.N stores resemble
+            # an L32R starting at the second byte. This Wi-Fi object has
+            # no CFI. Require its ENTRY and decode all reachable branches.
+            frame = 80
         elif (frames is None and (name, size) == ("wifi_nvs_cfg_init", 2736)
               and (context, target) in {("TLS", "pthread_key_create"),
                                         ("shutdown", "esp_register_shutdown_handler"),
