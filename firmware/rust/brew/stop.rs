@@ -19,11 +19,20 @@ pub(crate) fn begin(generation: u32, at: u64, cutoff: u32) {
     crate::wake_adapter::control();
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Boundary {
+    Workspace,
+    Transport,
+}
+
 #[inline(never)]
-pub(crate) fn invalidate(generation: u32) {
+pub(crate) fn invalidate(generation: u32, boundary: Boundary) {
     {
         let mut machine = Access::enter();
-        let epoch = machine.readings().cache.invalidate(generation);
+        let epoch = machine
+            .readings()
+            .cache
+            .invalidate(generation, matches!(boundary, Boundary::Transport));
         if epoch == 0 {
             return;
         }

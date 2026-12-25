@@ -270,7 +270,7 @@ extern "C" void coffee_uart_startup_prime_cancel() { assert(!publishing); ++prim
 
 static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
                                          uint32_t epoch, uint64_t at, uint32_t cutoff) {
-    const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active)};
+    const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active), static_cast<uint8_t>(active)};
     coffee_test_boundary(s, now_us(), &value);
     coffee_test_readiness(s, now_us());
 }
@@ -1001,7 +1001,7 @@ static void telemetry_sync_scale_readiness(TelemetryState *s, uint64_t at) {
 }
 static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
                                          uint32_t epoch, uint64_t at, uint32_t cutoff) {
-    const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active)};
+    const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active), static_cast<uint8_t>(active)};
     coffee_test_boundary(s, now_us(), &value);
     telemetry_sync_scale_readiness(s, now_us());
 }
@@ -4066,6 +4066,11 @@ static bool forward_preinfusion_frame(coffee_direction_t direction,
     return false;
 }
 
+extern "C" void coffee_brew_task(void *);
+static void drain_telemetry() {
+    assert(telemetry_worker && s_telemetry_queue == &inputs);
+    while (inputs.count) coffee_test_telemetry_turn(telemetry_worker);
+}
 static uint32_t g_capture_sequence;
 static bool parse_gicar_cycle(TelemetryState *state, bool pressed, uint64_t at_us) {
     uint8_t frame[18] = {};
@@ -4083,6 +4088,16 @@ static bool parse_gicar_cycle(TelemetryState *state, bool pressed, uint64_t at_u
     record.origin = COFFEE_ORIGIN_MIRRORED;
     record.flags = COFFEE_CAPTURE_COMPLETE;
     record.length = sizeof(frame);
+    if (!state) {
+        const auto cursor = coffee_uart_capture_cutoff();
+        coffee_uart_record(record.direction, record.origin, frame, sizeof(frame), sizeof(frame),
+                           at_us, at_us + 100, 0, true, true, COFFEE_CAPTURE_COMPLETE);
+        assert(coffee_uart_capture_cutoff() == cursor + 1 && inputs.count);
+        drain_telemetry();
+        assert(s_snapshot.sample_rx_us == at_us);
+        coffee_brew_task(nullptr);
+        return true;
+    }
     record.tx_fifo_enqueued = sizeof(frame);
     record.rx_read_us = at_us;
     record.tx_fifo_enqueued_us = at_us + 100;
@@ -4691,8 +4706,19 @@ static bool parse_gicar_cycle_at(TelemetryState *state, bool pressed,
 
 extern "C" void replay_client_begin(void);
 extern "C" int replay_client_handoff(void);
+static bool observe_detach;
+extern "C" void replay_between_clients() {
+    coffee_stop_input_snapshot_t old = {};
+    assert(!coffee_uart_copy_current_stop_input(&old));
+    if (observe_detach) {
+        drain_telemetry();
+        coffee_test_telemetry_turn(telemetry_worker);
+        assert(s_status.shot_live.phase == COFFEE_SHOT_LIVE_MACHINE);
+        assert(!coffee_uart_copy_current_stop_input(&old));
+    }
+}
 
-static bool replay_client_during_shot(TelemetryState &telemetry, FakeQueue &queue,
+static bool replay_client_during_shot(FakeQueue &queue,
         const char *id) {
     char dir[] = "/tmp/coffee-client-XXXXXX";
     assert(mkdtemp(dir));
@@ -4777,22 +4803,35 @@ static bool replay_client_during_shot(TelemetryState &telemetry, FakeQueue &queu
     assert(coffee_identity_matches_locked("a"));
     coffee_panel_power(true);
     assert(coffee_wake_request_locked("a", 30, 0, true));
+    coffee_stop_input_snapshot_t prior = {}, renewed = {};
+    assert(coffee_uart_copy_current_stop_input(&prior));
     assert(replay_client_handoff() == 0);
+    assert(!coffee_uart_copy_current_stop_input(&renewed));
     assert(boot_calls == 3 && published_workers == 1 && launches == 3);
     uint64_t deadline;
     assert(coffee_identity_matches_locked("b") && !coffee_wake_take_locked(&deadline));
     assert(!s_pump.state.active_override && !s_pump.state.shot_active &&
-        telemetry.shot_recorder.active() && s_recipes.live().recipe.revision == 1);
-    for (uint64_t at = 7000000; at < 12000000; at += 1000000)
-        assert(parse_gicar_cycle_at(&telemetry, false, at));
+        s_status.shot_live.phase == COFFEE_SHOT_LIVE_MACHINE && s_recipes.live().recipe.revision == 1);
+    for (uint64_t at = 7000000; at < 12000000; at += 1000000) {
+        assert(parse_gicar_cycle_at(nullptr, false, at));
+        assert(s_status.shot_live.phase == COFFEE_SHOT_LIVE_MACHINE &&
+               !strcmp(s_status.shot_live.shot_id,id) && s_snapshot.timer_state == COFFEE_MACHINE_TIMER_SHOT);
+    }
+    assert(coffee_uart_copy_current_stop_input(&renewed) && !renewed.ready &&
+           renewed.run_generation == prior.run_generation &&
+           renewed.lifecycle_epoch != prior.lifecycle_epoch &&
+           renewed.brew_input.gicar_known && !renewed.brew_input.lcc_known);
     coffee_machine_event_batch_t after = {};
     assert(coffee_data_plane_machine_events(before.newest_sequence, 16, &after) &&
            after.count == 5 && !after.lost && after.records[0].sequence == 7 &&
            after.records[0].rx_us == 7000000 && after.newest_sequence == 11);
-    assert(parse_gicar_cycle_at(&telemetry, true, 12000000));
+    assert(parse_gicar_cycle_at(nullptr, true, 12000000));
+    assert(s_status.shot_live.phase != COFFEE_SHOT_LIVE_MACHINE);
     assert(persist_queue(&queue));
     coffee_shot_record_t shot = {};
     assert(coffee_shot_store_shot_detail(&db, id, &shot) == SQLITE_OK);
+    assert(shot.status == COFFEE_SHOT_COMPLETE && shot.has_end &&
+           shot.start_monotonic_us == 2000100 && shot.end_monotonic_us == 12000100);
     assert(shot.recipe.revision == 1 && shot.recipe.pump_strength_percent == 75);
     assert(!strcmp(shot.identity.runtime_id, "a") &&
            !strcmp(shot.identity.profile_revision, "profile") &&
@@ -4941,7 +4980,9 @@ static bool idle_manual_handoff_case(bool replay = false) {
     FakeQueue local = {};
     FakeQueue &queue = replay ? startup_events : local;
     if (replay) {
+        g_now_us = 500000;
         replay_client_begin();
+        drain_telemetry();
         assert(coffee_data_plane_started() && s_shot_event_queue == &queue);
         assert(boot_calls == 3 && published_workers == 1 && launches == 3);
         const auto initial_status = storage_status();
@@ -4985,11 +5026,14 @@ static bool idle_manual_handoff_case(bool replay = false) {
             s_pump.state.idle_generation)) return false;
 
     TelemetryState telemetry = {};
-    if (!parse_gicar_cycle_at(&telemetry, false, 1000000) ||
-        !parse_gicar_cycle_at(&telemetry, true, 2000000) || queue.count != 1 ||
+    auto *probe = replay ? nullptr : &telemetry;
+    if (!parse_gicar_cycle_at(probe, false, 1000000) ||
+        !parse_gicar_cycle_at(probe, true, 2000000) || !queue.count ||
         queue.events[0].type != COFFEE_SHOT_EVENT_START) return false;
-    g_now_us = 2000000;
-    publish_and_brew_step(&telemetry);
+    if (!replay) {
+        g_now_us = 2000000;
+        publish_and_brew_step(&telemetry);
+    }
     fprintf(stderr, "idle-step 1 active=%u desired=%u flowbase=%g manual=%u idle=%u\n",
         s_pump.state.shot_active, s_pump.state.desired_percent,
         s_pump.state.flow.base_percent, s_pump.state.flow.manual_suspended,
@@ -5019,12 +5063,12 @@ static bool idle_manual_handoff_case(bool replay = false) {
         s_pump.state.flow.base_percent != 43.0f ||
         s_pump.state.flow.manual_suspended ||
         s_pump.state.idle_request_valid ||
-        !parse_gicar_cycle_at(&telemetry, false, 3000000) ||
-        !parse_gicar_cycle_at(&telemetry, false, 4000000) ||
-        !parse_gicar_cycle_at(&telemetry, false, 5000000) ||
-        !parse_gicar_cycle_at(&telemetry, false, 6000000) ||
+        !parse_gicar_cycle_at(probe, false, 3000000) ||
+        !parse_gicar_cycle_at(probe, false, 4000000) ||
+        !parse_gicar_cycle_at(probe, false, 5000000) ||
+        !parse_gicar_cycle_at(probe, false, 6000000) ||
         pump_sample_percent(queue, first_shot_id, 0) != 43) return false;
-    if (replay) return replay_client_during_shot(telemetry, queue, first_shot_id);
+    if (replay) return replay_client_during_shot(queue, first_shot_id);
     fprintf(stderr, "idle-step 2\n");
 
     if (!coffee_data_plane_pump_strength_override(56, first_shot_id, 0) ||
@@ -6301,7 +6345,8 @@ int main(int argc, char **argv) {
         run_telemetry();
         return 0;
     }
-    if (argc == 2 && !strcmp(argv[1], "--replay")) {
+    if (argc == 2 && (!strcmp(argv[1], "--replay") || !strcmp(argv[1], "--observe-detach"))) {
+        observe_detach = !strcmp(argv[1], "--observe-detach");
         assert(coffee_target_profile(96.0f, false));
         assert(idle_manual_handoff_case(true));
         assert(shot_query_owner_notification_case());
@@ -6453,6 +6498,11 @@ int main(int argc, char **argv) {
             worker = subprocess.run([executable, "--telemetry"], cwd=ROOT, text=True,
                                     capture_output=True, timeout=30)
             self.assertEqual(worker.returncode, 0, worker.stdout + worker.stderr)
+            # Exercise both schedules. The telemetry task may observe
+            # detachment or first wake after the new workspace is installed.
+            detached = subprocess.run([executable, "--observe-detach"], cwd=ROOT, text=True,
+                                      capture_output=True, timeout=30)
+            self.assertEqual(detached.returncode, 0, detached.stdout + detached.stderr)
             replay = subprocess.run([executable, "--replay"], cwd=ROOT, text=True,
                                     capture_output=True, timeout=30)
             self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)

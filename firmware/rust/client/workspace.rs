@@ -2,6 +2,7 @@
 //! and its partial stock frames must finish before the next control open.
 #![forbid(unsafe_code)]
 use super::{Id, Session};
+use crate::brew::stop::Boundary;
 use crate::client_adapter::workspace as port;
 use crate::transport::lifecycle::{FAULT, RUNNING, STOPPED};
 include!(concat!(env!("OUT_DIR"), "/client_commands.rs"));
@@ -97,8 +98,11 @@ fn begin_run(generation: u32) {
     let now = port::clock();
     let cutoff = crate::transport::capture::history::cutoff();
     port::begin(generation, now, cutoff);
-    if !port::with_run(|client, run| client.present() && run.active() == generation) {
-        port::invalidate(generation);
+    let (attached, active) = port::with_run(|client, run| (client.present(), run.active()));
+    if active != generation {
+        port::invalidate(generation, Boundary::Transport);
+    } else if !attached {
+        port::invalidate(generation, Boundary::Workspace);
     }
 }
 pub(crate) fn read_stop_input(out: &mut crate::snapshots::StopInput) -> bool {
@@ -109,7 +113,10 @@ pub(crate) fn read_stop_input(out: &mut crate::snapshots::StopInput) -> bool {
 }
 
 fn cancel_run() {
-    port::invalidate(port::with_run(|_, run| run.generation()));
+    port::invalidate(
+        port::with_run(|_, run| run.generation()),
+        Boundary::Workspace,
+    );
 }
 pub(crate) fn commit() -> bool {
     let (generation, attached) = port::with_run(|client, run| (run.commit(), client.present()));
@@ -196,7 +203,7 @@ fn revoke(reason: &core::ffi::CStr, source: &core::ffi::CStr) {
 // fault still wakes the supervisor but cannot overwrite the first code.
 pub(crate) fn stop_workers(code: u8) {
     let generation = port::stop(code);
-    port::invalidate(generation);
+    port::invalidate(generation, Boundary::Transport);
     if code == 0 {
         revoke(c"uart_stopped", c"coffee_uart.request_workers_stop");
     } else {

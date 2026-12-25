@@ -78,11 +78,45 @@ impl State {
         true
     }
 
-    pub(super) fn boundary(&mut self, at: u64, run: &StopRun) {
+    pub(super) fn boundary(&mut self, at: u64, run: &StopRun) -> bool {
+        let rec = &mut self.recording.recorder;
+        // A passive stock shot belongs to the UART run. Replacing the
+        // client revokes its stop inputs and discards all partial frames,
+        // but cannot end the recording or change the shot's recipe.
+        if self.cycle.run.uart_active != 0
+            && run.uart_active != 0
+            && self.cycle.run.run_generation == run.run_generation
+            && self.cycle.native_shot_timer_owned == 0
+            && rec.owner_managed == 0
+        {
+            self.cycle.run = *run;
+            self.cycle.egress_used = 0;
+            self.cycle.reset_edges(&mut self.input);
+            self.input = Signals {
+                telemetry_gap_generation: self
+                    .input
+                    .telemetry_gap_generation
+                    .wrapping_add(1)
+                    .max(1),
+                cleaning_shot_id: self.input.cleaning_shot_id,
+                ..Signals::EMPTY
+            };
+            self.frames.discard(&mut self.frame);
+            rec.parser.reset();
+            return false;
+        }
         self.cycle
             .new_run(&mut self.input, &mut self.recording.recorder, at, run);
-        self.reset_transport(at);
-        self.meter.reset_heat(at);
+        // The first queued observation can predate our wake. Re-arm from
+        // admission, without crossing a newer capture loss or stale gap.
+        let cutoff = if run.run_active != 0 {
+            self.meter.view.steam_rearm_after_us.max(run.admission_us)
+        } else {
+            at
+        };
+        self.reset_transport(cutoff);
+        self.meter.reset_heat(cutoff);
+        true
     }
 
     pub(super) fn loss(&mut self, at: u64) {
@@ -336,8 +370,9 @@ impl State {
             let run = crate::pump::state::Access::enter().run();
             if run.lifecycle_epoch != epoch {
                 let at = clock();
-                self.boundary(at, &run);
-                self.readiness(at);
+                if self.boundary(at, &run) {
+                    self.readiness(at);
+                }
             }
         }
     }

@@ -4361,7 +4361,7 @@ static void telemetry_sync_stop_input_run(TelemetryState *s) {
 }
 static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
                                          uint32_t epoch, uint64_t at, uint32_t cutoff) {
-    const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active)};
+    const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active), static_cast<uint8_t>(active)};
     coffee_test_boundary(s, now_us(), &value);
     coffee_test_readiness(s, now_us());
 }

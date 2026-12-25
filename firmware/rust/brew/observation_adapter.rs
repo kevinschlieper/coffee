@@ -32,7 +32,7 @@ mod replay {
     }
     #[unsafe(no_mangle)]
     extern "C" fn coffee_data_plane_stop_input_run_invalidate(generation: u32) {
-        stop::invalidate(generation);
+        stop::invalidate(generation, stop::Boundary::Transport);
     }
     #[unsafe(no_mangle)]
     extern "C" fn coffee_data_plane_stop_input_snapshot(
@@ -189,7 +189,7 @@ extern "C" fn coffee_observe_begin(
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_observe_invalidate(owner: &mut Observations, generation: u32) -> u32 {
-    let epoch = owner.cache.invalidate(generation);
+    let epoch = owner.cache.invalidate(generation, true);
     if epoch != 0 {
         EPOCH.store(epoch, Ordering::Release);
     }

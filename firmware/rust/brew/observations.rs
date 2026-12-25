@@ -60,14 +60,22 @@ impl StopCache {
         self.admission_us = at;
         self.capture_sequence_cutoff = cutoff;
         self.run_active = 1;
+        self.uart_active = 1;
         self.snapshot_published = 0;
         next(&mut self.lifecycle_epoch)
     }
-    pub(super) fn invalidate(&mut self, generation: u32) -> u32 {
+    pub(super) fn invalidate(&mut self, generation: u32, stop_uart: bool) -> u32 {
         if self.run_generation != generation
-            || (self.run_active == 0 && self.snapshot_published == 0)
+            || (self.run_active == 0
+                && self.snapshot_published == 0
+                && (!stop_uart || self.uart_active == 0))
         {
             return 0;
+        }
+        // A UART fault after a client detach still terminates observation.
+        // A delayed detach must never bring a stopped transport back up.
+        if stop_uart {
+            self.uart_active = 0;
         }
         self.run_active = 0;
         self.snapshot_published = 0;
@@ -80,6 +88,7 @@ impl StopCache {
             capture_sequence_cutoff: self.capture_sequence_cutoff,
             admission_us: self.admission_us,
             run_active: self.run_active,
+            uart_active: self.uart_active,
         }
     }
 

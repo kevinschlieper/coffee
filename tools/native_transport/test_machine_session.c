@@ -323,7 +323,12 @@ int replay_client_handoff(void) {
 int main(void) {
     replay_client_begin();
 #endif
+#ifdef COFFEE_SHOT_REPLAY
+    assert(coffee_uart_capture_cutoff() == 56);
+#else
     observe_byte();
+#endif
+    const uint32_t boundary = coffee_uart_capture_cutoff();
     assert(coffee_machine_attach(first, profile) == MACHINE_ATTACHED && current_run().capture_sequence_cutoff == 50);
     assert(coffee_machine_attach(second, profile) == MACHINE_PROFILE_MISMATCH);
     coffee_command_receipt_t receipt;
@@ -488,6 +493,10 @@ int main(void) {
             coffee_command_read(receipt.id, &receipt);
             assert(receipt.state == 0);
             assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OFFLINE);
+#ifdef COFFEE_SHOT_REPLAY
+            extern void replay_between_clients(void);
+            replay_between_clients();
+#endif
             // The new client may attach before the remaining stock bytes arrive.
             assert(coffee_machine_attach(second, profile) == MACHINE_ATTACHED);
             assert(coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
@@ -495,7 +504,7 @@ int main(void) {
             assert(failed.id == returning && !failed.state);
             assert(coffee_command_drain(0) == COFFEE_ISSUE_DONE);
             assert(coffee_identity_matches_locked(second));
-            assert(active_run() == 7 && current_run().capture_sequence_cutoff == 51 && coffee_control_owned_mask() == 1);
+            assert(active_run() == 7 && current_run().capture_sequence_cutoff == boundary && coffee_control_owned_mask() == 1);
         }
         bool consumed = false;
         while (!consumed) {
@@ -510,7 +519,7 @@ int main(void) {
     }
     assert(total == sizeof(output) && !memcmp(original, output, total));
     assert(coffee_machine_attach(second, profile) == MACHINE_ATTACHED);
-    assert(active_run() == 7 && current_run().capture_sequence_cutoff == 51 && generated_command_running());
+    assert(active_run() == 7 && current_run().capture_sequence_cutoff == boundary && generated_command_running());
     assert(coffee_control_close(&core, "old") == COFFEE_CONTROL_ERR_SESSION);
     open.service_session = false;
     open.runtime_id = second;

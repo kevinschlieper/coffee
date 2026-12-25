@@ -150,6 +150,7 @@ typedef struct {
     uint32_t run_generation, lifecycle_epoch, capture_sequence_cutoff;
     uint64_t admission_us;
     uint8_t run_active;
+    uint8_t uart_active;
 } coffee_observation_run_t;
 
 typedef struct {
@@ -535,6 +536,7 @@ typedef struct {
     uint32_t publication_generation;
     uint8_t run_active;
     uint8_t snapshot_published;
+    uint8_t uart_active;
     coffee_stop_input_snapshot_t snapshot;
 } coffee_stop_input_cache_t;
 
