@@ -20,9 +20,18 @@ unsafe extern "C" fn coffee_uart_traffic_snapshot_locked(out: &mut MaybeUninit<U
     unsafe { locked(|state| state.snapshot(out)) }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_uart_traffic_event_locked(kind: u8, port: u32, value: u32) {
-    unsafe { locked(|state| state.observe(kind, port as usize, value)) }
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(super) fn discarded(port: usize, bytes: u32) {
+    unsafe extern "C" {
+        fn coffee_uart_lock_state(enter: bool);
+    }
+    // SAFETY: the receive buffer was flushed outside the lock. The
+    // supervisor remains the only writer during teardown.
+    unsafe {
+        coffee_uart_lock_state(true);
+        locked(|traffic| traffic.discarded(port, bytes));
+        coffee_uart_lock_state(false);
+    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]

@@ -56,6 +56,24 @@ static int uart_port_enable(unsigned port) {
     return uart_intr_config((uart_port_t)port, &intr_config);
 }
 
+bool coffee_uart_pending_rx(unsigned port, uint32_t *out) {
+    size_t pending = 0;
+    if (port >= COFFEE_TRANSPORT_PORTS ||
+        uart_get_buffered_data_len((uart_port_t)port, &pending) != ESP_OK)
+        return false;
+    *out = pending > UINT32_MAX ? UINT32_MAX : (uint32_t)pending;
+    return true;
+}
+
+bool coffee_uart_pop_command(unsigned port, uint32_t *ticket) {
+    coffee_uart_transfer_t command;
+    if (port >= COFFEE_TRANSPORT_PORTS ||
+        xQueueReceive(coffee_uart.command_queues[port], &command, 0) != pdTRUE)
+        return false;
+    *ticket = command.id;
+    return true;
+}
+
 #ifdef ESP_PLATFORM
 __attribute__((optimize("no-jump-tables"), noinline, noclone))
 #endif
@@ -109,33 +127,14 @@ static int uart_port_io(uint8_t operation, unsigned port, uint32_t index) {
         return xQueueSend(events, &saved[index], 0) == pdTRUE ? ESP_OK : ESP_FAIL;
     case COFFEE_PAIR_ENABLE:
         return uart_port_enable(port);
-    case COFFEE_PAIR_DISCARD_RX: {
-        size_t pending = 0;
-        int result = uart_get_buffered_data_len(id, &pending);
-        if (result != ESP_OK) return result;
-        result = uart_flush_input(id);
-        if (result == ESP_OK) {
-            state_lock();
-            coffee_uart_traffic_event_locked(COFFEE_UART_HEALTH_DISCARD, port,
-                pending > UINT32_MAX ? UINT32_MAX : (uint32_t)pending);
-            state_unlock();
-        }
-        return result;
-    }
+    case COFFEE_PAIR_DISCARD_RX:
+        return uart_flush_input(id);
     case COFFEE_PAIR_SELECT_NEXT: {
         QueueSetMemberHandle_t member = xQueueSelectFromSet(set, 0);
         if (member == NULL) return 0;
         if (member == (QueueSetMemberHandle_t)events) return 1;
         if (member == (QueueSetMemberHandle_t)commands) return 2;
         return -1;
-    }
-    case COFFEE_PAIR_TAKE_COMMAND: {
-        coffee_uart_transfer_t command;
-        if (xQueueReceive(commands, &command, 0) != pdTRUE) return ESP_FAIL;
-        state_lock();
-        coffee_command_cancel(port, command.id);
-        state_unlock();
-        return ESP_OK;
     }
     case COFFEE_PAIR_COMMANDS_EMPTY:
         return !uxQueueMessagesWaiting(commands) ? ESP_OK : ESP_FAIL;
@@ -156,12 +155,6 @@ static int uart_port_io(uint8_t operation, unsigned port, uint32_t index) {
     case COFFEE_PAIR_DELETE_DRIVER: {
         int result = uart_driver_delete(id);
         if (result == ESP_OK) coffee_uart.events[port] = NULL;
-        return result;
-    }
-    case COFFEE_PAIR_DRAIN_STATE: {
-        state_lock();
-        int result = coffee_command_drain(port);
-        state_unlock();
         return result;
     }
     default:

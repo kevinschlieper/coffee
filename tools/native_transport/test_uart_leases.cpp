@@ -137,6 +137,15 @@ static coffee_lifecycle_t published() {
     coffee_uart_lock_state(false);
     return view;
 }
+extern "C" bool coffee_uart_pending_rx(unsigned, uint32_t *out) {
+    assert(!state_locked);
+    *out = 0;
+    return true;
+}
+extern "C" bool coffee_uart_pop_command(unsigned, uint32_t *) {
+    assert(!state_locked);
+    return false;
+}
 extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg) {
     assert(!state_locked);
     assert(reserved == COFFEE_PORT_MASK && coffee_uart.supervisor);
@@ -151,7 +160,6 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
             attempt == 8 ? COFFEE_WORKER_IO_COMMITTED | COFFEE_WORKER_IO_STOPPING : 0;
         return 0;
     case COFFEE_PAIR_TAKE_EVENT: return -1;
-    case COFFEE_PAIR_DRAIN_STATE: return COFFEE_ISSUE_DONE;
     case COFFEE_PAIR_ALLOC_START: case COFFEE_PAIR_ALLOC_DONE:
     case COFFEE_PAIR_FREE_START: case COFFEE_PAIR_FREE_DONE:
     case COFFEE_PAIR_SPAWN_WORKER:

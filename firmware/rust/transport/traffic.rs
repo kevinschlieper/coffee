@@ -71,11 +71,10 @@ impl UartTraffic {
         *count = count.wrapping_add(1);
     }
 
-    pub(super) fn observe(&mut self, kind: u8, port: usize, value: u32) {
-        if kind == DISCARD {
-            if let Some(discarded) = self.rx_buffer_discarded.get_mut(port) {
-                *discarded = discarded.saturating_add(value);
-            }
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    pub(super) fn discarded(&mut self, port: usize, value: u32) {
+        if let Some(discarded) = self.rx_buffer_discarded.get_mut(port) {
+            *discarded = discarded.saturating_add(value);
         }
     }
 

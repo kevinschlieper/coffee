@@ -11,6 +11,44 @@ struct Io<'a> {
 }
 impl Io<'_> {
     fn call(&self, op: u8, arg: u32) -> i32 {
+        #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+        {
+            use crate::transport::{receipt_adapter, receipts::Drain, traffic_adapter};
+            let index = self.port as usize;
+            match op {
+                DRAIN_STATE => {
+                    return receipt_adapter::change(|commands| {
+                        i32::from(match commands.drain(index) {
+                            Drain::Wait => command::WAIT,
+                            Drain::Cancel => command::CANCEL,
+                            Drain::Done => command::DONE,
+                        })
+                    });
+                }
+                TAKE_COMMAND => {
+                    let mut ticket = 0;
+                    if !supervisor_adapter::pop_command(self.port, &mut ticket) {
+                        return -1;
+                    }
+                    receipt_adapter::change(|commands| commands.cancel(index, ticket));
+                    return OK;
+                }
+                DISCARD_RX => {
+                    let mut pending = 0;
+                    if !supervisor_adapter::pending_rx(self.port, &mut pending) {
+                        return -1;
+                    }
+                    // Credit only the successful flush. A failed operation
+                    // leaves this port live for a later teardown attempt.
+                    let result = self.board.io(op, self.port, arg);
+                    if result == OK {
+                        traffic_adapter::discarded(index, pending);
+                    }
+                    return result;
+                }
+                _ => {}
+            }
+        }
         self.board.io(op, self.port, arg)
     }
     fn ok(&self, op: u8) -> bool {

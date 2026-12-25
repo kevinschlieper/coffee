@@ -98,17 +98,26 @@ static esp_err_t uart_disable_intr_mask(int, uint32_t mask) {
     mask_sequence = ++operation_sequence;
     return ESP_OK;
 }
+static bool locked, refuse_flush;
+extern "C" void coffee_uart_lock_state(bool enter) {
+    assert(locked != enter);
+    locked = enter;
+}
 static esp_err_t uart_get_buffered_data_len(int, size_t *length) {
-    *length = 13;
+    assert(!locked);
+    *length = refuse_flush ? 27 : 13;
     return ESP_OK;
 }
 static esp_err_t uart_flush_input(int) {
+    assert(!locked);
+    if (refuse_flush) {
+        refuse_flush = false;
+        return ESP_FAIL;
+    }
     ++flush_calls;
     flush_sequence = ++operation_sequence;
     return ESP_OK;
 }
-static void state_lock(void) {}
-static void state_unlock(void) {}
 static BaseType_t xQueueAddToSet(QueueSetMemberHandle_t member,
                                  QueueSetHandle_t queue_set) {
     ++add_attempts;
@@ -305,8 +314,16 @@ static int service(uint8_t op, unsigned port, uint32_t arg, const coffee_lifecyc
             command_queue[0].commands.push_back(queued);
             queue_set[0].ready.push_back(&command_queue[0]);
             coffee_command_submitted(ticket, true, &receipt);
+            refuse_flush = true;
+        } else if (cleanup && retries == 2) {
+            // No credit and no cancellation while the flush is refused.
+            coffee_uart_traffic_t stats;
+            coffee_uart_traffic_snapshot_locked(&stats);
+            assert(!stats.rx_buffer_discarded[0] && !flush_calls && !destroyed);
+            coffee_command_read(ticket, &receipt);
+            assert(receipt.state == 1 && !coffee_commands_settled(1));
         } else if (cleanup) {
-            assert(retries == 2 && destroyed == 2 && flush_calls == 1);
+            assert(retries == 3 && destroyed == 2 && flush_calls == 1);
         } else {
             assert(inject_remove_forever && retries == 1);
             assert(remove_attempts == 4 && !destroyed && flush_calls == 1);
@@ -350,7 +367,10 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "cleanup")) {
         cleanup = true;
         run();
-        assert(retries == 2 && grants == 2 && destroyed == 4 && deletions == 3);
+        assert(retries == 3 && grants == 2 && destroyed == 4 && deletions == 3);
+        coffee_uart_traffic_t stats;
+        coffee_uart_traffic_snapshot_locked(&stats);
+        assert(stats.rx_buffer_discarded[0] == 13 && stats.rx_buffer_discarded[1] == 13);
         coffee_command_read(ticket, &receipt);
         assert(receipt.error == COFFEE_ERR_CANCELLED && coffee_commands_settled(3));
     } else if (!strcmp(argv[1], "install")) {
@@ -375,8 +395,5 @@ int main(int argc, char **argv) {
         coffee_uart_traffic_t stats;
         coffee_uart_traffic_snapshot_locked(&stats);
         assert(stats.rx_buffer_discarded[0] == 13 && stats.rx_buffer_discarded[1] == 13);
-        coffee_uart_traffic_event_locked(COFFEE_UART_HEALTH_DISCARD, 0, UINT32_MAX);
-        coffee_uart_traffic_snapshot_locked(&stats);
-        assert(stats.rx_buffer_discarded[0] == UINT32_MAX);
     }
 }

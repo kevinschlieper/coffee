@@ -1,9 +1,12 @@
 //! The UART state lock protects the command ledger. Every result is detached
 //! before the driver can release that lock to submit to a queue.
-use super::receipts::{Commands, Drain};
+use super::receipts::Commands;
+#[cfg(not(target_arch = "xtensa"))]
+use super::receipts::Drain;
 use crate::snapshots::CommandReceipt;
 use core::{cell::UnsafeCell, mem::MaybeUninit};
 
+#[cfg(not(target_arch = "xtensa"))]
 use super::command::*;
 
 struct Shared(UnsafeCell<Commands>);
@@ -22,7 +25,7 @@ unsafe extern "C" {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
-fn change<R>(action: impl FnOnce(&mut Commands) -> R) -> R {
+pub(super) fn change<R>(action: impl FnOnce(&mut Commands) -> R) -> R {
     // SAFETY: the UART ledger has no other borrowers while locked.
     unsafe { coffee_uart_lock_state(true) };
     let result = unsafe { locked(action) };
@@ -91,6 +94,7 @@ unsafe extern "C" fn coffee_command_pending(port: u8) -> u8 {
     unsafe { locked(|state| state.pending(usize::from(port))) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_command_drain(port: u8) -> u8 {
     match unsafe { locked(|state| state.drain(usize::from(port))) } {
@@ -138,6 +142,7 @@ unsafe extern "C" fn coffee_command_take(port: u8, id: u32) -> bool {
     unsafe { locked(|state| state.take(usize::from(port), id)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_command_cancel(port: u8, id: u32) {
     unsafe { locked(|state| state.cancel(usize::from(port), id)) }

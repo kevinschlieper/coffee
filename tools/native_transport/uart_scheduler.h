@@ -6,6 +6,17 @@ static unsigned granted, started;
 static bool cancel_grant;
 static replay_task_t supervisor;
 
+bool coffee_uart_pending_rx(unsigned port, uint32_t *out) {
+    assert(port < 2 && !locked);
+    *out = 0;
+    return true;
+}
+bool coffee_uart_pop_command(unsigned port, uint32_t *out) {
+    (void)out;
+    assert(port < 2 && !locked);
+    return false;
+}
+
 int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
     assert(port < 2 && !locked);
     switch (op) {
@@ -37,8 +48,6 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
         break;
     case COFFEE_PAIR_TAKE_EVENT:
         return -1;
-    case COFFEE_PAIR_DRAIN_STATE:
-        return COFFEE_ISSUE_DONE;
     case COFFEE_PAIR_COMMIT:
 #ifndef COFFEE_SHOT_REPLAY
         if (!coffee_uart_commit_run()) return COFFEE_ERR_BUSY;
