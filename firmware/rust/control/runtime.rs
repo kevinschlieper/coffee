@@ -104,7 +104,15 @@ pub extern "C" fn coffee_control_sync_receipt(
     let Some(cmd) = c.injections.get(direction as usize) else {
         return;
     };
-    if cmd.request_id == 0 || !unsafe { ledger.matches(c.session.session_id.as_ptr()) } {
+    let stored = &c.session.session_id;
+    let Some(id) = stored
+        .iter()
+        .position(|&b| b == 0)
+        .and_then(|n| stored.get(..n))
+    else {
+        return;
+    };
+    if cmd.request_id == 0 || !ledger.matches(id) {
         return;
     }
     let Some(receipt) = ledger.find(cmd.request_id) else {

@@ -397,6 +397,7 @@ macro_rules! reset {
 }
 reset!(
     RequestLedger,
+    RequestReceipt,
     Core,
     Session,
     Injection,

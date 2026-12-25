@@ -12,6 +12,7 @@ pub(crate) use runtime::coffee_control_sync_receipt as sync_receipt;
 pub(crate) use sessions::coffee_control_finish_injection as finish_injection;
 
 mod ledger;
+mod ledger_adapter;
 #[cfg(not(target_arch = "xtensa"))]
 mod probe;
 pub(crate) mod protocol;
