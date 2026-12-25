@@ -2401,12 +2401,6 @@ int main(int argc, char **argv) {
         compiler = shutil.which("c++") or shutil.which("clang++") or \
             shutil.which("g++")
         self.assertIsNotNone(compiler)
-        data_source = read_native_source("data_plane.cpp")
-        read_start = data_source.index(
-            'extern "C" bool coffee_data_plane_stop_input_snapshot(')
-        read_end = data_source.index(
-            '\nextern "C" bool coffee_data_plane_brew_input(', read_start)
-        read_code = data_source[read_start:read_end]
         ble_source = read_native_source((native / "coffee_ble.c"))
         format_start = ble_source.index("static void format_address(")
         format_end = ble_source.index("\n}", format_start) + 2
@@ -2460,8 +2454,8 @@ bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id) {
     return true;
 }
 #include "../../tools/native_transport/telemetry_frames.hpp"
-''' + read_code + '\n' + \
-            format_code + r'''
+extern "C" uint64_t coffee_brew_tick() { return now_us(); }
+''' + format_code + r'''
 static bool make_start(void *, uint64_t at_us, coffee_shot_start_t *start) {
     memset(start, 0, sizeof(*start));
     snprintf(start->id, sizeof(start->id), "ble-derived-shot");
@@ -2685,7 +2679,7 @@ int main() {
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(native), str(witness_path),
                 str(native / "shot_recorder.cpp"),
-                *rust_link_args(feature="timer-probe-host", discard_unused=True),
+                *rust_link_args(feature="workspace-host,timer-probe-host", discard_unused=True),
                 "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             completed = subprocess.run([str(binary)], text=True,
