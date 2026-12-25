@@ -1,5 +1,4 @@
-//! Synchronous borrows of disjoint fields in the telemetry worker. C++
-//! decodes the queue union before lending its active payload.
+//! Host probes for individual clock, gap and frame operations.
 use super::{CaptureTurn, Cycle, MachineSnapshot, MeterView, Record, Recorder, RxFrame, Signals};
 #[unsafe(no_mangle)]
 extern "C" fn coffee_cycle_stop(c: &Cycle, s: &Signals, start: u64) -> bool {
@@ -75,10 +74,6 @@ extern "C" fn coffee_telemetry_publish(
     at: u64,
 ) {
     out.publish(c, s, m, at);
-}
-#[unsafe(no_mangle)]
-extern "C" fn coffee_machine_refresh(out: &mut MachineSnapshot, at: u64) {
-    out.refresh(at);
 }
 #[unsafe(no_mangle)]
 extern "C" fn coffee_temperature_profile(

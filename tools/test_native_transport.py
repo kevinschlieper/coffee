@@ -59,29 +59,20 @@ def telemetry_test_prelude():
         "#include <cstring>",
     )
     declarations = r'''
-struct BrewPumpDecisionScratch;
-extern "C" bool coffee_ble_output_stop_snapshot(
-        coffee_ble_output_stop_snapshot_t *output) {
-    if (output == nullptr) return false;
-    *output = {};
-    return true;
-}
-void coffee_brew_runtime_status(coffee_brew_status_t *status) {
-    *status = {};
-}
-int s_lock = 0;
 #include "../../tools/native_transport/machine_fixture.hpp"
-void pump_strength_notify_worker() {}
+#include "../../tools/native_transport/telemetry_fixture.hpp"
+extern "C" void coffee_brew_enter() {}
+extern "C" void coffee_brew_leave() {}
+extern "C" void coffee_data_plane_pump_strength_startup_notify() {}
 extern "C" void coffee_uart_startup_prime_cancel() {}
-uint32_t s_display_generation = 0;
-#define COFFEE_RECIPE_FIXTURE 1
-#include "shot_recipes.hpp"
-#define portENTER_CRITICAL(lock) ((void)(lock))
-#define portEXIT_CRITICAL(lock) ((void)(lock))
+extern "C" bool coffee_test_steam_button(TelemetryState *, bool, uint64_t);
+extern "C" void coffee_test_publish(TelemetryState *, uint64_t);
+inline void heater_add(TelemetryState *s, uint64_t at, bool active) {
+    s->meter.step(COFFEE_METER_HEATER, at, active);
+}
 uint64_t now_us() { return 1000; }
 '''
-    return ("\n".join(headers) + "\nconstexpr uint32_t kFreshMs = COFFEE_TELEMETRY_FRESH_MS;\n"
-            + declarations)
+    return "\n".join(headers) + "\n" + declarations
 
 
 def proxy_profile():
@@ -472,15 +463,6 @@ class FakeNativeDriver:
 
 
 class NativeCoreTests(unittest.TestCase):
-    def test_telemetry_worker_order(self):
-        with tempfile.TemporaryDirectory() as directory:
-            binary = Path(directory) / "workers"
-            subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                            "-I", str(CORE_DIR),
-                            str(ROOT / "tools/native_transport/test_workers.cpp"),
-                            *rust_link_args(), "-o", str(binary)], check=True)
-            subprocess.run([binary], check=True, timeout=10)
-
     def test_transport_revision_tracks_directional_uart_scheduling(self):
         native = read_native_source((CORE_DIR / "coffee_uart.c"))
         runtime = json.loads((ROOT / "firmware/runtime.json").read_text(
@@ -2306,10 +2288,7 @@ int main() {
     def test_heater_percent_uses_five_seconds_without_erasing_graph_history(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
-        start = source.index("struct TemperatureDisplayProfile {")
-        end = source.index("\nbool parse_gicar(", start)
-        witness = telemetry_test_prelude() + source[start:end] + r'''
+        witness = telemetry_test_prelude() + r'''
 int main() {
     TelemetryState state = {};
     coffee_shot_live_summary_t timer_live = {};
@@ -2327,7 +2306,7 @@ int main() {
     heater_add(&state, 2000000, false);
 
     // Include a request exactly five seconds old.
-    publish_telemetry(&state, 6000000);
+    coffee_test_publish(&state, 6000000);
     assert(s_snapshot.heater_percent == 50 && s_snapshot.heater_samples == 2);
     assert(s_snapshot.graph_count == 1 && s_snapshot.heater_graph_percent[0] == 50);
     assert(state.brew_input.sensor_temperature_c == 100.0f);
@@ -2335,11 +2314,11 @@ int main() {
            state.brew_input.timer_known);
 
     // One microsecond later, the old ON request no longer dilutes the OFF request.
-    publish_telemetry(&state, 6000001);
+    coffee_test_publish(&state, 6000001);
     assert(s_snapshot.heater_percent == 0 && s_snapshot.heater_samples == 1);
 
     // Expired input becomes unknown; previously recorded graph points remain.
-    publish_telemetry(&state, 7000001);
+    coffee_test_publish(&state, 7000001);
     assert(s_snapshot.heater_percent == -1 && s_snapshot.heater_samples == 0);
     assert(s_snapshot.graph_count == 2);
     assert(s_snapshot.heater_graph_percent[0] == 50);
@@ -2354,7 +2333,7 @@ int main() {
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
                                     "-Werror", "-I", str(CORE_DIR), str(path),
                                     str(CORE_DIR / "shot_recorder.cpp"),
-                                    *rust_link_args(), "-o", str(binary)], text=True, capture_output=True)
+                                    *rust_link_args(feature="machine-events-host,pump-host", discard_unused=True), "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)
             self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -2362,17 +2341,7 @@ int main() {
     def test_temperature_and_heater_history_stay_aligned_across_rollover_and_gaps(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
-        state_start = source.index("struct TelemetryState {")
-        state_end = source.index("\n};", state_start) + len("\n};")
-        stop_helper_start = source.index(
-            "static bool telemetry_machine_stop_observed(")
-        stop_helper_end = source.index(
-            "\nvoid pump_strength_startup_gate_notify(TelemetryState *state);",
-            stop_helper_start)
-        history_code = (source[state_start:state_end] +
-            "\n" + source[stop_helper_start:stop_helper_end])
-        witness = telemetry_test_prelude() + history_code + '''
+        witness = telemetry_test_prelude() + r'''
 int main() {
     TelemetryState timer_probe = {};
     coffee_shot_live_summary_t timer_live = {};
@@ -2388,7 +2357,7 @@ int main() {
     for (int i = 0; i < 1024; ++i)
         full.step(COFFEE_METER_HEATER, 2 + i, false);
     full.step(COFFEE_METER_SETTLE, 1026);
-    full.sample(1026, 0, NAN, kFreshMs);
+    full.sample(1026, 0, NAN, COFFEE_TELEMETRY_FRESH_MS);
     assert(full.view().heater_count == 1024 && full.view().heater_percent == 0);
     assert(full.view().heater_graph[0] == 0 && full.view().graph[0] == INT16_MIN);
     assert(full.view().heater_actual_rx_us == 1025 && full.view().heater_actual_permille == 0);
@@ -4278,9 +4247,7 @@ int main(void) {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        start = source.index("struct TemperatureDisplayProfile {")
-        end = source.index("\nstruct TelemetryState {", start)
-        profile_code = source[start:end]
+        profile_code = (CORE_DIR / "data_plane_display_temperature_profile.inc.hpp").read_text()
         witness = r'''
 #include "data_plane.h"
 #include <cassert>
@@ -4345,8 +4312,6 @@ int main() {
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
         profile_code = (CORE_DIR / "data_plane_display_temperature_profile.inc.hpp").read_text()
-        transitions = extract_function(source, "static void telemetry_sync_scale_readiness(") + "\n" + \
-            extract_function(source, "void telemetry_sync_stop_input_run(")
         lifecycle_start = source.index(
             'extern "C" void coffee_data_plane_stop_input_run_begin(')
         lifecycle_end = source.index(
@@ -4377,13 +4342,6 @@ extern "C" bool coffee_ble_output_stop_snapshot(
     *output = {};
     return true;
 }
-struct TelemetryBrewLifecycleInput {
-    uint8_t kind;
-    uint8_t terminal_status;
-    uint8_t thermal_close_reason;
-    uint8_t reserved;
-    uint64_t at_us;
-};
 int s_lock = 0;
 #include "../../tools/native_transport/machine_fixture.hpp"
 uint32_t cache_lock_entries = 0;
@@ -4401,14 +4359,18 @@ extern "C" void coffee_wake_give() { assert(false); }
 uint64_t current_now_us = 0;
 uint64_t now_us() { return current_now_us; }
 #include "telemetry_frames.hpp"
-static void telemetry_sync_scale_readiness(TelemetryState *, uint64_t);
+extern "C" void coffee_brew_enter() { test_port_enter(&s_lock); }
+extern "C" void coffee_brew_leave() {}
+static void telemetry_sync_stop_input_run(TelemetryState *s) {
+    coffee_test_synchronize(s, now_us);
+}
 static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
                                          uint32_t epoch, uint64_t at, uint32_t cutoff) {
     const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active)};
     coffee_test_boundary(s, now_us(), &value);
-    telemetry_sync_scale_readiness(s, now_us());
+    coffee_test_readiness(s, now_us());
 }
-''' + transitions + lifecycle_api + r'''
+''' + lifecycle_api + r'''
 // Single-frame probes start with an empty prefix. Stream probes below
 // pass arbitrary fragments through the task's persistent decoder.
 static bool parse_gicar(TelemetryState *state, const uint8_t *bytes, uint64_t at) {
@@ -5871,11 +5833,7 @@ int main() {
     def test_repeated_stale_publish_preserves_new_heater_history(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
-        start = source.index("struct TemperatureDisplayProfile {")
-        end = source.index("\nbool parse_gicar(", start)
-        telemetry_code = source[start:end]
-        witness = telemetry_test_prelude() + telemetry_code + r'''
+        witness = telemetry_test_prelude() + r'''
 int main() {
     TelemetryState timer_probe = {};
     coffee_shot_live_summary_t timer_live = {};
@@ -5887,12 +5845,12 @@ int main() {
     state.cycle.seed().last_frame_us = 1000000;
     state.cycle.seed().sensor_c = 130.0f;
     heater_add(&state, 5900000, true);
-    assert(!observe_steam_button(&state, false, 1000000));
-    assert(observe_steam_button(&state, true, 1000000));
+    assert(!coffee_test_steam_button(&state, false, 1000000));
+    assert(coffee_test_steam_button(&state, true, 1000000));
     state.meter.point(1260, 80);
     state.meter.point(1270, 90);
 
-    publish_telemetry(&state, 6001000);
+    coffee_test_publish(&state, 6001000);
     assert(state.cycle->stale_gap_active);
     assert(state.brew_input.telemetry_gap_generation == 1);
     assert(!state.brew_input.gicar_known && !state.brew_input.lcc_known);
@@ -5903,7 +5861,7 @@ int main() {
     // A valid LCC sample during the same stale interval adds history. The next
     // idle publication must preserve it instead of restarting the stale reset.
     heater_add(&state, 6500000, false);
-    publish_telemetry(&state, 7001000);
+    coffee_test_publish(&state, 7001000);
     assert(state.cycle->stale_gap_active);
     assert(state.meter.view().graph_count == 2);
     assert(state.meter.view().graph[0] == INT16_MIN && state.meter.view().graph[1] == INT16_MIN);
@@ -5911,12 +5869,12 @@ int main() {
 
     // The published mode origin survives subsequent fresh samples.
     state.cycle.seed().last_frame_us = 8000000;
-    assert(!observe_steam_button(&state, false, 8000000));
-    assert(observe_steam_button(&state, true, 8000000));
-    publish_telemetry(&state, 8100000);
+    assert(!coffee_test_steam_button(&state, false, 8000000));
+    assert(coffee_test_steam_button(&state, true, 8000000));
+    coffee_test_publish(&state, 8100000);
     assert(s_snapshot.steam_mode && s_snapshot.steam_mode_on_us == 8000000);
     state.cycle.seed().last_frame_us = 9000000;
-    publish_telemetry(&state, 9500000);
+    coffee_test_publish(&state, 9500000);
     assert(s_snapshot.steam_mode && s_snapshot.steam_mode_on_us == 8000000);
     return 0;
 }
@@ -5928,7 +5886,7 @@ int main() {
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
                                     "-Werror", "-I", str(CORE_DIR), str(path),
                                     str(CORE_DIR / "shot_recorder.cpp"),
-                                    *rust_link_args(), "-o", str(binary)], text=True, capture_output=True)
+                                    *rust_link_args(feature="machine-events-host,pump-host", discard_unused=True), "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)
             self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -5937,9 +5895,7 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        profile_start = source.index("struct TemperatureDisplayProfile {")
-        profile_end = source.index("\nstruct TelemetryState {", profile_start)
-        profile_code = source[profile_start:profile_end]
+        profile_code = (CORE_DIR / "data_plane_display_temperature_profile.inc.hpp").read_text()
         snapshot_start = source.index(
             'extern "C" bool coffee_data_plane_snapshot(')
         snapshot_end = source.index(

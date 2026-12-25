@@ -48,7 +48,7 @@ typedef struct {
     bool suppressed;
 } coffee_meter_turn_t;
 
-#ifdef __cplusplus
+#if defined(__cplusplus) && !defined(ESP_PLATFORM)
 extern "C" bool coffee_telemetry_observe(void *, coffee_meter_view_t *,
                                         const coffee_meter_turn_t *);
 

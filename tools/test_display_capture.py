@@ -166,7 +166,6 @@ int main() {
             'extern "C" void coffee_data_plane_display_context('))
         apply_code = extract_function(source, "void display_ui_apply(")
         font_code = extract_function(source, "static void display_set_font(")
-        capture_code = extract_function(source, 'extern "C" bool coffee_capture_send(')
         witness = (r'''
 #include "data_plane.h"
 #include "brew_runtime.h"
@@ -260,24 +259,19 @@ static coffee_pump_strength_status_t s_pump_strength_status = {};
 static time_t g_wall_time = 1765756800; // 01:00 Berlin in winter.
 static bool g_advance_to_morning = false;
 static int *s_telemetry_queue = nullptr;
-enum { TELEMETRY_INPUT_CAPTURE = 1, TELEMETRY_INPUT_SCALE = 2 };
-struct TelemetryInput {
-    uint8_t kind;
-    union {
-        coffee_capture_record_t capture;
-        coffee_shot_scale_event_t scale;
-    } value;
-};
 static bool activity_locked;
-static TelemetryInput captured;
+static coffee_capture_record_t captured;
 static bool queue_full;
-static int xQueueSend(int *queue, const TelemetryInput *item, int wait) {
-    assert(!activity_locked && queue == s_telemetry_queue && !wait);
-    if (queue_full) return 0;
-    captured = *item;
-    return pdTRUE;
+extern "C" bool coffee_capture_send(const coffee_capture_record_t *record, bool *sent, uint32_t *depth) {
+    assert(!activity_locked);
+    if (!s_telemetry_queue) return false;
+    *sent = !queue_full;
+    if (*sent) {
+        captured = *record;
+        *depth = 1;
+    }
+    return true;
 }
-static uint32_t uxQueueMessagesWaiting(int *) { return 1; }
 extern "C" void coffee_slot_lock(bool enter) {
     assert(activity_locked != enter);
     activity_locked = enter;
@@ -744,7 +738,7 @@ static bool allow_ui_read() {
     }
     return true;
 }
-''' + font_code + "\n" + capture_code + r'''
+''' + font_code + r'''
 
 ''' + apply_code + "\n" +
 service_code + "\n" + wake_api_code + r'''
@@ -1481,15 +1475,14 @@ int main() {
     record.length = 1;
     record.sequence = 90;
     coffee_data_plane_capture(&record);
-    assert(captured.kind == TELEMETRY_INPUT_CAPTURE &&
-           captured.value.capture.sequence == 90 && captured.value.capture.rx_read_us == 1);
+    assert(captured.sequence == 90 && captured.rx_read_us == 1);
     const uint64_t delivered = coffee_uart_activity_locked();
     queue_full = true;
     record.sequence = 91;
     coffee_data_plane_capture(&record);
     coffee_data_plane_status_t counters = {};
     coffee_telemetry_snapshot_locked(&counters);
-    assert(captured.value.capture.sequence == 90 && counters.telemetry_dropped_records == 1);
+    assert(captured.sequence == 90 && counters.telemetry_dropped_records == 1);
     assert(counters.telemetry_queue_high_water == 1 && counters.display_uart_activity_us > delivered);
     assert(counters.display_uart_activity_us == g_now && !activity_locked);
     s_telemetry_queue = nullptr;

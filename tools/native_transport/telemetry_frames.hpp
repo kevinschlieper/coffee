@@ -1,6 +1,8 @@
 #pragma once
 #include "telemetry_fixture.hpp"
 extern "C" {
+void coffee_test_readiness(TelemetryState *, uint64_t);
+void coffee_test_synchronize(TelemetryState *, uint64_t (*)());
 void coffee_test_capture(TelemetryState *, const coffee_capture_record_t *, uint64_t (*)());
 void coffee_test_egress(TelemetryState *, const coffee_capture_record_t *, uint64_t (*)());
 void coffee_test_feed(TelemetryState *, uint8_t, const uint8_t *, size_t, uint64_t,

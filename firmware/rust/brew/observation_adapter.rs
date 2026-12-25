@@ -1,26 +1,26 @@
 //! Locked calls from the data plane. The epoch hint remains a separate
 //! atomic so a reader can test it without touching the publication.
 use super::observations::Observations;
+use crate::snapshots::{Completed, Live, Request, Signals, Snapshot, StopInput};
 #[cfg(not(target_arch = "xtensa"))]
-use crate::snapshots::{Changes, DriveRun, DriveStop};
 use crate::{
     pressure::Status as Pressure,
-    snapshots::{
-        Completed, DriveTelemetry, Live, Request, Signals, Snapshot, StopInput, StopRun, StopSample,
-    },
+    snapshots::{Changes, DriveRun, DriveStop, DriveTelemetry, StopRun, StopSample},
 };
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::machine_adapter::locked;
-use crate::snapshots::{Backlog, Cycle, Inlet, MachineSnapshot, ThermalReading};
+use crate::snapshots::MachineSnapshot;
+#[cfg(not(target_arch = "xtensa"))]
+use crate::snapshots::{Backlog, Cycle, Inlet, ThermalReading};
 
 // Only the epoch may be inspected before taking the data-plane lock.
 // The reader validates the run again under lock before clearing its history.
 static EPOCH: AtomicU32 = AtomicU32::new(0);
 
-#[unsafe(no_mangle)]
-extern "C" fn coffee_observation_changed(epoch: u32) -> bool {
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
+pub(crate) extern "C" fn coffee_observation_changed(epoch: u32) -> bool {
     EPOCH.load(Ordering::Acquire) != epoch
 }
 
@@ -38,6 +38,7 @@ unsafe extern "C" fn coffee_run_invalidate_locked(generation: u32) -> bool {
     EPOCH.store(epoch, Ordering::Release);
     true
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_run_copy_locked(out: &mut MaybeUninit<StopRun>) {
     unsafe {
@@ -91,6 +92,10 @@ unsafe extern "C" fn coffee_request_locked(out: &mut MaybeUninit<Request>) {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn coffee_machine_refresh(out: &mut MachineSnapshot, at: u64) {
+    out.refresh(at);
+}
+#[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_machine_locked(out: &mut MaybeUninit<MachineSnapshot>) {
     unsafe {
         locked(|m| {
@@ -115,6 +120,7 @@ unsafe extern "C" fn coffee_brew_snapshot_locked(out: &mut Snapshot) {
         })
     }
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_drive_project_locked(
     cycle: &Cycle,
@@ -126,6 +132,7 @@ unsafe extern "C" fn coffee_drive_project_locked(
     unsafe { locked(|m| m.project_drive(cycle, live, input, at, out)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_commit_live_locked(
     input: &Signals,
@@ -157,6 +164,7 @@ impl Observations {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_commit_snapshot_locked(
     snapshot: &mut MachineSnapshot,
@@ -173,6 +181,7 @@ unsafe extern "C" fn coffee_commit_snapshot_locked(
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_thermal_input_locked(
     flow: &mut MaybeUninit<Inlet>,
@@ -279,6 +288,7 @@ extern "C" fn coffee_observe_run(owner: &Observations, out: &mut StopRun) {
     *out = owner.cache.run();
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_observe_prepare(
     out: &mut MaybeUninit<StopInput>,

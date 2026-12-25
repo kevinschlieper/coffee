@@ -64,7 +64,7 @@ impl MachineSnapshot {
             .into();
     }
 
-    pub(super) fn refresh(&mut self, now: u64) {
+    pub(crate) fn refresh(&mut self, now: u64) {
         self.monotonic_us = now;
         let (target, offset, active) = temperature::profile(
             self.target_temperature_c,

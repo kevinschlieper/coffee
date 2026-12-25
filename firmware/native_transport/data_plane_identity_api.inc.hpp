@@ -12,20 +12,6 @@ extern "C" void coffee_data_plane_set_identity(const char *runtime_id,
 
 // False means the queue has not been published. Otherwise return the
 // nonblocking send result and the depth observed after a successful copy.
-extern "C" bool coffee_capture_send(const coffee_capture_record_t *record,
-                                      bool *sent, uint32_t *depth) {
-    auto queue = __atomic_load_n(&s_telemetry_queue, __ATOMIC_ACQUIRE);
-    if (!queue) return false;
-    TelemetryInput input = {};
-    input.kind = TELEMETRY_INPUT_CAPTURE;
-    input.value.capture = *record;
-    *sent = xQueueSend(queue, &input, 0) == pdTRUE;
-    if (*sent) *depth = uxQueueMessagesWaiting(queue);
-    return true;
-}
-
-#include "sensor_ingress.hpp"
-
 extern "C" bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot) {
     if (snapshot == nullptr) return false;
     portENTER_CRITICAL(&s_lock);

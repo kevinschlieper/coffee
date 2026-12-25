@@ -248,6 +248,11 @@ impl Meter {
         );
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    pub(crate) fn initialize(&mut self) {
+        self.apply(INIT, 0, false, false);
+    }
+
     pub(crate) fn reset_transport(&mut self, at: u64) {
         self.apply(GAP, at, false, false);
     }

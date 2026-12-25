@@ -188,12 +188,15 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *owner) {
         startup_events.capacity = 16;
         return &startup_events;
     }
+    if (kind == COFFEE_BOOT_CAPTURES) return &inputs;
+    if (kind == COFFEE_BOOT_TELEMETRY) return calloc(1, coffee_telemetry_bytes());
     if (kind == COFFEE_BOOT_SHOTS) return &storage;
     if (kind == COFFEE_BOOT_BREW) return s_brew_pump_decision;
     return &reserved[kind];
 }
 extern "C" void coffee_start_release(uint8_t kind, void *handle) {
     assert(handle && reserved[kind] && !published_workers);
+    if (kind == COFFEE_BOOT_TELEMETRY) free(handle);
     if (kind == COFFEE_BOOT_SHOTS) storage.json = nullptr;
     reserved[kind] = false;
 }
@@ -226,12 +229,22 @@ extern "C" bool coffee_start_storage(void *owner) {
     return replay_storage_available();
 }
 extern "C" void coffee_start_publish(void *queue) {
-    assert(queue && pool_blocks == 2 && launches == 3);
+    assert(queue == &inputs && pool_blocks == 2 && launches == 3);
+    s_telemetry_queue = &inputs;
     check_pool = false;
 }
 extern "C" bool coffee_start_gate() { return true; }
-extern "C" bool coffee_start_reader(void *context) { return context != nullptr; }
-extern "C" bool coffee_start_wait() { return true; }
+extern "C" bool coffee_start_reader(void *context) {
+    assert(!telemetry_worker && context && s_telemetry_queue);
+    telemetry_worker = context;
+    coffee_test_telemetry_start(telemetry_worker);
+    return true;
+}
+extern "C" bool coffee_start_wait() {
+    assert(telemetry_waits < s_telemetry_startup);
+    ++telemetry_waits;
+    return true;
+}
 extern "C" void *coffee_start_touch() { static int task; return &task; }
 extern "C" bool coffee_start_display() { return true; }
 extern "C" void *coffee_start_pump() { return &s_pump; }

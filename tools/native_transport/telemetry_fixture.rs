@@ -143,3 +143,30 @@ extern "C" fn coffee_test_recipe_event(item: &super::mail::Item) -> Option<&supe
         _ => None,
     }
 }
+
+#[cfg(all(
+    feature = "machine-events-host",
+    feature = "pump-host",
+    not(feature = "machine-host")
+))]
+unsafe extern "C" {
+    pub(super) safe fn coffee_ble_output_stop_snapshot(out: &mut super::Scale) -> bool;
+}
+
+#[cfg(all(feature = "machine-events-host", feature = "pump-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_thermal(state: &mut State, at: u64, offset: f32) {
+    state.sample_thermal(at, offset)
+}
+
+#[cfg(all(feature = "machine-events-host", feature = "pump-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_readiness(state: &mut State, at: u64) {
+    state.readiness(at)
+}
+
+#[cfg(all(feature = "machine-events-host", feature = "pump-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_synchronize(state: &mut State, clock: Clock) {
+    state.synchronize(|| clock())
+}

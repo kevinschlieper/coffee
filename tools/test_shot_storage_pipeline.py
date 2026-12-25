@@ -222,7 +222,6 @@ int main() {
             shutil.which("g++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        sync_readiness = extract_function(source, "static void telemetry_sync_scale_readiness(")
         harness = r'''
 #include "shot_recorder.h"
 #include "builtin_protocol.h"
@@ -268,12 +267,12 @@ static unsigned prime_cancels;
 extern "C" void coffee_data_plane_pump_strength_startup_notify() { assert(!publishing); ++pump_wakes; }
 extern "C" void coffee_uart_startup_prime_cancel() { assert(!publishing); ++prime_cancels; }
 
-''' + sync_readiness + r'''
+
 static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
                                          uint32_t epoch, uint64_t at, uint32_t cutoff) {
     const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active)};
     coffee_test_boundary(s, now_us(), &value);
-    telemetry_sync_scale_readiness(s, now_us());
+    coffee_test_readiness(s, now_us());
 }
 struct Events {
     coffee_shot_event_t items[32];
@@ -1586,7 +1585,7 @@ int main() {
         source = read_native_source("data_plane.cpp")
         set_identity = extract(source,
             'extern "C" void coffee_data_plane_set_identity(',
-            '\nextern "C" bool coffee_capture_send(')
+            '\nextern "C" bool coffee_data_plane_snapshot(')
         harness = r'''
 #include "pump_strength_state.hpp"
 #include <assert.h>
@@ -1694,13 +1693,11 @@ int main() {
             '#define mkdir test_directory',
             '#include "data_plane_shot_store_init.inc.hpp"',
             '#undef mkdir',
-            '#include "data_plane_display_temperature_profile.inc.hpp"',
             '#include "../../tools/native_transport/telemetry_frames.hpp"',
             "BrewPumpDecisionScratch s_test_brew_pump_decision = {};"
             "BrewPumpDecisionScratch *s_brew_pump_decision = &s_test_brew_pump_decision;",
             "static void reset_brew_decision_scratch() {"
             " *s_brew_pump_decision = BrewPumpDecisionScratch{}; }",
-            extract_function(source, "static void telemetry_sync_scale_readiness("),
             extract(source,
                     'extern "C" bool coffee_data_plane_stop_input_snapshot(',
                     'extern "C" bool coffee_data_plane_stop_learning_completion('),
@@ -1874,7 +1871,7 @@ static void test_port_exit_critical(void) {
 struct BrewPumpDecisionScratch;
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-QueueHandle_t s_telemetry_queue = nullptr;
+#include "telemetry_replay.hpp"
 constexpr size_t kJobSlots = 8;
 #define MALLOC_CAP_SPIRAM 1
 #define MALLOC_CAP_8BIT 2
@@ -4211,7 +4208,7 @@ static bool native_preinfusion_flow_case() {
     TelemetryState state = {};
     const uint8_t address[6] = {1,2,3,4,5,6};
     replay_scale_connect(address);
-    telemetry_sync_scale_readiness(&state, 110000);
+    coffee_test_readiness(&state, 110000);
     uint32_t sequence = 0;
     for (uint64_t at = 200000; at < 1000000; at += 100000)
         live_scale_sample(&state.shot_recorder, address, ++sequence, at, 0);
@@ -6243,7 +6240,69 @@ static bool flow_debug_storage_roundtrip_case() {
     return true;
 }
 
+static void run_telemetry() {
+    assert(coffee_target_profile(96.0f, false));
+    replay_client_begin();
+    assert(telemetry_waits == 2 && telemetry_worker && s_telemetry_queue == &inputs);
+    while (inputs.count) coffee_test_telemetry_turn(telemetry_worker);
+    coffee_test_telemetry_turn(telemetry_worker);
+    assert(last_wait == 10 && isnan(s_snapshot.temperature_c));
+    g_now_us = 10000000;
+    coffee_run_begin_locked(8, g_now_us, 100);
+    coffee_test_telemetry_turn(telemetry_worker);
+
+    auto sensor = [](uint32_t sequence, bool pressed, uint64_t at) {
+        coffee_capture_record_t r = {};
+        r.sequence = sequence;
+        r.direction = COFFEE_DIR_GICAR_TO_LCC;
+        r.origin = COFFEE_ORIGIN_MIRRORED;
+        r.flags = COFFEE_CAPTURE_COMPLETE;
+        r.length = r.tx_fifo_enqueued = 18;
+        r.rx_read_us = at;
+        r.tx_fifo_enqueued_us = at + 100;
+        r.timing_flags = COFFEE_TIMING_RX | COFFEE_TIMING_TX_ENQUEUE;
+        r.bytes[0] = 0x81;
+        r.bytes[1] = pressed ? 8 : 0;
+        r.bytes[8] = 2;
+        r.bytes[9] = 64;
+        r.bytes[10] = 127;
+        for (int i = 0; i < 17; ++i) r.bytes[17] = (r.bytes[17] + r.bytes[i]) & 127;
+        coffee_data_plane_capture(&r);
+    };
+    sensor(100, false, 9999000);
+    sensor(101, false, 10100000);
+    sensor(102, true, 10200000);
+    assert(inputs.count == 3);
+    g_now_us = 10201000;
+    coffee_test_telemetry_turn(telemetry_worker);
+    assert(inputs.count == 2 && isnan(s_snapshot.temperature_c));
+    coffee_test_telemetry_turn(telemetry_worker);
+    assert(inputs.count == 1 && s_snapshot.sample_rx_us == 10100000 &&
+           fabsf(s_snapshot.temperature_c - 91.12194f) < 0.0001f);
+    coffee_test_telemetry_turn(telemetry_worker);
+    assert(!inputs.count && s_snapshot.sample_rx_us == 10200000 &&
+           s_snapshot.timer_state == COFFEE_MACHINE_TIMER_SHOT);
+    // The exact chord deadline is still eligible. A positive sub-tick
+    // delay rounds up, then an already elapsed deadline does not sleep.
+    g_now_us = 11200000;
+    coffee_test_telemetry_turn(telemetry_worker);
+    assert(last_wait == 1);
+    g_now_us += 1;
+    coffee_test_telemetry_turn(telemetry_worker);
+    assert(last_wait == 0);
+    coffee_test_telemetry_turn(telemetry_worker);
+    assert(last_wait == 10);
+    // A replacement run retires the detached sample even on an empty turn.
+    coffee_run_begin_locked(9, ++g_now_us, 102);
+    coffee_test_telemetry_turn(telemetry_worker);
+    assert(isnan(s_snapshot.temperature_c));
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--telemetry")) {
+        run_telemetry();
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--replay")) {
         assert(coffee_target_profile(96.0f, false));
         assert(idle_manual_handoff_case(true));
@@ -6393,6 +6452,9 @@ int main(int argc, char **argv) {
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             # Exercise the machine and replacement client from zeroed boot
             # storage, without the state seeded by the isolated fault cases.
+            worker = subprocess.run([executable, "--telemetry"], cwd=ROOT, text=True,
+                                    capture_output=True, timeout=30)
+            self.assertEqual(worker.returncode, 0, worker.stdout + worker.stderr)
             replay = subprocess.run([executable, "--replay"], cwd=ROOT, text=True,
                                     capture_output=True, timeout=30)
             self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)

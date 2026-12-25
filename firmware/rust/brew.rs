@@ -7,6 +7,11 @@ compile_error!("the simulated brew platform is only available to host witnesses"
 
 pub(crate) mod input;
 mod observation_adapter;
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
+pub(crate) use observation_adapter::coffee_observation_changed as observation_changed;
 pub(crate) mod observations;
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
 mod owner;

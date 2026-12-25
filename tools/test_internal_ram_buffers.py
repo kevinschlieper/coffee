@@ -226,8 +226,6 @@ int main() {
 
 def run_startup(test, *, milestones=False):
     source = read_native_source("data_plane.cpp")
-    types = source[source.index("enum TelemetryInputKind"):
-                   source.index("QueueHandle_t s_telemetry_queue")]
     constants = "\n".join(line for line in source.splitlines()
                           if line.startswith("constexpr size_t k") and
                           ("QueueDepth =" in line or "kShotJobJsonBytes =" in line))
@@ -294,8 +292,8 @@ void vQueueDelete(QueueHandle_t q) {
     if (q->items) assert(allocations.count(q->items));
     else delete q;
 }
-''' + constants + "\n" + types + r'''
-#include "data_plane_telemetry_state.inc.hpp"
+''' + constants + r'''
+#include "data_plane_workers.hpp"
 #include "shot_storage.hpp"
 #include "boot_resources.h"
 #include "data_plane_startup.inc.hpp"
@@ -303,7 +301,7 @@ void vQueueDelete(QueueHandle_t q) {
 extern "C" void *coffee_boot_take_brew(void);
 
 static QueueHandle_t queues[5];
-static TelemetryState *reader;
+static void *reader;
 static ShotStorage *storage;
 static unsigned storage_count, published, telemetry_count, touch_count, pump_count;
 static unsigned beginnings, started, ui_attempts, layouts, ring_calls;
@@ -434,7 +432,7 @@ extern "C" bool coffee_start_gate() { assert(published); return failure_at != Fa
 extern "C" bool coffee_start_reader(void *context) {
     assert(published && !telemetry_count);
     if (reader) assert(reader == context);
-    reader = static_cast<TelemetryState *>(context);
+    reader = context;
     if (failure_at == Fault::Reader) return false;
     ++telemetry_count;
     return true;
@@ -505,10 +503,13 @@ int main() {
 #endif
     auto *brew = static_cast<BrewPumpDecisionScratch *>(coffee_boot_take_brew());
     assert(brew && !coffee_boot_take_brew());
-    assert(queues[0]->length == 128 && queues[0]->size == sizeof(TelemetryInput));
+    assert(queues[0]->length == 128 && queues[0]->size == coffee_telemetry_item_bytes());
     assert(queues[1]->length == 128 && queues[1]->size == sizeof(coffee_shot_event_t));
     assert(queues[2]->length == 8 && queues[2]->size == sizeof(coffee_shot_request_t));
-    assert(reader->cycle->brew_active == -1 && std::isnan(reader->cycle->sensor_c));
+    assert(reader && allocations.at(reader) == coffee_telemetry_bytes());
+    // The failed launch retains the same untouched owner for retry.
+    for (size_t i = 0; i < allocations.at(reader); ++i)
+        assert(!static_cast<uint8_t *>(reader)[i]);
     assert(brew->flow_model_revision_seen == UINT32_MAX && brew->flow_debug_slot_index == -1);
     assert(allocations.at(storage) == sizeof(ShotStorage));
     assert(allocations.at(storage->json) == kShotJobJsonBytes);
@@ -518,7 +519,7 @@ int main() {
         vQueueDelete(q);
         if (items) heap_caps_free(items);
     }
-    boot_release<TelemetryState>(reader);
+    coffee_start_release(COFFEE_BOOT_TELEMETRY, reader);
     boot_release<BrewPumpDecisionScratch>(brew);
     heap_caps_free(storage->json);
     boot_release<ShotStorage>(storage);

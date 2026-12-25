@@ -319,9 +319,32 @@ impl State {
     all(feature = "machine-events-host", feature = "pump-host")
 ))]
 impl State {
+    pub(super) fn readiness(&mut self, at: u64) {
+        #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+        use super::telemetry_fixture::coffee_ble_output_stop_snapshot;
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        use crate::scale::coffee_ble_output_stop_snapshot;
+        let mut scale = super::Scale::EMPTY;
+        if at != 0 && coffee_ble_output_stop_snapshot(&mut scale) {
+            self.recording.recorder.readiness(&scale, at);
+        }
+    }
+
+    pub(super) fn synchronize(&mut self, clock: impl FnOnce() -> u64) {
+        let epoch = self.cycle.run.lifecycle_epoch;
+        if crate::brew::observation_changed(epoch) {
+            let run = crate::pump::state::Access::enter().run();
+            if run.lifecycle_epoch != epoch {
+                let at = clock();
+                self.boundary(at, &run);
+                self.readiness(at);
+            }
+        }
+    }
+
     // Drop both short guards before emitting any thermal record.
     #[inline(never)]
-    fn sample_thermal(&mut self, now: u64, offset: f32) {
+    pub(super) fn sample_thermal(&mut self, now: u64, offset: f32) {
         if now == 0 {
             return;
         }

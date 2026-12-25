@@ -924,9 +924,8 @@ class FirmwareReceiptTests(unittest.TestCase):
                     elif change in ("detached_recorder", "detached_receiver"):
                         graph = rust["platform"]["functions"]
                         name = ("coffee_receive_execute" if change == "detached_receiver"
-                                else "coffee_cycle_live")
-                        address = next(a for a, n in rust["functions"].items()
-                                       if n["name"] == name)
+                                else "coffee_telemetry_receive")
+                        address = next(a for a, n in graph.items() if n["name"] == name)
                         for caller in graph.values():
                             if address in caller["callees"]:
                                 caller["callees"].remove(address)

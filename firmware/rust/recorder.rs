@@ -6,9 +6,11 @@ mod bridge;
 mod cleaning;
 mod cup;
 mod cycle;
+#[cfg(not(target_arch = "xtensa"))]
 mod cycle_adapter;
 mod dispatch;
 mod handoff;
+#[cfg(not(target_arch = "xtensa"))]
 mod handoff_adapter;
 mod history;
 mod interval;
@@ -41,6 +43,8 @@ pub(crate) mod telemetry;
 mod telemetry_fixture;
 mod thermal;
 mod thermal_input;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host", test))]
+mod worker;
 use crate::transport::capture::{Record, recording::Parser};
 use backlog::Pending;
 use bridge::Port;

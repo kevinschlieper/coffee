@@ -5,6 +5,7 @@ use crate::control::protocol::*;
 use crate::snapshots::RxFrame;
 include!(concat!(env!("OUT_DIR"), "/rx_commands.rs"));
 
+#[cfg(not(target_arch = "xtensa"))]
 pub(crate) const CAPTURE_LIMIT: usize = MAX_CHUNK;
 const _: () = assert!(DISCARD != LCC && DISCARD != GICAR);
 

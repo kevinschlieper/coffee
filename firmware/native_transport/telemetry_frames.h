@@ -27,7 +27,7 @@ typedef struct {
     uint8_t gicar_prefix;
 } coffee_rx_frame_t;
 
-#ifdef __cplusplus
+#if defined(__cplusplus) && !defined(ESP_PLATFORM)
 extern "C" void coffee_telemetry_next(void *, coffee_rx_frame_t *, uint64_t,
                                       const uint8_t *, size_t, uint8_t);
 

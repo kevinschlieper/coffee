@@ -928,7 +928,7 @@ def verify(rust):
     brew = reachable([roots["coffee_brew_task"]["address"]])
     required = {"coffee_signal_take", "coffee_signal_give", "coffee_uart_lock_state",
                 "coffee_control_wait_tick", "coffee_record_random",
-                "coffee_record_send", "coffee_brew_enter", "coffee_brew_leave"}
+                "coffee_telemetry_offer", "coffee_brew_enter", "coffee_brew_leave"}
     if missing := required - {graph[pc]["name"] for pc in brew}:
         raise ValueError(f"missing brew delivery or UART ownership paths to {sorted(missing)}")
     pump = reachable([roots["coffee_pump_task"]["address"]])
@@ -939,7 +939,7 @@ def verify(rust):
     guarded = {graph[pc]["name"] for pc in reachable(prime)}
     if not {"coffee_brew_enter", "coffee_brew_leave"} <= guarded:
         raise ValueError("unverified pump priming path")
-    required = {*PUMP_CALLBACKS, "coffee_slot_lock", "coffee_sensor_send_pressure", "i2c_master_transmit", "i2c_master_transmit_receive",
+    required = {*PUMP_CALLBACKS, "coffee_slot_lock", "coffee_telemetry_offer", "i2c_master_transmit", "i2c_master_transmit_receive",
                 "i2c_master_receive", "i2c_del_master_bus", "uart_driver_delete", "nvs_commit"}
     if missing := required - {graph[pc]["name"] for pc in pump}:
         raise ValueError(f"missing pump owner calls to {sorted(missing)}")
@@ -966,7 +966,7 @@ def verify(rust):
     required = {"coffee_scale_buffer", "coffee_scale_free_buffer",
                 "coffee_scale_create_queue", "coffee_scale_delete_queue", "coffee_scale_bind_queues",
                 "coffee_scale_timer_create", "coffee_scale_timer_arm", "coffee_scale_timer_stop",
-                "coffee_scale_launch_manager", "coffee_sensor_send_scale", "coffee_scale_heap"}
+                "coffee_scale_launch_manager", "coffee_telemetry_offer", "coffee_scale_heap"}
     if missing := required - {graph[pc]["name"] for pc in launch}:
         raise ValueError(f"missing radio launch paths to {sorted(missing)}")
     manager = reachable([roots["coffee_scale_task"]["address"]])
@@ -989,7 +989,7 @@ def verify(rust):
         entries = [pc for pc in owner if graph[pc]["name"] == name]
         if len(entries) != 1 or entries[0] not in rust["functions"]:
             raise ValueError(f"unverified {sensor} producer")
-        send = f"coffee_sensor_send_{sensor}"
+        send = "coffee_telemetry_offer"
         drivers = {send, "coffee_slot_lock"}
         if sensor == "scale":
             drivers.update({"coffee_wake_phase", "coffee_wake_ready", "coffee_wake_give"})
@@ -1135,7 +1135,7 @@ def verify(rust):
         ports = {target for pc in calls if pc in rust["functions"]
                  for target in rust["functions"][pc]["platform_callees"].values()}
         if ports != {"coffee_history_lock", "coffee_slot_lock", "coffee_slot_clock",
-                     "coffee_capture_send"} or "coffee::inbox::capture" not in {
+                     "coffee_telemetry_offer"} or "coffee::inbox::capture" not in {
                          graph[pc]["name"] for pc in calls}:
             raise ValueError(f"unverified capture path from {producer}: {sorted(ports)}")
     captures = [pc for pc in worker if graph[pc]["name"] == "coffee::inbox::capture"]
@@ -1144,7 +1144,7 @@ def verify(rust):
     calls = reachable(captures)
     imports = {driver for pc in calls if pc in rust["functions"]
                for driver in rust["functions"][pc]["platform_callees"].values()}
-    if imports != {"coffee_slot_lock", "coffee_slot_clock", "coffee_capture_send"}:
+    if imports != {"coffee_slot_lock", "coffee_slot_clock", "coffee_telemetry_offer"}:
         raise ValueError(f"unverified UART capture drivers: {sorted(imports)}")
     if "xQueueGenericSend" not in {graph[pc]["name"] for pc in calls}:
         raise ValueError("missing UART capture queue send")
@@ -1152,18 +1152,11 @@ def verify(rust):
     destinations = {target for pc in telemetry for target in graph[pc]["callees"]}
     linked = {graph.get(pc, rust["functions"].get(pc, {})).get("name") for pc in destinations}
     required = {"coffee_brew_enter", "coffee_brew_leave", "<coffee::identity::Identity>::record",
-                "coffee_record_waiting",
-                "coffee_cycle_event", "coffee_cycle_egress", "coffee_cycle_lcc",
-                "coffee_cycle_gicar", "coffee_machine_event_frame", "coffee_telemetry_route", "coffee_telemetry_publish", "coffee_cycle_thermal",
-                "coffee_cycle_timeout", "coffee_cycle_loss", "coffee_cycle_drop",
-                "coffee_cycle_boundary", "coffee_target_read",
-                "coffee_telemetry_next", "coffee_telemetry_observe",
-                "coffee_capture_drops_locked", "coffee_scale_loss_locked", "coffee_pressure_loss_locked",
-                "coffee_cycle_scale", "coffee_cycle_pressure", "coffee_cycle_readiness", "coffee_cycle_profile",
-                "coffee_cycle_live", "coffee_cycle_progress", "coffee_cycle_drain", "coffee_cycle_recover", "coffee_cycle_steam",
-                "coffee_cycle_scale_drained", "coffee_cycle_pressure_drained", "coffee_event_space", "coffee_event_send",
-                "coffee_event_available", "coffee_drive_project_locked", "coffee_commit_live_locked",
-                "coffee_commit_snapshot_locked", "coffee_thermal_input_locked", "coffee_cycle_timer",
+                "coffee_telemetry_receive", "coffee_telemetry_signal", "coffee_telemetry_depth",
+                "coffee_startup_diagnostics_worker", "coffee_ble_output_stop_snapshot",
+                "coffee_machine_event_frame", "coffee_slot_lock",
+                "coffee_event_available", "coffee_event_space", "coffee_event_send",
+                "coffee_cycle_timer", "coffee_data_plane_pump_strength_startup_notify",
                 "coffee_record_random", "coffee_record_clock", "coffee_record_wall",
                 "xQueueGenericSend", "xQueueReceive"}
     if missing := required - linked:

@@ -22,9 +22,9 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *input) {
     auto *items = static_cast<uint8_t *>(input);
     switch (kind) {
     case COFFEE_BOOT_CAPTURE_ITEMS:
-        return heap_caps_malloc(kCaptureQueueDepth * sizeof(TelemetryInput), caps);
+        return heap_caps_malloc(kCaptureQueueDepth * coffee_telemetry_item_bytes(), caps);
     case COFFEE_BOOT_CAPTURES:
-        return xQueueCreateStatic(kCaptureQueueDepth, sizeof(TelemetryInput),
+        return xQueueCreateStatic(kCaptureQueueDepth, coffee_telemetry_item_bytes(),
                                   items, &telemetry_control);
     case COFFEE_BOOT_EVENT_ITEMS:
         return heap_caps_malloc(kShotEventQueueDepth * sizeof(coffee_shot_event_t), caps);
@@ -50,7 +50,7 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *input) {
     case COFFEE_BOOT_BREW:
         return boot_construct<BrewPumpDecisionScratch>();
     case COFFEE_BOOT_TELEMETRY:
-        return boot_construct<TelemetryState>();
+        return heap_caps_calloc(1, coffee_telemetry_bytes(), caps);
     default:
         return nullptr;
     }
@@ -80,7 +80,7 @@ extern "C" void coffee_start_release(uint8_t kind, void *token) {
         boot_release<BrewPumpDecisionScratch>(token);
         break;
     case COFFEE_BOOT_TELEMETRY:
-        boot_release<TelemetryState>(token);
+        heap_caps_free(token);
         break;
     }
 }

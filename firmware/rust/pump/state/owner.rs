@@ -3,8 +3,11 @@
 use super::*;
 use crate::{
     pump::{Model, learn::Fit},
-    snapshots::{DriveEffects, DriveStop, PumpStatus, Signals},
+    snapshots::{DriveEffects, DriveStop, PumpStatus},
 };
+
+#[cfg(not(target_arch = "xtensa"))]
+use crate::snapshots::Signals;
 
 #[repr(C)]
 pub(crate) struct Owner {
@@ -51,6 +54,7 @@ extern "C" fn coffee_drive_worker_created(owner: &mut Owner, created: bool) -> b
     owner.worker_created(created)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_drive_idle_locked(input: &Signals, now: u64) -> bool {
     unsafe {
@@ -240,6 +244,7 @@ impl Owner {
         projection::brew(&self.drive, out)
     }
 
+    #[cfg(not(target_arch = "xtensa"))]
     pub(crate) fn inlet(&self, out: &mut MaybeUninit<crate::snapshots::Inlet>) {
         projection::coffee_pump_view(&self.drive, None, None, None, Some(out), None)
     }

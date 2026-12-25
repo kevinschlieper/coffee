@@ -1,9 +1,8 @@
 //! The queue owns each successful copy. Only a short data-plane critical
 //! section lends the loss ledger. No reference survives the lock.
-use crate::{
-    inbox::Totals,
-    snapshots::{DataPlaneStatus, PressureEvent, ScaleEvent},
-};
+#[cfg(not(target_arch = "xtensa"))]
+use crate::snapshots::{PressureEvent, ScaleEvent};
+use crate::{inbox::Totals, snapshots::DataPlaneStatus};
 use core::cell::UnsafeCell;
 
 struct Shared(UnsafeCell<Totals>);
@@ -37,6 +36,7 @@ pub(crate) unsafe extern "C" fn coffee_uart_activity_locked() -> u64 {
     unsafe { &*STATE.0.get() }.activity()
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_capture_drops_locked() -> u32 {
     unsafe { &*STATE.0.get() }.captures()
@@ -50,11 +50,13 @@ pub(crate) unsafe extern "C" fn snapshot_locked(out: &mut DataPlaneStatus) {
     unsafe { &*STATE.0.get() }.snapshot(out);
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_loss_locked(out: &mut ScaleEvent) -> bool {
     unsafe { &mut *STATE.0.get() }.take_scale(out)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_pressure_loss_locked(out: &mut PressureEvent) -> bool {
     unsafe { &mut *STATE.0.get() }.take_pressure(out)

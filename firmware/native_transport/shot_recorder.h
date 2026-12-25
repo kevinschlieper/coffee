@@ -38,13 +38,13 @@ extern "C" int64_t coffee_shot_start_utc_for_capture(int64_t wall_utc_us,
 
 // Noncopyable storage embedded in the task's PSRAM workspace. No recorder
 // internals or long-lived references cross this adapter.
+#ifndef ESP_PLATFORM
 class CoffeeShotRecorder final {
     alignas(8) mutable uint8_t owner_[COFFEE_RECORD_STORAGE_BYTES] = {};
 public:
     CoffeeShotRecorder() = default;
     CoffeeShotRecorder(const CoffeeShotRecorder &) = delete;
     CoffeeShotRecorder &operator=(const CoffeeShotRecorder &) = delete;
-#ifndef ESP_PLATFORM
     void configure(coffee_shot_emit_fn, void *, coffee_shot_start_fn, void *);
     void native_request(uint64_t at, const char *id = nullptr,
                     const coffee_shot_start_t *start = nullptr);
@@ -86,7 +86,6 @@ public:
         live_summary(nullptr, nullptr, &result);
         return result;
     }
-#endif
 };
 
 extern "C" {
@@ -103,4 +102,5 @@ void coffee_cycle_steam(CoffeeShotRecorder *, uint64_t);
 void coffee_cycle_scale_drained(CoffeeShotRecorder *, uint64_t);
 void coffee_cycle_pressure_drained(CoffeeShotRecorder *, uint64_t);
 }
+#endif
 #endif

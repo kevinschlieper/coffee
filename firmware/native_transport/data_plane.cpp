@@ -89,8 +89,6 @@ namespace {
 
 constexpr char kLogDirectory[] = "/sd/coffee-logs";
 constexpr char kShotDataDirectory[] = "/sd/coffee-data";
-constexpr uint32_t kFreshMs = COFFEE_TELEMETRY_FRESH_MS;
-constexpr uint64_t kCleaningChordWindowUs = COFFEE_BREW_GESTURE_WINDOW_US;
 constexpr size_t kCaptureQueueDepth = COFFEE_TELEMETRY_CAPACITY;
 // Raw pressure/scale readings can arrive in batches after a storage wait.
 // This buffer is in PSRAM; keep room for start, machine stop and tail close.
@@ -103,37 +101,6 @@ constexpr size_t kOtaQueueDepth = 2;
 // linked Xtensa frame budget in tools/check_storage_startup_stack.py.
 constexpr uint32_t kStorageTaskStackBytes = 8192;
 constexpr char kStorageLogTag[] = "coffee_storage";
-
-enum TelemetryInputKind : uint8_t {
-    TELEMETRY_INPUT_CAPTURE = 1,
-    TELEMETRY_INPUT_SCALE = 2,
-    TELEMETRY_INPUT_PRESSURE = 3,
-    TELEMETRY_INPUT_BREW_LIFECYCLE = 4,
-    TELEMETRY_INPUT_BREW_PROFILE = 5,
-};
-
-struct TelemetryBrewLifecycleInput : coffee_recipe_event_t {
-    union {
-        char stop_reason[COFFEE_SHOT_STOP_REASON_BYTES];
-        coffee_profile_trace_entry_t pump_on;
-    };
-};
-static_assert(sizeof(TelemetryBrewLifecycleInput) <= 120, "bounded lifecycle queue item");
-
-struct TelemetryInput {
-    uint8_t kind;
-    union {
-        coffee_capture_record_t capture;
-        coffee_shot_scale_event_t scale;
-        coffee_pressure_event_t pressure;
-        TelemetryBrewLifecycleInput brew_lifecycle;
-        struct {
-            uint64_t at_us;
-            char shot_id[COFFEE_SHOT_ID_BYTES];
-            coffee_profile_trace_entry_t entry;
-        } brew_profile;
-    } value;
-};
 
 QueueHandle_t s_telemetry_queue = nullptr;
 QueueHandle_t s_shot_event_queue = nullptr;
@@ -202,26 +169,10 @@ InternalHeapSample internal_heap_sample() {
 // Keep capture-record scratch out of the storage loop frame that dispatches OTA.
 #include "data_plane_storage_worker.inc.hpp"
 
-#include "data_plane_display_temperature_profile.inc.hpp"
-#include "data_plane_telemetry_state.inc.hpp"
-#include "data_plane_telemetry_shot_lifecycle.inc.hpp"
-#include "data_plane_telemetry_cleaning_state.inc.hpp"
-#include "data_plane_telemetry_handoffs.inc.hpp"
-#include "data_plane_telemetry_thermal_history.inc.hpp"
-#include "data_plane_telemetry_publish.inc.hpp"
-#include "data_plane_gicar_parser.inc.hpp"
-#include "data_plane_telemetry_cleaning_edges.inc.hpp"
-#include "data_plane_gicar_egress.inc.hpp"
-#include "data_plane_lcc_parser.inc.hpp"
-#include "data_plane_telemetry_dispatch.inc.hpp"
-#include "data_plane_brew_lifecycle_events.inc.hpp"
-#include "data_plane_telemetry_queue_drops.inc.hpp"
-#include "data_plane_pump_live_projection.inc.hpp"
-
-
+#include "data_plane_record_clock.inc.hpp"
+#include "data_plane_telemetry_queue.inc.hpp"
+#include "data_plane_telemetry_wait.inc.hpp"
 #include "data_plane_pump_owner.inc.hpp"
-
-#include "data_plane_telemetry_worker.inc.hpp"
 
 #include "data_plane_startup.inc.hpp"
 
@@ -303,12 +254,8 @@ extern "C" bool coffee_start_gate() {
 }
 
 extern "C" bool coffee_start_reader(void *context) {
-    static TelemetryDriver driver = {nullptr, kCleaningChordWindowUs};
-    driver.context = context;
-    if (xTaskCreate(coffee_telemetry_task, "coffee_telemetry", 4096,
-                    &driver, tskIDLE_PRIORITY + 5, nullptr) == pdPASS) return true;
-    driver.context = nullptr;
-    return false;
+    return xTaskCreate(coffee_telemetry_task, "coffee_telemetry", 4096,
+                       context, tskIDLE_PRIORITY + 5, nullptr) == pdPASS;
 }
 
 extern "C" bool coffee_start_wait() {

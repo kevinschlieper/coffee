@@ -215,6 +215,22 @@ mod telemetry {
     use crate::snapshots::{Inlet, MachineSnapshot, Signals, ThermalReading};
 
     impl Access {
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        pub(crate) fn idle(&mut self, input: &Signals, now: u64) -> bool {
+            let machine = unsafe { self.0.as_mut() };
+            machine
+                .pump
+                .observe_idle(input, machine.status.shot_live.phase, now)
+        }
+
+        #[cfg(any(
+            target_arch = "xtensa",
+            all(feature = "machine-events-host", feature = "pump-host")
+        ))]
+        pub(crate) fn run(&self) -> crate::snapshots::StopRun {
+            unsafe { self.0.as_ref() }.readings.run()
+        }
+
         pub(crate) fn targets(&self) -> (f32, f32) {
             // SAFETY: target changes use the same critical section.
             let (brew, steam, _) = unsafe { crate::job_adapter::targets_locked() };

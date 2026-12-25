@@ -38,6 +38,16 @@ fn next(value: &mut u32) -> u32 {
     *value
 }
 
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
+impl Observations {
+    pub(crate) fn run(&self) -> StopRun {
+        self.cache.run()
+    }
+}
+
 impl StopCache {
     pub(super) fn begin(&mut self, generation: u32, at: u64, cutoff: u32) -> u32 {
         // A workspace handoff can be delayed across a supervisor retry.

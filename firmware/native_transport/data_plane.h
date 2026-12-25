@@ -192,7 +192,7 @@ typedef struct {
     uint8_t pending;
 } coffee_thermal_reading_t;
 
-#ifdef __cplusplus
+#if defined(__cplusplus) && !defined(ESP_PLATFORM)
 class CoffeeCycle {
     coffee_cycle_t state_ = {};
 public:
@@ -330,7 +330,8 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
-#ifdef __cplusplus
+void coffee_machine_refresh(coffee_machine_snapshot_t *, uint64_t);
+#if defined(__cplusplus) && !defined(ESP_PLATFORM)
 bool coffee_cycle_stop(const CoffeeCycle *, const coffee_brew_input_t *, uint64_t);
 #ifndef ESP_PLATFORM
 void coffee_cycle_sample(CoffeeCycle *, float, float);
@@ -341,7 +342,6 @@ bool coffee_cycle_timeout(CoffeeCycle *, coffee_brew_input_t *, void *, uint64_t
 bool coffee_cycle_drop(CoffeeCycle *, coffee_brew_input_t *, void *, uint32_t, uint64_t);
 void coffee_cycle_boundary(CoffeeCycle *, coffee_brew_input_t *, void *, uint64_t, const coffee_observation_run_t *);
 void coffee_cycle_loss(CoffeeCycle *, coffee_brew_input_t *, void *, uint64_t);
-void coffee_machine_refresh(coffee_machine_snapshot_t *, uint64_t);
 bool coffee_temperature_profile(float, float, bool, bool, float *, float *);
 void coffee_cycle_gap(CoffeeCycle *, coffee_brew_input_t *, void *, uint64_t);
 void coffee_cycle_egress(CoffeeCycle *, coffee_brew_input_t *, void *,
@@ -950,9 +950,11 @@ bool coffee_data_plane_storage_failure_diagnostics(
 void coffee_telemetry_bind_locked(uint64_t now);
 #endif
 uint64_t coffee_uart_activity_locked(void);
+#ifndef ESP_PLATFORM
 uint32_t coffee_capture_drops_locked(void);
 bool coffee_scale_loss_locked(coffee_shot_scale_event_t *event);
 bool coffee_pressure_loss_locked(coffee_pressure_event_t *event);
+#endif
 #ifndef ESP_PLATFORM
 void coffee_storage_bind_locked(void);
 #endif
