@@ -39,6 +39,7 @@ unsafe extern "C" fn coffee_scale_att_rx_diag_snapshot(out: &mut MaybeUninit<Rec
     out.write(unsafe { locked(|s| s.receive) });
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_link_diag_init() {
     unsafe { locked(|s| s.history.reset()) }

@@ -41,8 +41,7 @@ bool coffee_ble_output_stop_snapshot(
 }
 
 static mp_obj_t status_object(void) {
-    ensure_initialized();
-    expire_startup_at_deadline();
+    coffee_scale_timeout(ESP_ERR_TIMEOUT);
     coffee_scale_lifecycle_snapshot_t lifecycle_snapshot;
     scale_candidate_t candidate_copy[COFFEE_BLE_MAX_CANDIDATES];
     uint8_t count;
@@ -77,9 +76,7 @@ static mp_obj_t status_object(void) {
     uint64_t gatt_ready_at_us_copy;
     uint64_t stage_started, start_started;
     coffee_scale_snapshot_t snapshot;
-    uint32_t start_internal_free_copy, start_internal_largest_copy;
-    uint32_t start_psram_free_copy, start_psram_largest_copy;
-    nimble_init_memory_t nimble_memory_copy;
+    coffee_scale_memory_t memory;
     uint32_t internal_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     uint32_t internal_largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     uint32_t psram_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -131,11 +128,7 @@ static mp_obj_t status_object(void) {
     stage_started = lifecycle_snapshot.stage_us;
     start_started = lifecycle_snapshot.startup_us;
     coffee_scale_sample_locked(&snapshot);
-    start_internal_free_copy = start_internal_free;
-    start_internal_largest_copy = start_internal_largest;
-    start_psram_free_copy = start_psram_free;
-    start_psram_largest_copy = start_psram_largest;
-    nimble_memory_copy = nimble_init_memory;
+    coffee_scale_memory_locked(&memory);
     portEXIT_CRITICAL(&owner_mux);
     uint64_t now_us = (uint64_t)esp_timer_get_time();
     uint64_t stage_age_ms = now_us >= stage_started ?
@@ -430,29 +423,29 @@ static mp_obj_t status_object(void) {
     put(resources, MP_QSTR_psram_largest_free_block,
         mp_obj_new_int_from_uint(psram_largest));
     put(resources, MP_QSTR_start_internal_free_bytes,
-        mp_obj_new_int_from_uint(start_internal_free_copy));
+        mp_obj_new_int_from_uint(memory.internal.free_bytes));
     put(resources, MP_QSTR_start_internal_largest_free_block,
-        mp_obj_new_int_from_uint(start_internal_largest_copy));
+        mp_obj_new_int_from_uint(memory.internal.largest));
     put(resources, MP_QSTR_start_psram_free_bytes,
-        mp_obj_new_int_from_uint(start_psram_free_copy));
+        mp_obj_new_int_from_uint(memory.external.free_bytes));
     put(resources, MP_QSTR_start_psram_largest_free_block,
-        mp_obj_new_int_from_uint(start_psram_largest_copy));
-    bool init_checked = nimble_memory_copy.attempted || nimble_memory_copy.complete;
-    bool init_returned = nimble_memory_copy.attempted && nimble_memory_copy.complete;
+        mp_obj_new_int_from_uint(memory.external.largest));
+    bool init_checked = memory.nimble.attempted || memory.nimble.complete;
+    bool init_returned = memory.nimble.attempted && memory.nimble.complete;
     put(resources, MP_QSTR_nimble_init_attempted,
-        mp_obj_new_bool(nimble_memory_copy.attempted));
+        mp_obj_new_bool(memory.nimble.attempted));
     put(resources, MP_QSTR_nimble_init_complete,
-        mp_obj_new_bool(nimble_memory_copy.complete));
-    put(resources, MP_QSTR_nimble_init_result, nimble_memory_copy.complete ?
-        mp_obj_new_int(nimble_memory_copy.result) : mp_const_none);
+        mp_obj_new_bool(memory.nimble.complete));
+    put(resources, MP_QSTR_nimble_init_result, memory.nimble.complete ?
+        mp_obj_new_int(memory.nimble.result) : mp_const_none);
     put(resources, MP_QSTR_nimble_init_dma_free_before_bytes, init_checked ?
-        mp_obj_new_int_from_uint(nimble_memory_copy.before_free) : mp_const_none);
+        mp_obj_new_int_from_uint(memory.nimble.before_free) : mp_const_none);
     put(resources, MP_QSTR_nimble_init_dma_largest_before_bytes, init_checked ?
-        mp_obj_new_int_from_uint(nimble_memory_copy.before_largest) : mp_const_none);
+        mp_obj_new_int_from_uint(memory.nimble.before_largest) : mp_const_none);
     put(resources, MP_QSTR_nimble_init_dma_free_after_bytes, init_returned ?
-        mp_obj_new_int_from_uint(nimble_memory_copy.after_free) : mp_const_none);
+        mp_obj_new_int_from_uint(memory.nimble.after_free) : mp_const_none);
     put(resources, MP_QSTR_nimble_init_dma_largest_after_bytes, init_returned ?
-        mp_obj_new_int_from_uint(nimble_memory_copy.after_largest) : mp_const_none);
+        mp_obj_new_int_from_uint(memory.nimble.after_largest) : mp_const_none);
     put(resources, MP_QSTR_host_task_stack_bytes,
         mp_obj_new_int(NIMBLE_HS_STACK_SIZE));
 #if defined(CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL) && \

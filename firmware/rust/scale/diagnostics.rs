@@ -103,6 +103,7 @@ pub(super) struct History {
 }
 
 impl History {
+    #[cfg(not(target_arch = "xtensa"))]
     pub fn reset(&mut self) {
         self.view.status = Status::default();
         self.next = 0;

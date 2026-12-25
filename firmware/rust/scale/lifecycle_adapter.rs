@@ -75,16 +75,19 @@ unsafe extern "C" fn coffee_scale_lifecycle_state_locked() -> u32 {
     unsafe { locked(|o| o.view.status.state) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_lifecycle_request_start_locked(now: u64) -> bool {
     unsafe { locked(|o| o.request(now)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_lifecycle_start_error_locked(error: i32, now: u64) {
     unsafe { locked(|o| o.start_error(error, now)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_lifecycle_remaining_locked(now: u64) -> u64 {
     unsafe { locked(|o| o.remaining(now)) }
@@ -129,6 +132,7 @@ unsafe extern "C" fn coffee_scale_lifecycle_discovery_locked(stage: u32, now: u6
     unsafe { locked(|o| o.discovery(stage, now)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_lifecycle_expire_startup_locked(now: u64, error: i32) -> bool {
     unsafe { locked(|o| o.expire(now, error)) }

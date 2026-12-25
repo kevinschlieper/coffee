@@ -1,17 +1,6 @@
-static void expire_startup_at_deadline(void) {
-    uint64_t now_us = (uint64_t)esp_timer_get_time();
-    TaskHandle_t task = NULL;
-    portENTER_CRITICAL(&owner_mux);
-    if (coffee_scale_lifecycle_expire_startup_locked(now_us, ESP_ERR_TIMEOUT)) {
-        task = manager_task_handle;
-    }
-    portEXIT_CRITICAL(&owner_mux);
-    if (task != NULL) xTaskNotifyGive(task);
-}
-
 static void startup_deadline_callback(void *argument) {
     (void)argument;
-    expire_startup_at_deadline();
+    coffee_scale_timeout(ESP_ERR_TIMEOUT);
 }
 
 static void format_address(const uint8_t address[6], char output[18]) {

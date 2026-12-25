@@ -131,7 +131,7 @@ WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_stop
 # the space at entry, including when that caller is the NimBLE host.
 RADIO_INGRESS = {"coffee_scale_receive", "coffee_scale_queue_callback",
                  "coffee_scale_scan", "coffee_scale_select"}
-IO_CLIENTS = (xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
+IO_CLIENTS = ({"coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
               | HISTORY | FLOW | WORKSPACE | {"coffee_command_submit",
                   "coffee_scale_admit_tare_locked", "coffee_submit_scale_quality"})
 # The two ordinary restart branches share the existing platform graph.
@@ -889,8 +889,15 @@ def verify(rust):
         called = reachable([roots[entry]["address"]])
         if missing := drivers - {graph[pc]["name"] for pc in called}:
             raise ValueError(f"missing {entry} paths to {sorted(missing)}")
+    launch = reachable([roots["coffee_scale_start"]["address"]])
+    required = {"coffee_scale_buffer", "coffee_scale_free_buffer",
+                "coffee_scale_create_queue", "coffee_scale_delete_queue", "coffee_scale_bind_queues",
+                "coffee_scale_timer_create", "coffee_scale_timer_arm", "coffee_scale_timer_stop",
+                "coffee_scale_launch_manager", "coffee_scale_record_initial", "coffee_scale_heap"}
+    if missing := required - {graph[pc]["name"] for pc in launch}:
+        raise ValueError(f"missing radio launch paths to {sorted(missing)}")
     manager = reachable([roots["coffee_scale_task"]["address"]])
-    required = {*RADIO_CALLBACKS, "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_enqueue_tare_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
+    required = {*RADIO_CALLBACKS, "coffee_scale_heap", "coffee_scale_pipeline_enter", "coffee_scale_pipeline_leave", "coffee_scale_enqueue_tare_locked", "coffee_scale_lifecycle_enter", "coffee_scale_service", "coffee_scale_startup", "ble_gap_disc", "ble_gap_connect", "ble_gap_terminate",
                 "ble_gattc_write_flat", "ble_hs_hci_cmd_tx", "npl_freertos_sem_pend",
                 "xQueueReceive", "coffee_data_plane_scale_event"}
     if missing := required - {graph[pc]["name"] for pc in manager}:

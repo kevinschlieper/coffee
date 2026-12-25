@@ -82,7 +82,6 @@ static mp_obj_t att_trace_snapshot_object(
 }
 
 static mp_obj_t coffee_ble_att_trace_status(void) {
-    ensure_initialized();
     coffee_scale_att_trace_snapshot_t snapshot;
     bool storage_available;
     bool storage_failed;
@@ -103,7 +102,6 @@ static mp_obj_t coffee_ble_att_trace_arm(mp_obj_t duration_obj) {
         mp_raise_ValueError(MP_ERROR_TEXT(
             "ATT trace duration must be 1 to 45 seconds"));
     }
-    ensure_initialized();
 
     bool storage_available = coffee_ble_att_trace_ensure_storage();
     const uint64_t now_us = (uint64_t)esp_timer_get_time();
@@ -134,7 +132,6 @@ static MP_DEFINE_CONST_FUN_OBJ_1(coffee_ble_att_trace_arm_obj,
                                  coffee_ble_att_trace_arm);
 
 static mp_obj_t coffee_ble_att_trace_stop(void) {
-    ensure_initialized();
     uint64_t now_us = (uint64_t)esp_timer_get_time();
     bool stopped;
     uint8_t state;
@@ -213,7 +210,6 @@ static mp_obj_t coffee_ble_att_trace_page(mp_obj_t capture_obj,
         cursor_value < 0 || (uint64_t)cursor_value > UINT32_MAX) {
         mp_raise_ValueError(MP_ERROR_TEXT("invalid ATT trace page cursor"));
     }
-    ensure_initialized();
     uint32_t capture_id = (uint32_t)capture_value;
     uint32_t cursor = (uint32_t)cursor_value;
     coffee_ble_att_trace_page_data_t *page_data =
@@ -246,7 +242,6 @@ static MP_DEFINE_CONST_FUN_OBJ_2(coffee_ble_att_trace_page_obj,
                                  coffee_ble_att_trace_page);
 
 static mp_obj_t coffee_ble_link_diagnostics(void) {
-    ensure_initialized();
     coffee_scale_link_diag_snapshot_t snapshot;
     portENTER_CRITICAL(&owner_mux);
     coffee_scale_link_diag_snapshot(&snapshot);

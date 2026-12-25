@@ -3,7 +3,7 @@ bool coffee_ble_brew_timer_event(const coffee_bookoo_timer_event_t *event) {
     TaskHandle_t task = NULL;
     bool accepted = false;
     portENTER_CRITICAL(&owner_mux);
-    const bool online = initialized && request_queue != NULL &&
+    const bool online = request_queue != NULL &&
         manager_task_handle != NULL && coffee_scale_lifecycle_state_locked() != COFFEE_SCALE_FAILED;
     accepted = coffee_timer_admit(event, online, (uint64_t)esp_timer_get_time(),
         COFFEE_BLE_MTU_SETUP_TIMEOUT_US, ESP_ERR_INVALID_STATE);

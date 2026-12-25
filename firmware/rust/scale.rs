@@ -19,6 +19,10 @@ mod publication;
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 mod publication_adapter;
 pub(crate) mod quality;
+#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+mod start;
+#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+mod start_adapter;
 mod tare;
 mod timer;
 mod trace;

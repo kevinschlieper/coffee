@@ -220,37 +220,10 @@ bool IRAM_ATTR coffee_radio_starting_here(void) {
 }
 
 static int start_nimble(void) {
-    // The S3 controller's ROM asserts after an internal DMA allocation fails,
-    // before nimble_port_init can return an error. The measured startup uses
-    // about 31 KiB; require 40 KiB and a 16 KiB block before entering that path.
-    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT;
-    nimble_init_memory_t measured = {
-        .before_free = heap_caps_get_free_size(caps),
-        .before_largest = heap_caps_get_largest_free_block(caps),
-    };
-    if (measured.before_free < 40U * 1024U ||
-        measured.before_largest < 16U * 1024U) {
-        measured.result = ESP_ERR_NO_MEM;
-        measured.complete = true;
-        portENTER_CRITICAL(&owner_mux);
-        nimble_init_memory = measured;
-        portEXIT_CRITICAL(&owner_mux);
-        return ESP_ERR_NO_MEM;
-    }
-    measured.attempted = true;
-    portENTER_CRITICAL(&owner_mux);
-    nimble_init_memory = measured;
-    portEXIT_CRITICAL(&owner_mux);
     __atomic_store_n(&radio_starting, xTaskGetCurrentTaskHandle(), __ATOMIC_RELEASE);
-    measured.result = (int)nimble_port_init();
+    int result = (int)nimble_port_init();
     __atomic_store_n(&radio_starting, NULL, __ATOMIC_RELEASE);
-    measured.after_free = heap_caps_get_free_size(caps);
-    measured.after_largest = heap_caps_get_largest_free_block(caps);
-    measured.complete = true;
-    portENTER_CRITICAL(&owner_mux);
-    nimble_init_memory = measured;
-    portEXIT_CRITICAL(&owner_mux);
-    return measured.result;
+    return result;
 }
 
 static void nimble_host_task(void *argument) {

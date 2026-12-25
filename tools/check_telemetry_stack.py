@@ -198,7 +198,7 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
     create_caps = symbol("xTaskCreatePinnedToCoreWithCaps")[0]
     workers = _created_tasks(assembly("idf_create_worker"), create_caps)
     owner = _created_tasks(assembly("coffee_uart_spawn"), create_caps)
-    manager_table = _created_tasks(assembly("coffee_ble_start"), create_caps)
+    manager_table = _created_tasks(assembly("coffee_scale_launch_manager"), create_caps)
     receiver = _created_tasks(assembly("coffee_net_spawn"), create_caps)
     watch = _created_tasks(assembly("coffee_watch_spawn"), create)
     special = {check_platform_stack.io.WATCH: watch, check_platform_stack.io.RECEIVER: receiver, "coffee_scale_task": manager_table, "coffee_brew_task": brew, "coffee_uart_worker_task": workers,

@@ -143,11 +143,8 @@ static const ble_uuid16_t BOOKOO_CCCD_UUID = BLE_UUID16_INIT(0x2902);
 
 static portMUX_TYPE owner_mux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE pipeline_mux = portMUX_INITIALIZER_UNLOCKED;
-static bool initialized;
 static StaticQueue_t callback_queue_control;
 static StaticQueue_t request_queue_control;
-static uint8_t *callback_queue_storage;
-static uint8_t *request_queue_storage;
 static QueueHandle_t callback_queue;
 static QueueHandle_t request_queue;
 static TaskHandle_t manager_task_handle;
@@ -171,19 +168,6 @@ static int coffee_ble_terminate_with_diag(
 #define COFFEE_BLE_TERMINATE(connection, generation, origin, reason) \
     ble_gap_terminate((connection), (reason))
 #endif
-static uint32_t start_internal_free;
-static uint32_t start_internal_largest;
-static uint32_t start_psram_free;
-static uint32_t start_psram_largest;
-typedef struct {
-    uint32_t before_free, before_largest, after_free, after_largest;
-    int result;
-    bool attempted, complete;
-} nimble_init_memory_t;
-static nimble_init_memory_t nimble_init_memory;
-static esp_timer_handle_t startup_timer;
-static bool startup_timer_created;
-
 static int gap_event(struct ble_gap_event *event, void *argument);
 static void startup_deadline_callback(void *argument);
 #include "coffee_ble_event_setup.inc.h"

@@ -49,7 +49,7 @@ impl Manager<'_> {
         if !with_lifecycle(|owner| owner.begin(now)) {
             return false;
         }
-        let status = self.startup(INIT);
+        let status = super::start::controller(self.turn.config.no_memory, || self.startup(INIT));
         if !self.start_result(false, status) {
             return false;
         }

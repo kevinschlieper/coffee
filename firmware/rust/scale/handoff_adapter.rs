@@ -8,6 +8,7 @@ struct State(UnsafeCell<Handoff>);
 unsafe impl Sync for State {}
 static RING: State = State(UnsafeCell::new(Handoff::NEW));
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_handoff_init() {
     // All fields are fixed-width integers. Clear in place on startup.

@@ -128,18 +128,6 @@ static void hold_unavailable_until_reboot(void) {
     for (;;) (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
 
-static void ensure_initialized(void) {
-    portENTER_CRITICAL(&owner_mux);
-    if (!initialized) {
-        coffee_scale_handoff_init();
-#ifdef COFFEE_BLE_ATT_RX_DIAG
-        coffee_scale_link_diag_init();
-#endif
-        initialized = true;
-    }
-    portEXIT_CRITICAL(&owner_mux);
-}
-
 static void wake_manager(void) {
     TaskHandle_t task;
     portENTER_CRITICAL(&owner_mux);

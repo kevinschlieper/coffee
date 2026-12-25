@@ -17,7 +17,6 @@ static int parse_address(const char *text, uint8_t address[6]) {
 
 static mp_obj_t coffee_ble_configure(mp_obj_t address_obj,
                                      mp_obj_t address_type_obj) {
-    ensure_initialized();
     const char *address_text = mp_obj_str_get_str(address_obj);
     mp_int_t address_type = mp_obj_get_int(address_type_obj);
     if (address_type < 0 || address_type > 1) {
@@ -56,7 +55,6 @@ void coffee_scale_record_selection(const scale_candidate_t *candidate, uint32_t 
 }
 
 static mp_obj_t coffee_ble_scan(void) {
-    ensure_initialized();
     const uint8_t result = coffee_scale_scan();
     if (result == SCALE_FULL) {
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("scale request queue is full"));
@@ -71,7 +69,6 @@ static MP_DEFINE_CONST_FUN_OBJ_0(coffee_ble_scan_obj, coffee_ble_scan);
 
 static mp_obj_t coffee_ble_select(mp_obj_t candidate_id_obj,
                                   mp_obj_t generation_obj) {
-    ensure_initialized();
     mp_int_t candidate_id = mp_obj_get_int(candidate_id_obj);
     mp_int_t generation = mp_obj_get_int(generation_obj);
     if (candidate_id < 0 || candidate_id >= COFFEE_BLE_MAX_CANDIDATES ||
@@ -93,7 +90,6 @@ static MP_DEFINE_CONST_FUN_OBJ_2(coffee_ble_select_obj, coffee_ble_select);
 
 #ifdef COFFEE_BLE_ATT_RX_DIAG
 static mp_obj_t coffee_ble_probe(mp_obj_t kind_obj) {
-    ensure_initialized();
     size_t name_length = 0;
     const char *name = mp_obj_str_get_data(kind_obj, &name_length);
     coffee_scale_diag_probe_kind_t kind;
@@ -136,7 +132,6 @@ static MP_DEFINE_CONST_FUN_OBJ_1(coffee_ble_probe_obj, coffee_ble_probe);
 #endif
 
 static mp_obj_t coffee_ble_tare_with_ack(mp_obj_t acknowledge_obj) {
-    ensure_initialized();
     mp_int_t acknowledge = mp_obj_get_int(acknowledge_obj);
     if (acknowledge < 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("tare acknowledgement id must be nonnegative"));

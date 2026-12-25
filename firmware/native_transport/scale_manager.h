@@ -176,6 +176,25 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
+typedef struct {
+    uint32_t free_bytes, largest;
+} coffee_radio_heap_t;
+
+typedef struct {
+    uint32_t before_free, before_largest, after_free, after_largest;
+    int32_t result;
+    bool attempted, complete;
+} nimble_init_memory_t;
+
+typedef struct {
+    coffee_radio_heap_t internal, external;
+    nimble_init_memory_t nimble;
+} coffee_scale_memory_t;
+
+void coffee_scale_memory_locked(coffee_scale_memory_t *out);
+void coffee_scale_heap(uint8_t kind, coffee_radio_heap_t *out);
+void coffee_scale_start(int32_t no_memory);
+void coffee_scale_timeout(int32_t error);
 int coffee_scale_startup(uint8_t command, coffee_radio_turn_t *turn);
 int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn,
     const coffee_shot_scale_event_t *event);
