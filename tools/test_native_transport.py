@@ -3141,7 +3141,7 @@ int main() {
             "\nstatic bool coffee_display_ui_bound_color(", ready_start)
         parse_start = source.index(
             "\nstatic bool coffee_display_ui_parse_command(", bound_start)
-        end = source.index("\nstatic int coffee_display_ui_parse_begin(", parse_start)
+        end = source.index("\nstatic bool coffee_display_ui_geometry_generation(", parse_start)
         parser = source[start:ready_start] + source[bound_start:end]
         witness = r'''
 #include "data_plane.h"
@@ -3149,6 +3149,7 @@ int main() {
 #include "display_model.h"
 #include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <math.h>
 typedef uintptr_t mp_obj_t;
@@ -3173,7 +3174,10 @@ struct FakeObject {
 };
 typedef FakeObject mp_obj_list_t;
 typedef FakeObject mp_obj_tuple_t;
-struct mp_buffer_info_t { void *buf; size_t len; };
+extern "C" void *coffee_layout_allocate(size_t size) {
+    return std::calloc(1, size);
+}
+extern "C" void coffee_slot_lock(bool) {}
 static FakeObject true_object = {};
 static FakeObject false_object = {};
 static FakeObject *fake(mp_obj_t object) {
@@ -3181,7 +3185,6 @@ static FakeObject *fake(mp_obj_t object) {
 }
 #define mp_const_true ((mp_obj_t)(uintptr_t)&true_object)
 #define mp_const_false ((mp_obj_t)(uintptr_t)&false_object)
-#define MP_BUFFER_READ 1
 #define MP_OBJ_TO_PTR(object) reinterpret_cast<FakeObject *>(static_cast<uintptr_t>(object))
 static bool mp_obj_is_small_int(mp_obj_t object) {
     return object != 0 && fake(object)->kind == FAKE_INT;
@@ -3223,19 +3226,15 @@ static double mp_obj_get_float(mp_obj_t object) {
     return fake(object)->floating;
 }
 static const char *mp_obj_str_get_data(mp_obj_t object, size_t *length) {
-    assert(mp_obj_is_str(object));
     *length = fake(object)->length;
+    if (fake(object)->kind == FAKE_BYTES)
+        return reinterpret_cast<const char *>(fake(object)->data);
+    assert(mp_obj_is_str(object));
     return fake(object)->text;
 }
 static const char *mp_obj_str_get_str(mp_obj_t object) {
     assert(mp_obj_is_str(object));
     return fake(object)->text;
-}
-static void mp_get_buffer_raise(mp_obj_t object, mp_buffer_info_t *buffer,
-                                int flags) {
-    assert(flags == MP_BUFFER_READ && fake(object)->kind == FAKE_BYTES);
-    buffer->buf = const_cast<uint8_t *>(fake(object)->data);
-    buffer->len = fake(object)->length;
 }
 ''' + parser + r'''
 static mp_obj_t wrap(FakeObject *object) {
@@ -3283,6 +3282,23 @@ int main() {
     coffee_display_ui_command_t command = {};
     coffee_display_ui_graph_t graph = {};
     assert(coffee_display_ui_parse_command(wrap(&list), &command, &graph));
+    // A bad trace late in decoding must not strand the parser slot.
+    assert(coffee_layout_open());
+    mp_obj_t rows[] = {wrap(&list)};
+    FakeObject frame = {}; frame.kind=FAKE_LIST; frame.items=rows; frame.len=1;
+    coffee_display_ui_command_t *parsed = nullptr;
+    const coffee_display_ui_graph_t *detached = nullptr;
+    size_t count = 0;
+    --pressure_object.length;
+    assert(coffee_display_ui_parse_begin(wrap(&frame), &parsed, &detached, &count) == 0);
+    assert(!parsed && !detached && !count);
+    ++pressure_object.length;
+    assert(coffee_display_ui_parse_begin(wrap(&frame), &parsed, &detached, &count) == 1);
+    assert(count == 1 && parsed->opcode == command.opcode && detached);
+    pressure[0] ^= 1;
+    assert(detached->pressure_trace[0] == graph.pressure_trace[0]);
+    pressure[0] ^= 1;
+    coffee_layout_parse_end();
     assert(command.opcode == COFFEE_DISPLAY_UI_TASK_GRAPH);
     assert(command.args[0] == 16 && command.args[1] == -32768);
     assert(u32_arg(command, 2) == 600000U);
@@ -3461,6 +3477,7 @@ int main() {
             path.write_text(witness)
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
                                     "-Werror", "-I", str(CORE_DIR), str(path),
+                                    *rust_link_args(feature="screen-host", discard_unused=True),
                                     "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)

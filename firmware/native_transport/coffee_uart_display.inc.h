@@ -57,10 +57,12 @@ static bool coffee_display_ui_graph_bytes(mp_obj_t object, uint8_t *output,
                                          size_t expected_length) {
     if (output == NULL || !mp_obj_is_type(object, &mp_type_bytes))
         return false;
-    mp_buffer_info_t buffer;
-    mp_get_buffer_raise(object, &buffer, MP_BUFFER_READ);
-    if (buffer.len != expected_length) return false;
-    memcpy(output, buffer.buf, expected_length);
+    // Exact bytes have contiguous storage. Decode without calling a
+    // potentially raising buffer provider while the parser is reserved.
+    size_t length;
+    const char *data = mp_obj_str_get_data(object, &length);
+    if (length != expected_length) return false;
+    memcpy(output, data, expected_length);
     return true;
 }
 
