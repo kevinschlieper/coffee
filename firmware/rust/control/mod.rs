@@ -9,7 +9,7 @@ pub(crate) use layout::{Core, Event, RequestLedger};
 pub(crate) use owners::coffee_control_steam_water_mode_update as update_water;
 pub(crate) use prime::coffee_control_startup_prime_generated_command_allowed as cleanup_allowed;
 pub(crate) use runtime::coffee_control_sync_receipt as sync_receipt;
-pub(crate) use sessions::coffee_control_finish_injection as finish_injection;
+pub(crate) use sessions::finish_injection;
 
 mod ledger;
 mod ledger_adapter;
@@ -216,7 +216,9 @@ mod owners;
 mod prime;
 mod program;
 mod service;
+mod service_adapter;
 mod sessions;
+mod sessions_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
 mod signal_adapter;
 

@@ -174,7 +174,7 @@ impl Core {
             if self.event_session(event, now) {
                 return true;
             }
-            sessions::coffee_control_finish_injection(
+            sessions::finish_injection(
                 Some(self),
                 event.direction.into(),
                 event.request_id,
