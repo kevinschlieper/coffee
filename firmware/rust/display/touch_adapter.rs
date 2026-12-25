@@ -14,7 +14,7 @@ unsafe extern "C" {
 }
 
 pub(super) fn milestone(stage: &'static CStr, status: &'static CStr) {
-    crate::startup_adapter::worker(stage, c"touch", status, None);
+    crate::startup::worker(stage, c"touch", status, None);
 }
 
 #[unsafe(no_mangle)]

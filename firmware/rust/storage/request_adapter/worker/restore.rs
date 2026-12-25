@@ -5,18 +5,11 @@ use crate::storage::{database::Handle, restore::Startup, sqlite_adapter::Store};
 use core::{
     ffi::{CStr, c_char},
     mem::MaybeUninit,
-    ptr::null,
 };
 
 unsafe extern "C" {
     #[link_name = "coffee_storage_directory"]
     pub(in crate::storage) safe fn directory() -> i32;
-    fn coffee_startup_diagnostics_checkpoint(
-        stage: *const c_char,
-        task: *const c_char,
-        status: *const c_char,
-        error: *const c_char,
-    );
 }
 
 pub(in crate::storage) fn terminated(out: &[u8; 64]) -> &CStr {
@@ -31,14 +24,7 @@ pub(in crate::storage) fn checkpoint(
     status: &'static CStr,
     error: Option<&CStr>,
 ) {
-    unsafe {
-        coffee_startup_diagnostics_checkpoint(
-            stage.as_ptr(),
-            c"storage".as_ptr(),
-            status.as_ptr(),
-            error.map_or(null(), CStr::as_ptr),
-        )
-    }
+    crate::startup::checkpoint(stage, c"storage", status, error);
 }
 
 pub(in crate::storage) struct Arena(*mut MaybeUninit<Slot>);

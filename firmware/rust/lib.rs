@@ -58,7 +58,15 @@ mod cpu_adapter;
 mod id_adapter;
 mod job_adapter;
 mod jobs;
-#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+#[cfg(any(target_arch = "xtensa", feature = "startup-host"))]
+mod startup;
+#[cfg(all(
+    feature = "screen-host",
+    not(any(target_arch = "xtensa", feature = "startup-host"))
+))]
+#[path = "startup_observer.rs"]
+mod startup;
+#[cfg(any(target_arch = "xtensa", feature = "startup-host"))]
 mod startup_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
 mod vm;

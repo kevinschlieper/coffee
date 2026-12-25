@@ -144,12 +144,16 @@ START_IO = {"coffee_start_" + op for op in (
     "reader", "wait", "touch", "display", "pump", "pump_ready",
     "heap",
 )} | {"coffee_data_plane_control_owner_wake_init",
-     "coffee_display_capture_lock", "coffee_display_capture_unlock",
-     "coffee_startup_diagnostics_fail",
-     "coffee_startup_diagnostics_begin", "coffee_startup_diagnostics_flush",
-     "coffee_startup_diagnostics_started", "coffee_startup_diagnostics_checkpoint"}
+     "coffee_display_capture_lock", "coffee_display_capture_unlock"}
+START_RECORD = {"coffee::startup::" + op for op in (
+    "fail", "begin", "flush", "started", "checkpoint",
+)}
+START_DRIVERS = {"coffee_diagnostic_" + op for op in (
+    "create", "take", "give", "stack", "heap", "clock", "open", "missing",
+)} | {"esp_reset_reason", "coffee_panic_record_candidate_snapshot",
+     "nvs_get_blob", "nvs_get_u32", "nvs_set_u32", "nvs_set_blob", "nvs_commit", "nvs_close"}
 DIRECT_IMPORTS = {
-    *START_IO,
+    *START_IO, *START_DRIVERS,
     *DISPLAY_CAPTURE_IO, *DISPLAY_LAYOUT_IO,
     "coffee_panel_service",
     "coffee_touch_signal", "coffee_touch_ticks", "coffee_touch_delay",
@@ -209,7 +213,7 @@ DIRECT_IMPORTS = {
     "coffee_capture_read_pref", "coffee_capture_write_pref",
     "coffee_telemetry_offer", "coffee_telemetry_receive", "coffee_telemetry_signal",
     "coffee_wake_take",
-    "coffee_startup_diagnostics_worker", "coffee_record_clock", "coffee_record_wall",
+    "coffee_record_clock", "coffee_record_wall",
     "gatt_exchange_mtu", "gatt_discover_service", "gatt_discover_characteristics",
     "gatt_discover_descriptors", "gatt_write_cccd",
     "coffee_scale_startup", "coffee_scale_service",
@@ -295,6 +299,8 @@ RECOVERY_CALLERS = {"coffee_recovery_mount": BOARD_DRIVERS,
                     "coffee_recovery_run": RECOVERY_DRIVERS}
 RECOVERY_ROOTS = OTA_COMMON | RECOVERY_CALLERS.keys()
 ROOTS = OTA_COMMON | {
+    "coffee_startup_diagnostics_begin_early", "coffee_startup_diagnostics_compile_enter",
+    "coffee_startup_diagnostics_compile_return", "coffee_data_plane_startup_confirmed",
     "coffee_clock_sync_status", "coffee_clock_next", "coffee_clock_synchronized",
     *PRODUCERS, "coffee_receive_execute", "coffee_update_mount",
     "coffee_usb_drain_start", "coffee_usb_drain_read",

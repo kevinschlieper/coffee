@@ -3,7 +3,7 @@
 mod buffers;
 mod orientation;
 use super::*;
-use crate::{Context, startup_adapter::worker as checkpoint};
+use crate::{Context, startup::worker as checkpoint};
 use calendar::{Schedule, allows_sleep};
 use core::ptr::NonNull;
 use presentation_adapter::{clock, locked};

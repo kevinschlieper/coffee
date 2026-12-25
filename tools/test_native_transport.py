@@ -1845,11 +1845,12 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         data_plane = read_native_source("data_plane.cpp")
-        owner_start = data_plane.index(
-            'extern "C" bool coffee_data_plane_control_owner_wake_init(')
-        owner_end = data_plane.index(
-            '\nextern "C" void coffee_data_plane_startup_confirmed', owner_start)
-        owner_api = data_plane[owner_start:owner_end]
+        owner_api = "\n".join(extract_function(data_plane, signature) for signature in (
+            'extern "C" bool coffee_data_plane_control_owner_wake_init(',
+            'extern "C" bool coffee_wake_ready(',
+            'extern "C" void coffee_wake_give(',
+            'extern "C" void coffee_wake_take(',
+        ))
         witness = r'''
 #include "data_plane.h"
 #include "brew_observations.hpp"

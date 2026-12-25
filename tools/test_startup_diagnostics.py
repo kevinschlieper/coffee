@@ -17,6 +17,7 @@ from tools.startup_diagnostics import (
     remote_read_code,
 )
 from tools.workspace import _parser, main as workspace_main
+from tools.rust_host import rust_link_args
 from tools.test_internal_ram_buffers import run_startup
 
 
@@ -80,6 +81,7 @@ class StartupDiagnosticsNativeTests(unittest.TestCase):
                 "-DCOFFEE_STARTUP_DIAGNOSTICS_TESTING",
                 "-I", str(NATIVE), "-I", str(SHIMS.parent),
                 str(NATIVE / "startup_diagnostics.cpp"), str(HARNESS),
+                *rust_link_args(feature="startup-host", discard_unused=True),
                 "-o", str(binary),
             ], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)

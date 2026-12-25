@@ -36,7 +36,7 @@ mod task {
     }
 
     pub(in crate::recorder) fn milestone(stage: &'static CStr, status: &'static CStr) {
-        crate::startup_adapter::worker(stage, c"telemetry", status, None);
+        crate::startup::worker(stage, c"telemetry", status, None);
         coffee_telemetry_signal();
     }
 

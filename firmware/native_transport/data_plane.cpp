@@ -67,7 +67,6 @@
 #include "usb_ota_poc.h"
 #include "network_stream.h"
 #include "esp_heap_caps.h"
-#include "startup_diagnostics.h"
 #include "display_timing.h"
 #include "coffee_panic_record.h"
 #include "coffee_ota_bootwatch.h"
@@ -313,10 +312,6 @@ extern "C" void coffee_wake_take(int32_t timeout_ms) {
         if (timeout_ms > 0 && timeout == 0) timeout = 1;
     }
     (void)xSemaphoreTake(s_control_owner_wakeup, timeout);
-}
-
-extern "C" void coffee_data_plane_startup_confirmed(void) {
-    coffee_startup_diagnostics_confirmed();
 }
 
 #include "data_plane_brew_api.inc.hpp"

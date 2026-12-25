@@ -3,7 +3,7 @@
 use crate::boot::Startup;
 use core::{
     cell::UnsafeCell,
-    ffi::{CStr, c_char, c_void},
+    ffi::{CStr, c_void},
     mem,
     ptr::{self, NonNull},
     sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering},
@@ -37,8 +37,7 @@ pub(crate) extern "C" fn coffee_data_plane_started() -> bool {
 
 pub(super) fn started() {
     STARTED.store(1, Ordering::Release);
-    // SAFETY: called once after publication, outside every driver lock.
-    unsafe { coffee_startup_diagnostics_started() }
+    crate::startup::started();
 }
 
 // Exactly one brew task can consume the PSRAM scratch, even if a workspace
@@ -59,22 +58,7 @@ type Handle = NonNull<c_void>;
 pub(super) struct Pump(Option<Handle>);
 
 unsafe extern "C" {
-    fn coffee_startup_diagnostics_begin() -> bool;
-    fn coffee_startup_diagnostics_checkpoint(
-        stage: *const c_char,
-        task: *const c_char,
-        status: *const c_char,
-        error: *const c_char,
-    );
-    fn coffee_startup_diagnostics_started();
-    #[link_name = "coffee_startup_diagnostics_flush"]
-    pub(super) safe fn flush();
     fn coffee_start_heap(out: &mut Heap);
-    fn coffee_startup_diagnostics_fail(
-        stage: *const c_char,
-        task: *const c_char,
-        error: *const c_char,
-    );
     fn coffee_slot_lock(enter: bool);
     #[link_name = "coffee_start_initialize"]
     pub(super) safe fn initialize();
@@ -112,26 +96,14 @@ pub(super) fn touch() -> bool {
     !task.is_null()
 }
 
-pub(super) fn begin() {
-    unsafe {
-        coffee_startup_diagnostics_begin();
-    }
-}
+pub(super) use crate::startup::{begin, flush};
 
 pub(super) fn checkpoint(
     stage: &'static CStr,
     status: &'static CStr,
     error: Option<&'static CStr>,
 ) {
-    // All four strings have static lifetime, including deferred diagnostics.
-    unsafe {
-        coffee_startup_diagnostics_checkpoint(
-            stage.as_ptr(),
-            c"main".as_ptr(),
-            status.as_ptr(),
-            error.map_or(ptr::null(), CStr::as_ptr),
-        );
-    }
+    crate::startup::checkpoint(stage, c"main", status, error);
 }
 
 pub(super) fn sample() -> Heap {
@@ -188,13 +160,7 @@ fn report_failure(stage: &'static CStr, before: Heap, task: bool) {
     // SAFETY: both sinks copy the terminated text before returning.
     let text =
         CStr::from_bytes_until_nul(line).unwrap_or(c"native data-plane worker allocation failed");
-    unsafe {
-        coffee_startup_diagnostics_fail(
-            c"data_plane_start_allocation_failed".as_ptr(),
-            c"main".as_ptr(),
-            text.as_ptr(),
-        )
-    };
+    crate::startup::fail(c"data_plane_start_allocation_failed", c"main", Some(text));
     if task {
         crate::storage::health::error(text);
     }

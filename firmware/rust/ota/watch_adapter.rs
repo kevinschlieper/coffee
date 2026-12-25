@@ -89,6 +89,7 @@ unsafe extern "C" fn coffee_usb_ota_poc_test_hold_if_requested() {
     let (recorded, hold) = trial::inspect(unsafe { &mut *memory });
     WATCH.trial(recorded, hold);
 }
+#[inline(never)]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_ota_watchdog_trial_active() -> bool {
     WATCH.active()

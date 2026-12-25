@@ -672,7 +672,7 @@ def verify(rust):
              "coffee::brew::stop::begin", "coffee_data_plane_start", "coffee::brew::runtime::mail::start", "coffee_brew_spawn",
              "coffee_brew_create_mutex", "coffee_brew_delete_mutex", "coffee_slot_alloc", "coffee_slot_free",
              PREPARE_ROWS, ROLLBACK_ROWS, REPORT_ERROR, "coffee_layout_open",
-             "coffee_data_plane_display_ui_error", *xt.START_IO, "coffee_data_plane_pump_strength_startup_notify",
+             "coffee_data_plane_display_ui_error", *xt.START_IO, *xt.START_RECORD, *xt.START_DRIVERS, "coffee_data_plane_pump_strength_startup_notify",
              "coffee_capture_read_pref", "xTaskCreatePinnedToCore"}),
             ("coffee_machine_detach", {"coffee_brew_tick", "coffee_slot_free", "coffee::brew::runtime::mail::revoke",
              "coffee::brew::runtime::mail::command", "coffee_brew_has_task", "coffee_brew_try_lock",
@@ -841,7 +841,7 @@ def verify(rust):
     boot = {graph.get(t, rust["functions"].get(t, {})).get("name")
             for pc in start for t in graph[pc]["callees"]}
     required = {sqlite.OPEN, sqlite.STORE + "close", "coffee_slot_lock",
-                "coffee_storage_directory", "coffee_startup_diagnostics_checkpoint",
+                "coffee_storage_directory", "coffee::startup::checkpoint", "nvs_commit",
                 io.HEALTH + "database", "coffee_storage_detail", "coffee_brew_tick",
                 "coffee::pump::state::select_recipe"}
     if missing := required - boot:
@@ -962,7 +962,7 @@ def verify(rust):
     inputs = reachable([roots["coffee_touch_task"]["address"]])
     required = {"coffee_touch_ticks", "coffee_touch_delay", "coffee_touch_pause",
                 "coffee_touch_sample", touch.TOUCH_UPDATE, touch.PANEL_READ, touch.TOUCH_READ,
-                "vPortYield", "vTaskSwitchContext", "coffee_startup_diagnostics_worker"}
+                "vPortYield", "vTaskSwitchContext", "coffee::startup::worker", "coffee_diagnostic_stack"}
     if missing := required - {graph[pc]["name"] for pc in inputs}:
         raise ValueError(f"missing touch paths to {sorted(missing)}")
     # Touch polls and commits directly under the state lock. The board
@@ -1178,7 +1178,7 @@ def verify(rust):
     linked = {graph.get(pc, rust["functions"].get(pc, {})).get("name") for pc in destinations}
     required = {"coffee_brew_enter", "coffee_brew_leave", "<coffee::identity::Identity>::record",
                 "coffee_telemetry_receive", "coffee_telemetry_signal", "coffee_telemetry_depth",
-                "coffee_startup_diagnostics_worker", "coffee_ble_output_stop_snapshot",
+                "coffee::startup::worker", "coffee_diagnostic_stack", "coffee_ble_output_stop_snapshot",
                 "coffee_machine_event_frame", "coffee_slot_lock",
                 "coffee_event_available", "coffee_event_space", "coffee_event_send",
                 "coffee_cycle_timer", "coffee_data_plane_pump_strength_startup_notify",

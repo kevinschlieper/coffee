@@ -21,6 +21,13 @@ typedef void *SemaphoreHandle_t;
 #define pdMS_TO_TICKS(value) ((TickType_t)(value))
 
 extern "C" {
+bool coffee_startup_diagnostics_begin(void);
+void coffee_startup_diagnostics_checkpoint(const char *, const char *, const char *, const char *);
+void coffee_startup_diagnostics_worker(const char *, const char *, const char *, const char *);
+void coffee_startup_diagnostics_started(void);
+void coffee_startup_diagnostics_fail(const char *, const char *, const char *);
+void coffee_startup_diagnostics_flush(void);
+void coffee_data_plane_startup_confirmed(void);
 SemaphoreHandle_t xSemaphoreCreateMutex(void);
 int xSemaphoreTake(SemaphoreHandle_t mutex, TickType_t wait);
 int xSemaphoreGive(SemaphoreHandle_t mutex);

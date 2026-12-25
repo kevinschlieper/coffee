@@ -9,6 +9,8 @@ publish = false
 [features]
 # Record link completions only in the diagnostic firmware and radio replay.
 ble-diagnostics = []
+# Run the production startup journal against simulated NVS and task drivers.
+startup-host = []
 # Link the production brew signal owner to the host UART and lock adapter.
 signal-host = []
 # Replay the VM control operations with platform locks and a digest driver.

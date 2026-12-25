@@ -255,6 +255,12 @@ int main() {
     assert(!coffee_startup_diagnostics_compile_enter(
         "/flash/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/controller/boot.py"));
     assert(read_blob("current") == before_unrelated_compile);
+    // A competing storage checkpoint can hold the writer. An unrecorded
+    // compile must not change the path to cache_hit or arm a return hook.
+    mutex_held = true;
+    assert(!coffee_startup_diagnostics_compile_enter(boot_path));
+    mutex_held = false;
+    assert(read_blob("current") == before_unrelated_compile);
     coffee_startup_diagnostics_release_payload_cold();
     assert(coffee_startup_diagnostics_compile_enter(boot_path));
     early = read_blob("current");
@@ -269,7 +275,7 @@ int main() {
     coffee_startup_diagnostics_compile_return(main_path);
     assert(contains(read_blob("current"),
                     "\"stage\":\"controller_main_compile_return\""));
-    coffee_startup_diagnostics_confirmed();
+    coffee_data_plane_startup_confirmed();
     assert(!coffee_startup_diagnostics_compile_enter(boot_path));
     coffee_startup_diagnostics_test_reset_runtime();
     clear_nvs();
@@ -279,7 +285,7 @@ int main() {
     assert(coffee_startup_diagnostics_compile_enter(boot_path));
     early = read_blob("current");
     assert(contains(early, "\"payload_path\":\"cache_hit\""));
-    coffee_startup_diagnostics_confirmed();
+    coffee_data_plane_startup_confirmed();
     coffee_startup_diagnostics_test_reset_runtime();
     clear_nvs();
 
@@ -299,8 +305,10 @@ int main() {
         "sqlite_open_migration_enter", "storage", "enter", nullptr);
     coffee_startup_diagnostics_started();
     stack_free = 1576;
+    mutex_held = true;
     coffee_startup_diagnostics_worker(
         "telemetry_task_enter", "telemetry", "enter", nullptr);
+    mutex_held = false;
     assert(!contains(read_blob("current"), "telemetry_task_enter"));
     stack_free = 4056;
     coffee_startup_diagnostics_flush();
@@ -349,7 +357,7 @@ int main() {
     assert(contains(prior, "\"status\":\"failed\""));
     assert(contains(prior, "\"error_stage\":\"data_plane_start_allocation_failed\""));
     coffee_startup_diagnostics_started();
-    coffee_startup_diagnostics_confirmed();
+    coffee_data_plane_startup_confirmed();
     const std::string confirmed = read_blob("current");
     assert(contains(confirmed, "\"status\":\"confirmed\""));
     const std::string retained_failure = read_blob("prior");
@@ -393,23 +401,21 @@ int main() {
 
     coffee_startup_diagnostics_test_reset_runtime();
     fail_next_commit = true;
-    const bool diagnostics_started = coffee_startup_diagnostics_begin();
-    assert(!diagnostics_started);
-    // Simulate the startup owner continuing after the optional begin failure.
-    const int startup_returned = 1;
-    assert(startup_returned == 1);
+    const std::string last_committed = read_blob("current");
+    assert(!coffee_startup_diagnostics_begin());
+    coffee_startup_diagnostics_started();
+    assert(read_blob("current") == last_committed);
 
-    coffee_startup_diagnostics_test_reset_runtime();
     fail_next_open = true;
     assert(!coffee_startup_diagnostics_begin());
-    assert(startup_returned == 1);
-
-    coffee_startup_diagnostics_test_reset_runtime();
     fail_next_blob_write = true;
     assert(!coffee_startup_diagnostics_begin());
-    assert(startup_returned == 1);
+    assert(read_blob("current") == last_committed);
+    assert(coffee_startup_diagnostics_begin());
+    assert(read_blob("prior") == last_committed);
+    assert(contains(read_blob("current"), "\"stage\":\"data_plane_start_entered\""));
 
-    std::printf("CURRENT:%s\nPRIOR:%s\n", read_blob("current").c_str(),
-                read_blob("prior").c_str());
+    std::printf("CURRENT:%s\nPRIOR:%s\n", last_committed.c_str(),
+                retained_failure.c_str());
     return 0;
 }
