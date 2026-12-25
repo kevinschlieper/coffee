@@ -1,20 +1,25 @@
-//! One stack-local request per synchronous connection change. Only Rust
-//! sets the action after the C driver's initial zero (Done). ESP-IDF
-//! retains the static server string until deinitialization.
-use super::clock::{self, Action};
+//! SNTP is serialized by the workspace. Its independent TCP/IP callback
+//! only marks the clock valid and wakes the display.
+use core::ffi::{CStr, c_char};
 
-#[repr(C)]
-struct Transfer {
-    action: Action,
-    interval_ms: u32,
-    server: *const core::ffi::c_char,
+unsafe extern "C" {
+    fn coffee_sntp_open(server: *const c_char) -> i32;
+    #[link_name = "coffee_sntp_interval"]
+    pub(super) safe fn interval(milliseconds: u32) -> i32;
+    #[link_name = "esp_netif_sntp_start"]
+    pub(super) safe fn start() -> i32;
+    #[link_name = "esp_netif_sntp_deinit"]
+    pub(super) safe fn close();
+}
+
+pub(super) fn open(server: &'static CStr) -> i32 {
+    // SAFETY: ESP-IDF retains this address until deinitialization.
+    unsafe { coffee_sntp_open(server.as_ptr()) }
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_clock_next(online: bool, result: i32, transfer: &mut Transfer) {
-    transfer.action = clock::next(online, transfer.action, result);
-    transfer.interval_ms = clock::INTERVAL_MS;
-    transfer.server = clock::SERVER.as_ptr();
+extern "C" fn coffee_clock_sync_set_connected(online: bool) -> i32 {
+    crate::clock::set_connected(online)
 }
 
 #[unsafe(no_mangle)]
