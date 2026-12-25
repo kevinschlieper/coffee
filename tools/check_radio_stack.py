@@ -372,6 +372,9 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
         if (not owners and context == "TLS" and target == "vTaskSetThreadLocalStoragePointerAndDelCallback"
                 and _digest_literals(p, pc)):
             continue
+        if (not owners and context == "netconn" and target == "netconn_new_with_proto_and_callback"
+                and sqlite.is_expression_literal(p, pc)):
+            continue
         if (not owners and context == "shutdown"
                 and target in ("esp_register_shutdown_handler", "esp_unregister_shutdown_handler")
                 and sqlite.is_strftime_literal(p, pc)):

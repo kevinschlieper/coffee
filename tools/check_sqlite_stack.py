@@ -236,6 +236,86 @@ def _hooks(owner, rules):
     owner.tables[hooks, 0] = owner.tables[hooks, 4] = {0}
 
 
+def is_expression_literal(owner, pc):
+    """Check the two pointers spanning a phantom netconn CALL8 in SQLite.
+
+    The high half of the unknown-function message address and the first
+    byte of the next jump-table pointer can encode a call. Require an
+    unowned gap, a returning predecessor and both reachable literal loads.
+    This identifies data only. It adds no SQLite stack allowance.
+    """
+    prev, length = owner.by_name["sqlite3ExprIfFalse"]
+    start, size = owner.by_name["sqlite3ExprCodeTarget"]
+    word = pc - 2
+    if (word % 4 or not prev + length <= word <= start - 8
+            or any(a < start and a + n > prev + length
+                   for a, (n, _) in owner.symbols.items())
+            or any(prev + length <= a < start for a in owner.frames)):
+        return False
+
+    # Decode both functions, including all switch successors. Require
+    # each dispatch to use the table, index register and bound from the
+    # pinned object. An out-of-body or overlapping case fails decoding.
+    tables = {
+        prev + 0x51: (16, "a9", "a10", "a9"),
+        start + 0x72: (43, "a5", "a9", "a9"),
+        start + 0x8b: (36, "a9", "a10", "a9"),
+        start + 0xa2b: (6, "a8", "a9", "a8"),
+    }
+    class ExpressionSwitch:
+        def terminal(self, op, args, at_end):
+            return False
+
+        def decode_switch(self, code, site):
+            if site not in tables:
+                raise ValueError("unexpected SQLite expression dispatch")
+            count, index, base, dest = tables[site]
+            _, op, args = code[site - 8]
+            if (op != "l32r" or args[0] != base or code[site][2] != [dest]
+                    or code[site - 5][1:] != ("addx4", [index, index, base])
+                    or code[site - 2][1:] != ("l32i.n", [dest, index, "0"])):
+                raise ValueError("invalid SQLite expression table load")
+            _, op, args0 = code[site - 14]
+            if (code[site - 11][1] != "j" or int(args0[-1].split()[0], 16) != site - 8
+                    or (count == 6 and (op != "bltui" or args0[:2] != [index, "6"]))
+                    or (count != 6 and (op != "bgeu" or args0[:2] != [base, index]
+                        or code[site - (18 if count == 16 else 16)][1:]
+                            != ("movi.n", [base, str(count - 1)])))):
+                raise ValueError("invalid SQLite expression table bound")
+            address = int(args[1].split()[0], 16)
+            table = owner._word(owner.elf, address)
+            if table % 4 or not 0x3c000000 <= table <= 0x3e000000 - 4 * count:
+                raise ValueError("invalid SQLite expression table")
+            targets = owner.words(owner.elf, table, count * 4)
+            if count == 6 and [target - start for target in targets] != [
+                    0xa2e, 0xac8, 0xab7, 0xaa6, 0xb01, 0xa7c]:
+                raise ValueError("invalid SQLite expression targets")
+            return targets
+
+    def decode(entry, length):
+        frame, = owner.frames[entry]
+        block = owner._blocks(owner.elf, entry + length)
+        return xt.decode(block(entry), entry, length, frame,
+                         disassemble_at=block, platform=ExpressionSwitch())
+
+    before = decode(prev, length)
+    if before.get(prev + length - 2, ())[:2] != (prev + length, "retw.n"):
+        return False
+    body = decode(start, size)
+    if not tables.keys() <= (body.keys() | before.keys()):
+        return False
+    for offset, register, literal in ((0xa00, "a11", word), (0xa23, "a9", word + 4)):
+        _, op, args = body.get(start + offset, (None, None, None))
+        if op != "l32r" or args[0] != register or int(args[1].split()[0], 16) != literal:
+            return False
+    address = owner._word(owner.elf, word)
+    expected = b"unknown function: %#T()\x00"
+    if not 0x3c000000 <= address <= 0x3e000000 - len(expected):
+        return False
+    values = owner.words(owner.elf, address & ~3, (address % 4 + len(expected) + 3) & ~3)
+    return b"".join(v.to_bytes(4, "little") for v in values)[address % 4:].startswith(expected)
+
+
 def is_strftime_literal(owner, pc):
     """Distinguish SQLite string pointers from apparent shutdown calls.
 

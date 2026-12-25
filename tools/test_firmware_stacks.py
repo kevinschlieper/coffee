@@ -176,6 +176,28 @@ class FirmwareReceiptTests(unittest.TestCase):
                 delta = int.from_bytes(raw[index:index + 2], "little") - 65536
                 return ((load + 3) & ~3) + delta * 4
 
+            # In 20261225104530 an apparent netconn CALL8 straddled a
+            # SQLite message pointer and its neighboring jump table.
+            # Keep those three bytes intact while changing a consumer,
+            # the pointed-to text, or a switch target.
+            expression, _ = owner.by_name["sqlite3ExprCodeTarget"]
+            message = literal_address(expression + 0xa00)
+            switch = literal_address(expression + 0xa23)
+            self.assertEqual(switch, message + 4)
+            self.assertTrue(sqlite.is_expression_literal(owner, message + 2))
+            for address in (expression + 0xa01, owner._word(copy, message)):
+                raw[offset(address)] ^= 1
+                copy.write_bytes(raw)
+                self.assertFalse(sqlite.is_expression_literal(owner, message + 2))
+                raw[offset(address)] ^= 1
+            case = offset(owner._word(copy, switch))
+            raw[case] ^= 1
+            copy.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, "SQLite expression targets"):
+                sqlite.is_expression_literal(owner, message + 2)
+            raw[case] ^= 1
+            copy.write_bytes(raw)
+
             base, clear = literal_address(first), literal_address(second)
             # Linker pooling can separate the two constants. Require
             # rejection in that case, then recreate the adjacent pair on
