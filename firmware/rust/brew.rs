@@ -36,6 +36,7 @@ struct Scratch {
     simulated: snapshots::PumpDecision,
 }
 pub(crate) mod preinfusion;
+mod preinfusion_adapter;
 pub(crate) mod profile;
 #[cfg(any(
     target_arch = "xtensa",

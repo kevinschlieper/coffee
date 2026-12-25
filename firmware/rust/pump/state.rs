@@ -400,7 +400,7 @@ pub(super) extern "C" fn coffee_pump_apply(
             {
                 return false;
             }
-            pre::coffee_preinfusion_stop_request_failed(Some(&mut s.preinfusion));
+            s.preinfusion.stop_request_failed();
             true
         }
         #[cfg(not(target_arch = "xtensa"))]

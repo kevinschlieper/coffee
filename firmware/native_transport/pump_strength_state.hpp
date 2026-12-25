@@ -11,7 +11,6 @@
 #include "pump_commands.h"
 #include "pump_strength_status.h"
 #include "pump_flow_controller.hpp"
-#include "preinfusion_controller.hpp"
 
 #ifdef ESP_PLATFORM
 struct alignas(8) coffee_pump_strength_state_t {
@@ -21,6 +20,7 @@ struct alignas(8) coffee_pump_strength_state_t {
     coffee_pump_strength_state_t &operator=(const coffee_pump_strength_state_t &) = delete;
 };
 #else
+#include "preinfusion_controller.hpp"
 // The host comparison harness also inspects the legacy field layout.
 typedef struct {
     uint32_t idle_generation;

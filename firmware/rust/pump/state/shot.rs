@@ -85,8 +85,7 @@ impl State {
     pub(super) fn bloom(&mut self, r: &Request) -> bool {
         if self.shot_active == 0
             || self.preinfusion.enabled == 0
-            || !pre::coffee_preinfusion_observe(
-                Some(&mut self.preinfusion),
+            || !self.preinfusion.observe(
                 true,
                 r.at,
                 r.pressure_valid != 0,
