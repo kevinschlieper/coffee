@@ -149,7 +149,7 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        service_start = source.index('extern "C" bool coffee_display_capture_runtime(')
+        service_start = source.index('extern "C" bool coffee_display_capture_lock(')
         service_end = source.index('\nextern "C" int coffee_touch_service(', service_start)
         service_code = source[service_start:service_end]
         task_start = source.index('extern "C" void coffee_panel_sound_locked(')

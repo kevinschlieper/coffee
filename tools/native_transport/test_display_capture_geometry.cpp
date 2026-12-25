@@ -1,4 +1,5 @@
 // Production capture entry points with a simulated panel, clock and mutex.
+#include "display_rotation_state.hpp"
 #include "display_capture.h"
 #include <cassert>
 #include <cstdint>
@@ -14,11 +15,14 @@ static coffee_display_geometry_t geometry;
 static coffee_display_capture_status_t result;
 static uint8_t rgb[COFFEE_DISPLAY_CAPTURE_BYTES];
 
-extern "C" bool coffee_display_capture_runtime(const char *token) {
-    return token && !strcmp(runtime, token);
+extern "C" bool coffee_identity_bind_locked(const char *, const char *, const char *, const char *);
+static bool machine;
+extern "C" void coffee_slot_lock(bool enter) {
+    assert(machine != enter);
+    machine = enter;
 }
 extern "C" bool coffee_display_capture_lock(uint32_t wait) {
-    assert(!locked);
+    assert(!locked && !machine);
     assert(wait == 0 || wait == 20 || wait == UINT32_MAX);
     if (wait != UINT32_MAX && denied) {
         if (wait == 20) ++rotation_timeouts;
@@ -31,21 +35,18 @@ extern "C" void coffee_display_capture_unlock() {
     assert(locked);
     locked = false;
 }
-extern "C" void coffee_display_geometry_snapshot(coffee_display_geometry_t *out) {
-    *out = geometry;
-}
 extern "C" uint8_t *coffee_display_capture_alloc() {
     assert(!locked);
     ++allocations;
     return no_memory ? nullptr : rgb;
 }
-extern "C" uint64_t coffee_display_capture_clock() {
+extern "C" uint64_t coffee_slot_clock() {
     assert(!locked);
     return 1001;
 }
 extern "C" bool coffee_display_capture_rgb(void *canvas, const coffee_display_geometry_t *g,
                                            uint8_t *out) {
-    assert(!locked && canvas == &geometry && out == rgb);
+    assert(!locked && !machine && canvas == &geometry && out == rgb);
     if (wrong_size) return false;
     // Simulate workspace access while the display task holds the only pixel loan.
     uint8_t byte = 0;
@@ -63,9 +64,15 @@ extern "C" bool coffee_display_capture_rgb(void *canvas, const coffee_display_ge
     return true;
 }
 
-static void open_display(uint8_t rotation, uint32_t generation) {
+static void apply_geometry(uint8_t rotation) {
     assert(coffee_display_geometry_for_rotation(rotation, &geometry));
-    geometry.generation = generation;
+    coffee_slot_lock(true);
+    assert(coffee_rotation_open_locked(rotation, geometry.width, geometry.height));
+    geometry = display_rotation_locked().geometry;
+    coffee_slot_lock(false);
+}
+static void open_display(uint8_t rotation) {
+    apply_geometry(rotation);
     assert(coffee_display_capture_lock(UINT32_MAX));
     coffee_display_capture_open_locked(true);
     coffee_display_capture_unlock();
@@ -90,44 +97,47 @@ static void failure(const char *error) {
            COFFEE_DISPLAY_CAPTURE_BUSY);
     release();
 }
-static void rotate(uint8_t rotation, uint32_t generation) {
-    assert(coffee_display_geometry_for_rotation(rotation, &geometry));
-    geometry.generation = generation;
-    coffee_display_capture_rotate(generation);
+static void rotate(uint8_t rotation) {
+    uint32_t previous = geometry.generation;
+    apply_geometry(rotation);
+    assert(geometry.generation != previous);
+    coffee_display_capture_rotate(geometry.generation);
     assert(!locked);
 }
 
 static void orientation() {
-    open_display(0, 7);
+    open_display(0);
+    const uint32_t portrait = geometry.generation;
     present(1000);
     request();
     assert(result.state == 1 && result.rotation == 0 && result.width == 240 && result.height == 320);
     assert(result.stride_bytes == 720 && result.byte_count == 230400);
     coffee_display_capture_service(&geometry, true);
-    rotate(1, 8);
+    rotate(1);
     present(2000);
     uint8_t tail[3] = {};
     assert(coffee_data_plane_display_capture_read(id, runtime, 230397, 3, tail, &result) ==
            COFFEE_DISPLAY_CAPTURE_OK);
-    assert(result.state == 3 && result.rotation == 0 && result.display_geometry_generation == 7);
+    assert(result.state == 3 && result.rotation == 0 && result.display_geometry_generation == portrait);
     assert(result.width == 240 && result.height == 320 && result.display_awake);
     assert(tail[0] == uint8_t(11 + 76799 * 7));
     release();
 
     request();
     assert(result.width == 320 && result.height == 240 && result.rotation == 1);
-    rotate(2, 9);
+    rotate(2);
+    const uint32_t pending = geometry.generation;
     failure("display_rotation_changed");
     present(2500);
     request();
     // A reader holds the mutex across the entire invalidation budget.
     // The next service must reject the old job before borrowing pixels.
     denied = true;
-    rotate(3, 10);
+    rotate(3);
     denied = false;
     assert(rotation_timeouts == 1);
     request();
-    assert(result.state == 1 && result.display_geometry_generation == 9);
+    assert(result.state == 1 && result.display_geometry_generation == pending);
     coffee_display_capture_service(&geometry, false);
     failure("display_rotation_changed");
     assert(reads == 1 && allocations == 1);
@@ -145,7 +155,7 @@ static void lifecycle() {
     assert(coffee_data_plane_display_capture_request(id, runtime, &result) == COFFEE_DISPLAY_CAPTURE_BUSY);
     denied = false;
     failure("display_unavailable");
-    open_display(1, 9);
+    open_display(1);
     failure("frame_unavailable");
     for (unsigned n = 0; n < 41; ++n) present(960 + n);
     no_memory = true;
@@ -191,6 +201,9 @@ static void lifecycle() {
 }
 int main(int argc, char **argv) {
     assert(argc == 2);
+    coffee_slot_lock(true);
+    assert(!coffee_identity_bind_locked(runtime, nullptr, nullptr, nullptr));
+    coffee_slot_lock(false);
     if (!strcmp(argv[1], "geometry")) orientation();
     else {
         assert(!strcmp(argv[1], "lifecycle"));

@@ -1,12 +1,5 @@
 #pragma once
-// The data-plane driver supplies the PSRAM, locks and detached geometry.
-// The display task never holds the UI mutex while drawing.
-extern "C" void coffee_display_geometry_snapshot(coffee_display_geometry_t *out) {
-    portENTER_CRITICAL(&s_lock);
-    *out = display_rotation_locked().geometry;
-    portEXIT_CRITICAL(&s_lock);
-}
-
+// The platform supplies PSRAM and the display mailbox mutex.
 extern "C" void *coffee_layout_allocate(size_t size) {
     return heap_caps_calloc(1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }

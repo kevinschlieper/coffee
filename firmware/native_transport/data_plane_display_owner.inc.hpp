@@ -3,13 +3,6 @@ bool display_capture_take(TickType_t timeout = 0) {
         xSemaphoreTake(s_display_capture_mutex, timeout) == pdTRUE;
 }
 
-extern "C" bool coffee_display_capture_runtime(const char *expected_runtime) {
-    portENTER_CRITICAL(&s_lock);
-    const bool matches = coffee_identity_matches_locked(expected_runtime);
-    portEXIT_CRITICAL(&s_lock);
-    return matches;
-}
-
 extern "C" bool coffee_display_capture_lock(uint32_t wait_ms) {
     return display_capture_take(wait_ms == UINT32_MAX ? portMAX_DELAY : pdMS_TO_TICKS(wait_ms));
 }
@@ -30,10 +23,6 @@ extern "C" bool coffee_display_capture_rgb(void *panel,
         return false;
     canvas.readRectRGB(0, 0, geometry->width, geometry->height, out);
     return true;
-}
-
-extern "C" uint64_t coffee_display_capture_clock(void) {
-    return now_us();
 }
 
 extern "C" int coffee_touch_service(uint8_t command, coffee_touch_turn_t *turn) {

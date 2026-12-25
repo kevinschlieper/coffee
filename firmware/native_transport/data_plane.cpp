@@ -69,7 +69,6 @@
 #include "esp_heap_caps.h"
 #include "startup_diagnostics.h"
 #include "display_timing.h"
-#include "display_rotation_state.hpp"
 #include "coffee_panic_record.h"
 #include "coffee_ota_bootwatch.h"
 #include "display_wifi.h"

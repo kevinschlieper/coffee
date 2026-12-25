@@ -1,6 +1,8 @@
 //! The data-plane lock protects rotation and touch publication.
 //! Return only detached copies. No driver call may overlap a loan.
-use super::rotation::{Disposition, Rotation, Token, View};
+#[cfg(not(target_arch = "xtensa"))]
+use super::rotation::View;
+use super::rotation::{Disposition, Rotation, Token};
 use super::touch::History;
 use crate::snapshots::{TouchBatch, TouchEvent};
 use core::{cell::UnsafeCell, mem::MaybeUninit};
@@ -26,6 +28,14 @@ extern "C" fn coffee_test_take_button() -> bool {
     super::handoff::take_button()
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+#[inline(never)]
+pub(super) fn geometry() -> super::rotation::Geometry {
+    // SAFETY: layout, capture and touch all read the same applied geometry.
+    super::presentation_adapter::with_lock(|| unsafe { locked(|state| state.snapshot().geometry) })
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_rotation_read_locked(out: &mut MaybeUninit<View>) {
     out.write(unsafe { locked(|state| state.snapshot()) });

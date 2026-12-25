@@ -1,7 +1,7 @@
 //! The PSRAM block lives until reset. The parser reservation covers both
 //! command decoding and submission with the VM lock released. The display
 //! task can copy the published part independently while a frame is parsed.
-use super::{admit::op::MAX_COMMANDS, capture_adapter::geometry, mailbox::Frame};
+use super::{admit::op::MAX_COMMANDS, mailbox::Frame, rotation_adapter::geometry};
 use crate::snapshots::{DisplayLayout as Layout, Graph, UiCommand};
 use core::{
     ptr,

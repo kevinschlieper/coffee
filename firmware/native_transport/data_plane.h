@@ -791,8 +791,8 @@ typedef struct {
 
 #ifdef __cplusplus
 extern "C" {
-bool coffee_identity_matches_locked(const char *expected);
 #ifndef ESP_PLATFORM
+bool coffee_identity_matches_locked(const char *expected);
 bool coffee_wake_request_locked(const char *expected, uint8_t seconds,
     uint64_t now, bool started);
 void coffee_panel_power(bool awake);

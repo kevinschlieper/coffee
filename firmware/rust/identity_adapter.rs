@@ -88,8 +88,8 @@ unsafe extern "C" fn coffee_identity_bind_locked(
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_identity_matches_locked(expected: *const c_char) -> bool {
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn coffee_identity_matches_locked(expected: *const c_char) -> bool {
     unsafe { (&*STATE.0.get()).matches(bytes(expected)) }
 }
 

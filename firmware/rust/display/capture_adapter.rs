@@ -1,7 +1,9 @@
 //! Synchronous workspace and panel bindings. Capture state is protected by
 //! the existing mutex. Pixels have a single owner, even outside that mutex.
 use super::capture::{Capture, Id, Pixels, Result, Status, valid};
+use super::presentation_adapter::{clock, with_lock};
 use super::rotation::{Geometry, PIXEL_BYTES};
+use super::rotation_adapter::geometry;
 use core::{
     cell::UnsafeCell,
     ffi::{c_char, c_void},
@@ -12,12 +14,9 @@ use core::{
 unsafe extern "C" {
     fn coffee_display_capture_lock(wait_ms: u32) -> bool;
     fn coffee_display_capture_unlock();
-    fn coffee_display_capture_runtime(expected: *const c_char) -> bool;
-    fn coffee_display_geometry_snapshot(out: *mut Geometry);
     fn coffee_display_capture_alloc() -> *mut [u8; PIXEL_BYTES];
     fn coffee_display_capture_rgb(canvas: *mut c_void, g: *const Geometry, pixels: *mut u8)
     -> bool;
-    fn coffee_display_capture_clock() -> u64;
 }
 
 struct Shared(UnsafeCell<Capture>);
@@ -37,14 +36,6 @@ fn locked<T>(wait_ms: u32, action: impl FnOnce(&mut Capture) -> T) -> Option<T> 
     let value = action(unsafe { &mut *STATE.0.get() });
     unsafe { coffee_display_capture_unlock() };
     Some(value)
-}
-
-pub(super) fn geometry() -> Geometry {
-    let mut out = MaybeUninit::uninit();
-    unsafe {
-        coffee_display_geometry_snapshot(out.as_mut_ptr());
-        out.assume_init()
-    }
 }
 
 // Read at most a complete identifier and terminator. Short C strings
@@ -71,7 +62,13 @@ unsafe fn access(
     let Some(id) = (unsafe { identifier(id) }) else {
         return Result::InvalidId;
     };
-    if runtime.is_null() || !unsafe { coffee_display_capture_runtime(runtime) } {
+    // SAFETY: the binding supplies a terminated copy. Release the
+    // machine lock before taking the capture mutex or reading pixels.
+    if runtime.is_null()
+        || !with_lock(|| unsafe {
+            crate::identity_adapter::coffee_identity_matches_locked(runtime)
+        })
+    {
         return Result::InvalidRuntime;
     }
     locked(TRY, |s| action(s, &id)).unwrap_or(Result::Busy)
@@ -210,6 +207,6 @@ unsafe extern "C" fn coffee_display_capture_service(canvas: *mut c_void, awake: 
         // does not retain either pointer or overlap another buffer loan.
         unsafe { coffee_display_capture_rgb(canvas, &current, pixels.as_mut_ptr()) }
     });
-    let time = unsafe { coffee_display_capture_clock() };
+    let time = clock();
     locked(WAIT, |s| s.finish(job, current, copied, time, awake));
 }

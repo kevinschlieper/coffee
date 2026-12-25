@@ -154,13 +154,7 @@ extern "C" bool coffee_start_capture_lock() { return true; }
 extern "C" bool coffee_start_ui_lock() { return true; }
 extern "C" bool coffee_data_plane_control_owner_wake_init() { return true; }
 extern "C" void *coffee_layout_allocate(size_t size) { return calloc(1, size); }
-#include "display_rotation_state.hpp"
 extern "C" void coffee_test_panel_invalidate();
-extern "C" void coffee_display_geometry_snapshot(coffee_display_geometry_t *out) {
-    portENTER_CRITICAL(&s_lock);
-    *out = display_rotation_locked().geometry;
-    portEXIT_CRITICAL(&s_lock);
-}
 static bool layout_locked;
 extern "C" bool coffee_layout_lock(bool) {
     assert(!layout_locked);
