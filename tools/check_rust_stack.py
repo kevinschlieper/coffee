@@ -329,6 +329,7 @@ ROOTS = OTA_COMMON | {
     "coffee_layout_parse_begin", "coffee_layout_parse_end",
     "coffee_display_field", "coffee_display_ui_text_valid", "coffee_display_ui_font_name",
     "coffee_display_link", "coffee_display_compose", "coffee_display_next", "coffee_display_paint",
+    "coffee_display_preview",
     "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
     "coffee_touch_task",
     "coffee_data_plane_sound_settings_set", "coffee_data_plane_display_sleep_settings_set",
