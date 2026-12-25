@@ -24,7 +24,7 @@ static constexpr int pdTRUE = 1;
 static constexpr uint32_t portMAX_DELAY = UINT32_MAX;
 struct Semaphore { bool locked; };
 static Semaphore fake_mutex = {};
-static Semaphore *s_display_ui_mutex = &fake_mutex;
+using SemaphoreHandle_t = Semaphore *;
 static int xSemaphoreTake(Semaphore *mutex, uint32_t timeout) {
     assert(!s_lock && (timeout == 0 || timeout == portMAX_DELAY));
     if (mutex->locked) return 0;
@@ -295,16 +295,10 @@ static void publication() {
     assert(frame.geometry_generation == 2 && commands[1].payload.text[0] == 'n');
     assert(!fake_mutex.locked);
     assert(graph.trace[0] == 0);
-    // The rotation lock can invalidate a retained layout before the
-    // geometry changes. An old detached buffer must remain intact.
-    assert(coffee_layout_lock(false));
-    coffee_layout_invalidate_locked();
-    coffee_layout_unlock();
-    assert(!coffee_layout_snapshot(&frame));
-    assert(commands[1].payload.text[0] == 'n');
 }
 
 int main(int argc, char **argv) {
+    coffee_test_install_ui(&fake_mutex);
     assert(argc == 2);
     if (!std::strcmp(argv[1], "storage")) storage();
     else if (!std::strcmp(argv[1], "parser")) parser();

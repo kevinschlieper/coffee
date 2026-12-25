@@ -164,7 +164,16 @@ mod panel {
     }
 
     pub(in crate::display) fn finish(token: Token, succeeded: bool) -> Option<u32> {
-        let (result, generation) = with_lock(|| unsafe { finish_locked(token, succeeded) });
+        use crate::display::mailbox_adapter as layout;
+        let commit = || unsafe { finish_locked(token, succeeded) };
+        // Failure keeps the old layout. Without a mutex, no layout can
+        // have been published. Check this under the same lock as warm
+        // installation so a new publisher cannot enter before completion.
+        let immediate = with_lock(|| (!succeeded || !layout::installed()).then(commit));
+        let (result, generation) = match immediate {
+            Some(result) => result,
+            None => layout::commit_rotation(|| with_lock(commit))?,
+        };
         signal(result);
         (result != Disposition::Rejected).then_some(generation)
     }

@@ -400,7 +400,10 @@ extern "C" void *coffee_start_capture_lock() {
 }
 extern "C" void *coffee_layout_allocate(size_t) { ++layouts; return nullptr; }
 extern "C" void coffee_test_panel_status(coffee_data_plane_status_t *);
-extern "C" bool coffee_start_ui_lock() { ++ui_attempts; return started; }
+extern "C" void *coffee_start_ui_lock() {
+    ++ui_attempts;
+    return started ? &ui_attempts : nullptr;
+}
 static unsigned wake_handle;
 extern "C" void *coffee_wake_create() {
     assert(!wake_handle);

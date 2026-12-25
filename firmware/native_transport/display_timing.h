@@ -33,8 +33,8 @@ struct Input {
 extern "C" void coffee_panel_inputs_locked(Input *, uint64_t now);
 #endif
 enum class Operation : uint8_t {
-    Open, Delay, Playing, Volume, StopSpeaker, StartSpeaker, Play, LockUi, Configure, Allocate,
-    Restore, Clear, UnlockUi, PushBlank,
+    Open, Delay, Playing, Volume, StopSpeaker, StartSpeaker, Play, Configure, Allocate,
+    Restore, Clear, PushBlank,
     Clock, Present, Sleep, Wake, Rebase, Button,
     Workspace, Release, Speaker, Abort
 };

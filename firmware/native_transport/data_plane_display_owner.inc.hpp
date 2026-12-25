@@ -143,12 +143,6 @@ extern "C" void *coffee_panel_service(void *workspace,
     case Operation::Play:
         coffee_shot_sounds::play(M5.Speaker, static_cast<coffee_shot_sounds::Cue>(turn->speaker_value));
         break;
-    case Operation::LockUi:
-        turn->result = !s_display_ui_mutex || xSemaphoreTake(s_display_ui_mutex, 0) == pdTRUE;
-        break;
-    case Operation::UnlockUi:
-        if (s_display_ui_mutex) xSemaphoreGive(s_display_ui_mutex);
-        break;
     case Operation::Configure:
     case Operation::Restore:
         canvas.deleteSprite();

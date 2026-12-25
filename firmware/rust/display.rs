@@ -22,7 +22,7 @@ mod mailbox;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 mod mailbox_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(crate) use mailbox_adapter::coffee_layout_open as open_layout;
+pub(crate) use mailbox_adapter::{coffee_layout_open as open_layout, install as install_ui};
 mod model;
 mod model_adapter;
 mod number;

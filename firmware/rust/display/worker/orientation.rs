@@ -1,5 +1,5 @@
-//! Apply a detached request from the display task. The UI lock protects
-//! sprite replacement. No panel operation runs under the data-plane lock.
+//! Apply a detached request from the display task. Neither the UI
+//! mutex nor the data-plane lock is held during a panel operation.
 #![forbid(unsafe_code)]
 use super::{Operation::*, Panel};
 use crate::display::{
@@ -35,13 +35,9 @@ impl Panel<'_> {
         if !view.pending || (touch && !view.paused) {
             return Some(false);
         }
-        self.perform(LockUi)?;
-        if !self.turn.result {
-            return Some(false);
-        }
-        let result = self.replace_canvas(view.requested);
-        self.perform(UnlockUi)?;
-        if !result? {
+        if !crate::display::mailbox_adapter::ready_for_rotation()
+            || !self.replace_canvas(view.requested)?
+        {
             return Some(false);
         }
         super::super::capture_adapter::rotate(self.turn.orientation.generation);
@@ -66,25 +62,23 @@ impl Panel<'_> {
         if valid {
             self.perform(Allocate)?;
         }
-        if !valid || !self.turn.result {
-            // Recover the last committed geometry, even if a newer
-            // request arrived during allocation. The completion token
-            // belongs to the failed operation until completion publishes it.
-            self.perform(Restore)?;
-            let turn = &mut self.turn.orientation;
-            let old = Geometry::new(turn.previous, 0);
-            turn.width = i32::from(old.width);
-            turn.height = i32::from(old.height);
-            self.perform(Allocate)?;
-            let _ = rotation_adapter::finish(token, false);
-            return Some(false);
+        if valid && self.turn.result {
+            self.perform(Clear)?;
+            if let Some(generation) = rotation_adapter::finish(token, true) {
+                self.turn.orientation.generation = generation;
+                return Some(true);
+            }
         }
-        self.perform(Clear)?;
-        self.invalidate_layout();
-        let Some(generation) = rotation_adapter::finish(token, true) else {
-            return Some(false);
-        };
-        self.turn.orientation.generation = generation;
-        Some(true)
+        // Recover the last committed geometry, even if a newer
+        // request arrived during allocation. The completion token
+        // belongs to the failed operation until completion publishes it.
+        self.perform(Restore)?;
+        let turn = &mut self.turn.orientation;
+        let old = Geometry::new(turn.previous, 0);
+        turn.width = i32::from(old.width);
+        turn.height = i32::from(old.height);
+        self.perform(Allocate)?;
+        let _ = rotation_adapter::finish(token, false);
+        Some(false)
     }
 }

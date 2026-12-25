@@ -1126,7 +1126,7 @@ def verify(rust):
     display = reachable([roots["coffee_display_task"]["address"]])
     destinations = {target for pc in display for target in graph[pc]["callees"]}
     linked = {graph.get(pc, rust["functions"].get(pc, {})).get("name") for pc in destinations}
-    required = {"coffee_layout_snapshot", "coffee_layout_invalidate_locked",
+    required = {"coffee_layout_snapshot", "coffee::display::mailbox_adapter::invalidate",
                 "coffee_layout_lock", "coffee_layout_unlock",
                 "coffee::display::capture_adapter::activate", "coffee::display::capture_adapter::present",
                 "coffee::display::capture_adapter::rotate", "coffee_display_capture_service",

@@ -105,7 +105,6 @@ using UpdateQueue = QueueHandle_t;
 // Startup persists both telemetry milestones from the creating task.
 // No flash, NVS, or formatting runs on the telemetry task's stack.
 StaticSemaphore_t s_telemetry_startup_storage = {};
-SemaphoreHandle_t s_display_ui_mutex = nullptr;
 StaticSemaphore_t s_control_owner_wakeup_storage = {};
 static_assert(sizeof(coffee_display_ui_graph_t) ==
               COFFEE_DISPLAY_UI_GRAPH_TRACE_BYTES +
@@ -183,9 +182,8 @@ extern "C" SemaphoreHandle_t coffee_start_capture_lock() {
     return xSemaphoreCreateMutex();
 }
 
-extern "C" bool coffee_start_ui_lock() {
-    s_display_ui_mutex = xSemaphoreCreateMutex();
-    return s_display_ui_mutex != nullptr;
+extern "C" SemaphoreHandle_t coffee_start_ui_lock() {
+    return xSemaphoreCreateMutex();
 }
 
 extern "C" int32_t coffee_start_target() {

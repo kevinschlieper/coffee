@@ -955,12 +955,12 @@ uint8_t coffee_data_plane_resource_submit(const char *line, size_t length);
 bool coffee_data_plane_live_recipe(coffee_shot_recipe_t *recipe);
 #ifndef ESP_PLATFORM
 bool coffee_layout_open(void);
+void coffee_test_install_ui(void *mutex);
 #endif
 bool coffee_layout_parse_begin(coffee_display_ui_command_t **commands,
                                coffee_display_ui_graph_t **graph);
 void coffee_layout_parse_end(void);
 bool coffee_layout_snapshot(coffee_display_layout_t *out);
-void coffee_layout_invalidate_locked(void);
 bool coffee_data_plane_display_ui_validate_for_geometry(
     const coffee_display_ui_command_t *commands, size_t count,
     const coffee_display_ui_graph_t *graph,

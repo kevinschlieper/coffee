@@ -88,8 +88,6 @@ static void *service(void *workspace, Exchange *turn) {
         if (!replay_park(&panel, DELAY)) return nullptr;
         break;
     case Operation::Clock: turn->utc = coffee_display_wall(); break;
-    case Operation::LockUi: turn->result = coffee_layout_lock(false); break;
-    case Operation::UnlockUi: coffee_layout_unlock(); break;
     case Operation::Present: ++frames; break;
     case Operation::PushBlank: ++blanks; break;
     case Operation::Rebase: case Operation::Clear:

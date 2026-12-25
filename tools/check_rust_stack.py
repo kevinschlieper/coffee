@@ -321,7 +321,7 @@ ROOTS = OTA_COMMON | {
     "coffee_sqlite_vfs_copy_last_error", "coffee_vfs_error",
     "coffee_vfs_claim", "coffee_vfs_release",
     "coffee_db_apply",
-    *DISPLAY_LAYOUT, "coffee_layout_snapshot", "coffee_layout_invalidate_locked",
+    *DISPLAY_LAYOUT, "coffee_layout_snapshot",
     "coffee_layout_parse_begin", "coffee_layout_parse_end",
     "coffee_display_link", "coffee_display_compose", "coffee_display_next", "coffee_display_paint",
     "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",

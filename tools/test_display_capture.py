@@ -273,7 +273,7 @@ static bool s_started = true;
 extern "C" bool coffee_data_plane_started(void) { return s_started; }
 static int touch_notifications;
 static TaskHandle_t s_touch_task = &touch_notifications;
-static SemaphoreHandle_t s_display_ui_mutex = nullptr;
+static bool install_during_apply;
 static bool allow_ui_read();
 static bool replace_during_apply;
 static int ui_lock;
@@ -653,6 +653,14 @@ public:
         assert(width == M5.Display.width() && height == M5.Display.height());
         assert(width == 240 || width == 320);
         if (failure_mode == 3) return nullptr;
+        assert(!activity_locked && !ui_lock);
+        if (install_during_apply) {
+            // A warm attach retries the missing UI mutex while the panel
+            // is creating a sprite. Publish under the old geometry.
+            install_during_apply = false;
+            coffee_test_install_ui(&ui_lock);
+            publish_frame(17);
+        }
         if (replace_during_apply) {
             replace_during_apply = false;
             assert(coffee_data_plane_display_rotation_request(2));
@@ -978,11 +986,7 @@ int main() {
         assert(coffee_data_plane_display_rotation_request(0));
         assert(!coffee_display_timing::coffee_test_rotation(&task, &panel_driver));
         assert(coffee_rotation_poll_locked() == COFFEE_TOUCH_IO_PAUSED);
-        s_display_ui_mutex = &ui_lock;
-        ui_lock = 1;
-        assert(!coffee_display_timing::coffee_test_rotation(&task, &panel_driver));
-        assert(ui_lock == 1 && M5.Display.rotation == 1 && !touch_notifications);
-        ui_lock = 0;
+        assert(coffee_layout_open());
         coffee_touch_event_t contact = {};
         contact.sample.x = 333;
         assert(coffee_touch_store_locked(&contact));
@@ -998,7 +1002,10 @@ int main() {
         coffee_rotation_machine_locked(&s_snapshot);
         assert(!touch_notifications && s_status.display_rotation_pending &&
                s_snapshot.display_rotation_requested == 2);
+        install_during_apply = true;
         assert(coffee_display_timing::coffee_test_rotation(&task, &panel_driver));
+        coffee_display_layout_t stale = {};
+        assert(!install_during_apply && !ui_lock && !coffee_layout_snapshot(&stale));
         assert(ui_notifications == wakes_before_rotation + 1);
         assert(M5.Display.rotation == 2 && panel.portrait && touch_notifications == 1);
         assert(coffee_touch_read_locked(true, 0, 16, &batch));
@@ -1013,6 +1020,10 @@ int main() {
         assert(s_snapshot.display_width == 240 && s_snapshot.display_height == 320 &&
                s_status.display_geometry_generation == 2);
         assert(coffee_data_plane_display_rotation_request(1));
+        ui_lock = 1;
+        assert(!coffee_display_timing::coffee_test_rotation(&task, &panel_driver));
+        assert(ui_lock == 1 && M5.Display.rotation == 2 && touch_notifications == 1);
+        ui_lock = 0;
         assert(coffee_display_timing::coffee_test_rotation(&task, &panel_driver));
         assert(!ui_lock && !panel.portrait && touch_notifications == 2);
         // Reject inconsistent hardware dimensions before allocating the

@@ -139,17 +139,18 @@ struct BootHeap { uint32_t free, largest; };
 extern "C" void coffee_start_heap(BootHeap *out) { *out = {}; }
 static bool capture_mutex;
 extern "C" void *coffee_start_capture_lock() { return &capture_mutex; }
-extern "C" bool coffee_start_ui_lock() { return true; }
+static bool ui_mutex;
+extern "C" void *coffee_start_ui_lock() { return &ui_mutex; }
 extern "C" void *coffee_layout_allocate(size_t size) { return calloc(1, size); }
 extern "C" void coffee_test_panel_invalidate();
 static bool layout_locked;
-extern "C" bool coffee_layout_lock(bool) {
-    assert(!layout_locked);
+extern "C" bool coffee_layout_lock(void *mutex, bool) {
+    assert(mutex == &ui_mutex && !layout_locked);
     layout_locked = true;
     return true;
 }
-extern "C" void coffee_layout_unlock() {
-    assert(layout_locked);
+extern "C" void coffee_layout_unlock(void *mutex) {
+    assert(mutex == &ui_mutex && layout_locked);
     layout_locked = false;
 }
 // The installed profile must suppress the legacy NVS read entirely.

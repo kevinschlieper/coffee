@@ -62,8 +62,7 @@ unsafe extern "C" {
     fn coffee_start_heap(out: &mut Heap);
     fn coffee_slot_lock(enter: bool);
     fn coffee_start_capture_lock() -> Option<Handle>;
-    #[link_name = "coffee_start_ui_lock"]
-    pub(super) safe fn ui_lock() -> bool;
+    fn coffee_start_ui_lock() -> Option<Handle>;
     fn coffee_start_reserve(resource: u8, input: Option<Handle>) -> Option<Handle>;
     fn coffee_start_release(resource: u8, token: Handle);
     safe fn coffee_slot_clock() -> u64;
@@ -83,6 +82,15 @@ pub(super) fn capture_lock() -> bool {
         return false;
     };
     unsafe { crate::display::install_capture(mutex) };
+    true
+}
+
+pub(super) fn ui_lock() -> bool {
+    let Some(mutex) = (unsafe { coffee_start_ui_lock() }) else {
+        return false;
+    };
+    // SAFETY: the boot claim serializes creation across reattachments.
+    unsafe { crate::display::install_ui(mutex) };
     true
 }
 

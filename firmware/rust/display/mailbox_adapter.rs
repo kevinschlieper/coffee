@@ -4,7 +4,8 @@
 use super::{admit::op::MAX_COMMANDS, mailbox::Frame, rotation_adapter::geometry};
 use crate::snapshots::{DisplayLayout as Layout, Graph, UiCommand};
 use core::{
-    ptr,
+    ffi::c_void,
+    ptr::{self, NonNull},
     sync::atomic::{AtomicPtr, AtomicU32, Ordering},
 };
 
@@ -15,14 +16,48 @@ struct Mailbox {
 }
 const _: () = assert!(size_of::<Mailbox>() <= 32 * 1024);
 
+type Mutex = NonNull<c_void>;
+static MUTEX: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static MAILBOX: AtomicPtr<Mailbox> = AtomicPtr::new(ptr::null_mut());
 static ATTEMPTED: AtomicU32 = AtomicU32::new(0);
 static PARSER: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "C" {
     fn coffee_layout_allocate(size: usize) -> *mut core::ffi::c_void;
-    fn coffee_layout_lock(wait: bool) -> bool;
-    fn coffee_layout_unlock();
+    fn coffee_layout_lock(mutex: Mutex, wait: bool) -> bool;
+    fn coffee_layout_unlock(mutex: Mutex);
+}
+
+// SAFETY: the boot owner only retries a failed allocation. After a
+// successful installation the handle stays live until reboot.
+#[cfg_attr(
+    not(target_arch = "xtensa"),
+    unsafe(export_name = "coffee_test_install_ui")
+)]
+pub(crate) unsafe extern "C" fn install(mutex: Mutex) {
+    // Serialize the transition from unavailable with rotation completion.
+    super::presentation_adapter::with_lock(|| MUTEX.store(mutex.as_ptr(), Ordering::Release));
+}
+
+pub(super) fn installed() -> bool {
+    !MUTEX.load(Ordering::Acquire).is_null()
+}
+
+fn with_mutex<T>(wait: bool, action: impl FnOnce() -> T) -> Option<T> {
+    let mutex = Mutex::new(MUTEX.load(Ordering::Acquire))?;
+    if !unsafe { coffee_layout_lock(mutex, wait) } {
+        return None;
+    }
+    let result = action();
+    // SAFETY: release only the handle we actually acquired.
+    unsafe { coffee_layout_unlock(mutex) };
+    Some(result)
+}
+
+pub(super) fn ready_for_rotation() -> bool {
+    // A busy publisher defers the attempt. The panel may still rotate
+    // when editing is unavailable. Never hold the mutex over panel I/O.
+    !installed() || with_mutex(false, || ()).is_some()
 }
 
 #[unsafe(no_mangle)]
@@ -95,14 +130,12 @@ unsafe extern "C" fn coffee_data_plane_display_ui_validate_for_geometry(
 
 fn locked(wait: bool, action: impl FnOnce(&mut Layout) -> bool) -> bool {
     let slot = MAILBOX.load(Ordering::Acquire);
-    if slot.is_null() || !unsafe { coffee_layout_lock(wait) } {
+    if slot.is_null() {
         return false;
     }
     // SAFETY: the UI mutex excludes the publisher, display snapshot and
     // rotation invalidation. The parser fields are never borrowed here.
-    let result = action(unsafe { &mut (*slot).published });
-    unsafe { coffee_layout_unlock() };
-    result
+    with_mutex(wait, || action(unsafe { &mut (*slot).published })).unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
@@ -133,13 +166,20 @@ pub(super) extern "C" fn coffee_layout_snapshot(out: &mut Layout) -> bool {
     locked(false, |layout| layout.snapshot(out, geometry().generation))
 }
 
-#[unsafe(no_mangle)]
 #[inline(never)]
-pub(super) unsafe extern "C" fn coffee_layout_invalidate_locked() {
+fn invalidate() {
     let slot = MAILBOX.load(Ordering::Acquire);
     if !slot.is_null() {
-        // Rotation retains the UI mutex across canvas replacement. If no
-        // mutex was allocated, neither publication nor snapshot can enter.
+        // SAFETY: the only caller owns the UI mutex.
         unsafe { (*slot).published.invalidate() };
     }
+}
+
+pub(super) fn commit_rotation<T>(commit: impl FnOnce() -> T) -> Option<T> {
+    // Publication may have completed during sprite allocation. Invalidate
+    // its old geometry and commit the replacement as one short operation.
+    with_mutex(true, || {
+        invalidate();
+        commit()
+    })
 }
