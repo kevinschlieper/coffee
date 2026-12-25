@@ -1,17 +1,21 @@
-int coffee_uart_tx_io(uint8_t operation, uint32_t target, uint32_t ticks,
-                      const uint8_t *bytes, uint32_t length) {
-    switch (operation) {
-    case COFFEE_WORKER_IO_TX_ENTER:
-        state_lock(); return 1;
-    case COFFEE_WORKER_IO_TX_LEAVE:
-        state_unlock(); return 1;
-    case COFFEE_WORKER_IO_TX_WRITE:
-        return uart_tx_chars((uart_port_t)target, (const char *)bytes, length);
-    case COFFEE_WORKER_IO_PAUSE:
-        vTaskDelay(1);
-        return 1;
-    default: return -1;
-    }
+int coffee_uart_write_chunk(unsigned port, const uint8_t *bytes, uint32_t length) {
+    return uart_tx_chars((uart_port_t)port, (const char *)bytes, length);
+}
+
+int coffee_uart_read_chunk(unsigned port, uint8_t *bytes, uint32_t capacity) {
+    return uart_read_bytes((uart_port_t)port, bytes, capacity, 0);
+}
+
+uint64_t coffee_uart_worker_time(void) {
+    return (uint64_t)esp_timer_get_time();
+}
+
+uint32_t coffee_uart_worker_free(void) {
+    return (uint32_t)uxTaskGetStackHighWaterMark(NULL);
+}
+
+void coffee_uart_wait_tick(void) {
+    vTaskDelay(1);
 }
 
 void coffee_uart_lock_state(bool enter) {
@@ -41,49 +45,4 @@ uint8_t coffee_uart_receive_event(void *queue, uint8_t *fault) {
     default: return COFFEE_WORKER_IO_OTHER;
     }
     return COFFEE_WORKER_IO_RX_ERROR;
-}
-
-int coffee_uart_frame_io(unsigned direction, uint8_t operation,
-                         coffee_uart_access_t *access) {
-    (void)direction;
-    switch (operation) {
-    case COFFEE_WORKER_IO_CLOCK:
-        access->time_us = (uint64_t)esp_timer_get_time();
-        return 1;
-    case COFFEE_WORKER_IO_ENTER:
-        state_lock();
-        return 1;
-    case COFFEE_WORKER_IO_LEAVE:
-        state_unlock();
-        return 1;
-    default:
-        return 0;
-    }
-}
-
-// Worker primitives independent of session queues.
-int coffee_uart_worker_io(unsigned direction, uint8_t operation,
-                          coffee_uart_transfer_t *transfer) {
-    switch (operation) {
-    case COFFEE_WORKER_IO_SAMPLE:
-        // IDF reports the minimum unused bytes on this task's stack.
-        return (int)uxTaskGetStackHighWaterMark(NULL);
-    case COFFEE_WORKER_IO_ENTER:
-        state_lock();
-        return 1;
-    case COFFEE_WORKER_IO_LEAVE:
-        state_unlock();
-        return 1;
-    case COFFEE_WORKER_IO_PAUSE:
-        vTaskDelay(1);
-        return 1;
-    case COFFEE_WORKER_IO_READ: {
-        const int count = uart_read_bytes((uart_port_t)direction,
-            transfer->bytes, sizeof(transfer->bytes), 0);
-        if (count > 0) transfer->time_us = (uint64_t)esp_timer_get_time();
-        return count;
-    }
-    default:
-        return 0;
-    }
 }

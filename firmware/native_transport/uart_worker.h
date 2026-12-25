@@ -131,13 +131,18 @@ void coffee_test_uart_supervisor(coffee_uart_supervisor_fn service);
 void coffee_test_uart_supervisor_ports(coffee_uart_supervisor_fn service);
 #endif
 
-// BORROW and RETURN acquire and release the platform mutex. The
-// control state and receipt ledger stay inside Rust.
+int coffee_uart_write_chunk(unsigned port, const uint8_t *bytes, uint32_t length);
+int coffee_uart_read_chunk(unsigned port, uint8_t *bytes, uint32_t capacity);
+uint64_t coffee_uart_worker_time(void);
+uint32_t coffee_uart_worker_free(void);
+void coffee_uart_wait_tick(void);
+#ifdef ESP_PLATFORM
+void coffee_uart_worker_task(void *direction);
+#else
 typedef struct {
     uint64_t time_us;
 } coffee_uart_access_t;
 
-#ifndef ESP_PLATFORM
 // Synchronous observations for the standalone host drivers.
 typedef struct {
     uint64_t rx_us, end_us, wait_us;
@@ -147,17 +152,7 @@ typedef struct {
     uint8_t origin, flags;
     bool complete, measured, enqueued;
 } coffee_uart_tx_t;
-#endif
 
-#ifdef ESP_PLATFORM
-int coffee_uart_frame_io(unsigned direction, uint8_t operation,
-                         coffee_uart_access_t *access);
-void coffee_uart_worker_task(void *direction);
-int coffee_uart_tx_io(uint8_t operation, uint32_t target, uint32_t ticks,
-                      const uint8_t *bytes, uint32_t length);
-int coffee_uart_worker_io(unsigned direction, uint8_t operation,
-                          coffee_uart_transfer_t *transfer);
-#else
 uint8_t coffee_test_uart_receive(void *set, void *commands, void *events,
     uint8_t op, coffee_uart_transfer_t *transfer,
     void *(*select_member)(void *, uint32_t), bool (*command)(void *, coffee_uart_transfer_t *),

@@ -50,23 +50,25 @@ fn run_worker(mut endpoint: Endpoint) {
     slot.active.store(false, Ordering::Release);
 }
 
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 #[repr(C)]
 struct Access {
     time_us: u64,
 }
 
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 impl Access {
     const EMPTY: Self = Self { time_us: 0 };
 }
 include!(concat!(env!("OUT_DIR"), "/worker_commands.rs"));
 
 #[derive(Default)]
-#[cfg_attr(not(target_arch = "xtensa"), repr(C))]
+#[cfg_attr(not(any(target_arch = "xtensa", feature = "machine-host")), repr(C))]
 pub(super) struct Metrics {
     pub(super) rx_us: u64,
     pub(super) end_us: u64,
     pub(super) wait_us: u64,
-    #[cfg(not(target_arch = "xtensa"))]
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     bytes: *const u8,
     pub(super) length: usize,
     pub(super) count: usize,
@@ -91,19 +93,22 @@ impl Metrics {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 type Transmit = extern "C" fn(u32, u8, &Metrics, Option<&Event>) -> i32;
 
-#[cfg(target_arch = "xtensa")]
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 unsafe extern "C" {
-    fn coffee_uart_tx_io(op: u8, target: u32, ticks: u32, data: *const u8, length: u32) -> i32;
-    fn coffee_uart_frame_io(direction: u32, op: u8, access: &mut Access) -> i32;
-    fn coffee_uart_worker_io(direction: u32, op: u8, buffer: &mut UartTransfer) -> i32;
+    safe fn coffee_uart_worker_time() -> u64;
+    safe fn coffee_uart_worker_free() -> u32;
+    safe fn coffee_uart_wait_tick();
+    fn coffee_uart_lock_state(enter: bool);
+    fn coffee_uart_read_chunk(port: u32, data: *mut u8, capacity: u32) -> i32;
+    fn coffee_uart_write_chunk(port: u32, data: *const u8, length: u32) -> i32;
 }
-#[cfg(not(target_arch = "xtensa"))]
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 type Service = extern "C" fn(u32, u8, &mut UartTransfer) -> i32;
 
-#[cfg(not(target_arch = "xtensa"))]
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 type Frame = extern "C" fn(u32, u8, &mut Access) -> i32;
 
 pub(super) type Queue = core::ptr::NonNull<core::ffi::c_void>;
@@ -135,7 +140,7 @@ impl Receiver {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_test_uart_receive(
     set: Option<Queue>,
@@ -165,11 +170,11 @@ pub(super) struct Endpoint {
     direction: u32,
     #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
     pub(super) queues: Receiver,
-    #[cfg(not(target_arch = "xtensa"))]
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     service: Service,
-    #[cfg(not(target_arch = "xtensa"))]
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     control: Frame,
-    #[cfg(not(target_arch = "xtensa"))]
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     tx: Transmit,
 }
 
@@ -203,28 +208,41 @@ impl Endpoint {
             }
             _ => {}
         }
-        #[cfg(not(target_arch = "xtensa"))]
+        #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
         {
             (self.service)(self.direction, op, transfer)
         }
-        #[cfg(target_arch = "xtensa")]
-        // The adapter uses only this direction's queues and consumes the
-        // buffer synchronously. A received item never crosses a release.
-        unsafe {
-            coffee_uart_worker_io(self.direction, op, transfer)
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        match op {
+            SAMPLE => coffee_uart_worker_free() as i32,
+            ENTER | LEAVE => {
+                // SAFETY: locked() pairs both operations without yielding.
+                unsafe { coffee_uart_lock_state(op == ENTER) };
+                1
+            }
+            PAUSE => {
+                coffee_uart_wait_tick();
+                1
+            }
+            READ => {
+                let bytes = &mut transfer.bytes;
+                // SAFETY: the driver's nonblocking read borrows the worker's
+                // entire exclusive buffer and cannot retain it.
+                let count = unsafe {
+                    coffee_uart_read_chunk(self.direction, bytes.as_mut_ptr(), bytes.len() as u32)
+                };
+                if count > 0 {
+                    transfer.time_us = self.now();
+                }
+                count
+            }
+            _ => 0,
         }
     }
 
-    #[inline(always)]
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     fn frame_io(&self, op: u8, access: &mut Access) -> i32 {
-        #[cfg(not(target_arch = "xtensa"))]
-        {
-            (self.control)(self.direction, op, access)
-        }
-        #[cfg(target_arch = "xtensa")]
-        unsafe {
-            coffee_uart_frame_io(self.direction, op, access)
-        }
+        (self.control)(self.direction, op, access)
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
@@ -261,6 +279,12 @@ impl Endpoint {
         result
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    pub(super) fn now(&self) -> u64 {
+        coffee_uart_worker_time()
+    }
+
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     // A clock sample needs a second Access while the control loan
     // is live. Keep that temporary off the frame parser's call path.
     #[inline(never)]
@@ -283,30 +307,35 @@ impl Endpoint {
             RUNNING => return i32::from(crate::client_adapter::workspace::running()),
             _ => {}
         }
-        #[cfg(not(target_arch = "xtensa"))]
+        #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
         {
             (self.tx)(self.direction, op, tx, None)
         }
-        #[cfg(target_arch = "xtensa")]
-        // SAFETY: lock, state and clock operations borrow no storage.
-        unsafe {
-            coffee_uart_tx_io(op, tx.target, tx.ticks, core::ptr::null(), 0)
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        match op {
+            TX_ENTER | TX_LEAVE => {
+                // SAFETY: claimed() and traffic() pair both operations.
+                unsafe { coffee_uart_lock_state(op == TX_ENTER) };
+                1
+            }
+            PAUSE => {
+                coffee_uart_wait_tick();
+                1
+            }
+            _ => -1,
         }
     }
 
     pub(super) fn bytes(&self, op: u8, metrics: &mut Metrics, data: &[u8]) -> i32 {
-        #[cfg(target_arch = "xtensa")]
-        // SAFETY: WRITE synchronously consumes at most one 64-byte chunk.
-        unsafe {
-            coffee_uart_tx_io(
-                op,
-                metrics.target,
-                metrics.ticks,
-                data.as_ptr(),
-                data.len() as u32,
-            )
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        {
+            if op != TX_WRITE {
+                return -1;
+            }
+            // SAFETY: the TX FIFO copies at most this chunk synchronously.
+            unsafe { coffee_uart_write_chunk(metrics.target, data.as_ptr(), data.len() as u32) }
         }
-        #[cfg(not(target_arch = "xtensa"))]
+        #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
         {
             metrics.bytes = data.as_ptr();
             metrics.length = data.len();
@@ -350,6 +379,17 @@ impl Endpoint {
         self.driver(TX_LEAVE, tx);
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    pub(super) fn traffic_frame(&self, update: impl FnOnce(&mut crate::snapshots::UartTraffic)) {
+        // SAFETY: the same lock guards the command and traffic ledgers.
+        unsafe {
+            coffee_uart_lock_state(true);
+            super::traffic_adapter::locked(update);
+            coffee_uart_lock_state(false);
+        }
+    }
+
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     pub(super) fn traffic_frame(&self, update: impl FnOnce(&mut crate::snapshots::UartTraffic)) {
         let mut access = Access::EMPTY;
         self.frame_io(ENTER, &mut access);
@@ -379,7 +419,7 @@ impl Endpoint {
     }
 }
 
-#[cfg(target_arch = "xtensa")]
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_uart_worker_task(direction: *mut core::ffi::c_void) {
     // IDF passes an integer task argument, never a pointer into the
@@ -390,7 +430,7 @@ pub extern "C" fn coffee_uart_worker_task(direction: *mut core::ffi::c_void) {
     });
 }
 
-#[cfg(not(target_arch = "xtensa"))]
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_test_uart_worker(
     direction: u32,
@@ -399,8 +439,6 @@ unsafe extern "C" fn coffee_test_uart_worker(
     tx: Transmit,
 ) {
     run_worker(Endpoint {
-        #[cfg(feature = "machine-host")]
-        queues: Receiver::default(),
         direction,
         service,
         control,

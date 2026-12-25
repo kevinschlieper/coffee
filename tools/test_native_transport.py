@@ -43,10 +43,10 @@ extern "C" void coffee_uart_set_bits(void *, uint32_t) { assert(false); }
 '''
 
 
-def isolated_frame_io(source):
+def isolated_frame_io():
     # Only the standalone worker traces supply a frame lock callback.
     # The complete replay and target enter the shared Rust transaction.
-    return extract_function(source, "int coffee_uart_frame_io(") + r'''
+    return r'''
 static int frame_port(unsigned port, uint8_t op, coffee_uart_access_t *access) {
     if (op == COFFEE_WORKER_IO_BORROW)
         return xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) == pdTRUE;
@@ -54,7 +54,13 @@ static int frame_port(unsigned port, uint8_t op, coffee_uart_access_t *access) {
         xSemaphoreGive(coffee_uart.control_lock);
         return 1;
     }
-    return coffee_uart_frame_io(port, op, access);
+    (void)port;
+    switch (op) {
+    case COFFEE_WORKER_IO_CLOCK: access->time_us = esp_timer_get_time(); return 1;
+    case COFFEE_WORKER_IO_ENTER: state_lock(); return 1;
+    case COFFEE_WORKER_IO_LEAVE: state_unlock(); return 1;
+    default: assert(false); return 0;
+    }
 }
 '''
 
@@ -1139,8 +1145,10 @@ int main() {
         member = "\n".join(extract_function(source, signature) for signature in (
             "void *coffee_uart_select(", "bool coffee_uart_receive_command(",
             "uint8_t coffee_uart_receive_event("))
-        worker = extract_function(source, "int coffee_uart_worker_io(")
-        frame_io = isolated_frame_io(source)
+        worker = "\n".join(extract_function(source, signature) for signature in (
+            "int coffee_uart_read_chunk(", "uint32_t coffee_uart_worker_free(",
+            "uint64_t coffee_uart_worker_time(", "void coffee_uart_wait_tick("))
+        frame_io = isolated_frame_io()
         witness = r'''
 #include "uart_worker.h"
 #include "coffee_profile_metrics.h"
@@ -1461,7 +1469,18 @@ static int reenter(unsigned direction, uint8_t op, coffee_uart_transfer_t *trans
         return coffee_test_uart_receive(coffee_uart.worker_queue_sets[direction],
             coffee_uart.command_queues[direction], coffee_uart.events[direction], op, transfer,
             coffee_uart_select, coffee_uart_receive_command, coffee_uart_receive_event);
-    return coffee_uart_worker_io(direction, op, transfer);
+    switch (op) {
+    case COFFEE_WORKER_IO_SAMPLE: return coffee_uart_worker_free();
+    case COFFEE_WORKER_IO_ENTER: state_lock(); return 1;
+    case COFFEE_WORKER_IO_LEAVE: state_unlock(); return 1;
+    case COFFEE_WORKER_IO_PAUSE: coffee_uart_wait_tick(); return 1;
+    case COFFEE_WORKER_IO_READ: {
+        int n = coffee_uart_read_chunk(direction, transfer->bytes, sizeof(transfer->bytes));
+        if (n > 0) transfer->time_us = coffee_uart_worker_time();
+        return n;
+    }
+    default: assert(false); return 0;
+    }
 }
 
 static void native_worker(coffee_worker_arg_t *worker) {
@@ -4303,8 +4322,7 @@ int main() {
     def test_steam_water_production_uart_routes_frames_without_a_temperature_owner(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
-        uart = read_native_source((CORE_DIR / "coffee_uart.c"))
-        frame_io = isolated_frame_io(uart)
+        frame_io = isolated_frame_io()
         template = ROOT / "tools/native_transport/test_steam_water_forwarding.cpp"
         witness = template.read_text(encoding="utf-8")
         self.assertEqual(witness.count("/* INSERT_FRAME_IO */"), 1)

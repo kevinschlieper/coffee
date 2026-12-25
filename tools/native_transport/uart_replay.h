@@ -3,6 +3,7 @@
 // reauthorization, forwarding, accounting and command settlement.
 static struct {
     const uint8_t *bytes;
+    unsigned direction;
     size_t count, read, sent;
     uint64_t clock;
     bool interrupt;
@@ -30,6 +31,7 @@ static void deliver_command(const coffee_uart_transfer_t *item) {
     assert(!memcmp(item->bytes, expected_command, item->length));
     queued_command = *item;
     command_ready = true;
+    wire.direction = item->direction;
     wire.bytes = item->bytes;
     wire.read = wire.count = item->length;
     wire.sent = 0;
@@ -44,56 +46,6 @@ static void deliver_command(const coffee_uart_transfer_t *item) {
     }
 }
 
-static int wire_frame(unsigned direction, uint8_t op, coffee_uart_access_t *access) {
-    (void)direction;
-    switch (op) {
-    case COFFEE_WORKER_IO_ENTER: state_lock(); return 1;
-    case COFFEE_WORKER_IO_LEAVE: state_unlock(); return 1;
-#ifndef COFFEE_SHOT_REPLAY
-    case COFFEE_WORKER_IO_BORROW:
-        return xSemaphoreTake(control_mutex, portMAX_DELAY);
-    case COFFEE_WORKER_IO_RETURN:
-        return xSemaphoreGive(control_mutex);
-#endif
-    case COFFEE_WORKER_IO_CLOCK:
-        access->time_us = wire.clock;
-        return 1;
-    default: abort();
-    }
-}
-
-static int wire_tx(unsigned direction, uint8_t op, const coffee_uart_tx_t *tx,
-                   const coffee_control_event_t *event) {
-    (void)event;
-    switch (op) {
-    case COFFEE_WORKER_IO_RUNNING: return generated_command_running();
-    case COFFEE_WORKER_IO_TX_TICKS: return (int)tx->ticks;
-    case COFFEE_WORKER_IO_TX_ENTER: state_lock(); return 1;
-    case COFFEE_WORKER_IO_TX_LEAVE: state_unlock(); return 1;
-    case COFFEE_WORKER_IO_TX_STATE: {
-        state_lock();
-        const int flags = coffee_uart_run_flags_locked();
-        state_unlock();
-        return flags;
-    }
-#ifndef COFFEE_SHOT_REPLAY
-    case COFFEE_WORKER_IO_TX_LOCK:
-        return xSemaphoreTake(tx_mutex[tx->target], tx->ticks);
-    case COFFEE_WORKER_IO_TX_UNLOCK:
-        return xSemaphoreGive(tx_mutex[tx->target]);
-#endif
-    case COFFEE_WORKER_IO_TX_WRITE:
-        assert(!locked && !control_held && tx->target == 1 - direction && tx_held[tx->target]);
-        assert(tx->length && wire.sent + tx->length <= wire.count);
-        assert(!memcmp(tx->bytes,wire.bytes+wire.sent,tx->length));
-        wire.sent += tx->length;
-        wire.clock += 100;
-        return (int)tx->length;
-    default: abort();
-    }
-}
-
-#ifdef COFFEE_SHOT_REPLAY
 void *coffee_uart_select(void *set, uint32_t wait_ms) {
     unsigned direction = set == &groups[0] ? 0 : 1;
     assert(!locked && set == &groups[direction] && groups[direction]);
@@ -117,7 +69,84 @@ bool coffee_uart_receive_command(void *queue, coffee_uart_transfer_t *transfer) 
     command_ready = false;
     return true;
 }
-#endif
+
+int coffee_uart_read_chunk(unsigned direction, uint8_t *bytes, uint32_t capacity) {
+    size_t n = wire.count - wire.read;
+    if (!n) return 0;
+    assert(direction == wire.direction);
+    if (wire.interrupt) {
+        if (!wire.read) {
+            n = 2;
+        } else {
+            assert(wire.read == 2 && !wire.sent && !control_held && !locked);
+            assert(replay_park(&workers[direction], WIRE_INTERRUPT));
+            wire.interrupt = false;
+            wire.clock += 200;
+        }
+    }
+    assert(n <= capacity);
+    memcpy(bytes, wire.bytes + wire.read, n);
+    wire.read += n;
+    return (int)n;
+}
+int coffee_uart_write_chunk(unsigned target, const uint8_t *bytes, uint32_t length) {
+    assert(!locked && !control_held && target == 1 - wire.direction && tx_held[target]);
+    assert(length && wire.sent + length <= wire.count);
+    assert(!memcmp(bytes, wire.bytes + wire.sent, length));
+    wire.sent += length;
+    wire.clock += 100;
+    return (int)length;
+}
+
+#ifdef COFFEE_SHOT_REPLAY
+uint64_t coffee_uart_worker_time(void) { return wire.clock; }
+uint32_t coffee_uart_worker_free(void) { return 1; }
+void coffee_uart_wait_tick(void) { abort(); }
+extern void coffee_uart_worker_task(void *);
+static void run_worker(unsigned port) {
+    coffee_uart_worker_task((void *)(uintptr_t)port);
+}
+#else
+static int wire_frame(unsigned direction, uint8_t op, coffee_uart_access_t *access) {
+    (void)direction;
+    switch (op) {
+    case COFFEE_WORKER_IO_ENTER: state_lock(); return 1;
+    case COFFEE_WORKER_IO_LEAVE: state_unlock(); return 1;
+    case COFFEE_WORKER_IO_BORROW:
+        return xSemaphoreTake(control_mutex, portMAX_DELAY);
+    case COFFEE_WORKER_IO_RETURN:
+        return xSemaphoreGive(control_mutex);
+    case COFFEE_WORKER_IO_CLOCK:
+        access->time_us = wire.clock;
+        return 1;
+    default: abort();
+    }
+}
+
+static int wire_tx(unsigned direction, uint8_t op, const coffee_uart_tx_t *tx,
+                   const coffee_control_event_t *event) {
+    (void)event;
+    switch (op) {
+    case COFFEE_WORKER_IO_RUNNING: return generated_command_running();
+    case COFFEE_WORKER_IO_TX_TICKS: return (int)tx->ticks;
+    case COFFEE_WORKER_IO_TX_ENTER: state_lock(); return 1;
+    case COFFEE_WORKER_IO_TX_LEAVE: state_unlock(); return 1;
+    case COFFEE_WORKER_IO_TX_STATE: {
+        state_lock();
+        const int flags = coffee_uart_run_flags_locked();
+        state_unlock();
+        return flags;
+    }
+    case COFFEE_WORKER_IO_TX_LOCK:
+        return xSemaphoreTake(tx_mutex[tx->target], tx->ticks);
+    case COFFEE_WORKER_IO_TX_UNLOCK:
+        return xSemaphoreGive(tx_mutex[tx->target]);
+    case COFFEE_WORKER_IO_TX_WRITE:
+        assert(tx->target == 1 - direction);
+        return coffee_uart_write_chunk(tx->target, tx->bytes, tx->length);
+    default: abort();
+    }
+}
 
 static int wire_queue(unsigned direction, uint8_t op, coffee_uart_transfer_t *transfer) {
     (void)direction;
@@ -137,53 +166,29 @@ static int wire_queue(unsigned direction, uint8_t op, coffee_uart_transfer_t *tr
         state_unlock();
         return (flags & COFFEE_WORKER_IO_STOPPING) != 0;
     }
-#ifndef COFFEE_SHOT_REPLAY
-    case COFFEE_WORKER_IO_WAIT:
-        if (!command_ready && (!wire.bytes || wire.read == wire.count)) {
-            assert(replay_park(&workers[direction], WIRE_WAIT));
-        }
-        if (command_ready) {
-            assert(direction == queued_command.direction);
-            *transfer = queued_command;
-            command_ready = false;
-            return COFFEE_WORKER_IO_COMMAND;
-        }
-        return wire.bytes ? COFFEE_WORKER_IO_DATA : COFFEE_WORKER_IO_IDLE;
-    case COFFEE_WORKER_IO_POLL: return COFFEE_WORKER_IO_IDLE;
-#endif
+    case COFFEE_WORKER_IO_WAIT: case COFFEE_WORKER_IO_POLL: case COFFEE_WORKER_IO_CANCEL:
+        return coffee_test_uart_receive(&groups[direction], &commands[direction], &ports[direction],
+            op, transfer, coffee_uart_select, coffee_uart_receive_command, coffee_uart_receive_event);
     case COFFEE_WORKER_IO_READ: {
-        size_t n = wire.count - wire.read;
-        if (!n) return 0;
-        if (wire.interrupt) {
-            if (!wire.read) {
-                n = 2;
-            } else {
-                assert(wire.read == 2 && !wire.sent && !control_held && !locked);
-                assert(replay_park(&workers[direction], WIRE_INTERRUPT));
-                wire.interrupt = false;
-                wire.clock += 200;
-            }
-        }
-        assert(n && n <= sizeof(transfer->bytes));
-        transfer->time_us = wire.clock;
-        memcpy(transfer->bytes, wire.bytes + wire.read, n);
-        wire.read += n;
-        return (int)n;
+        int n = coffee_uart_read_chunk(direction, transfer->bytes, sizeof(transfer->bytes));
+        if (n > 0) transfer->time_us = wire.clock;
+        return n;
     }
     default: abort();
     }
 }
 
-static void run_first_worker(void) {
-    coffee_test_uart_worker(0, wire_queue, wire_frame, wire_tx);
+static void run_worker(unsigned port) {
+    coffee_test_uart_worker(port, wire_queue, wire_frame, wire_tx);
 }
-static void run_second_worker(void) {
-    coffee_test_uart_worker(1, wire_queue, wire_frame, wire_tx);
-}
+#endif
+static void run_first_worker(void) { run_worker(0); }
+static void run_second_worker(void) { run_worker(1); }
 
 static void transfer_frame(unsigned dir, const uint8_t *bytes, size_t count, uint64_t at,
                            void (*interrupt)(void)) {
     memset(&wire,0,sizeof(wire));
+    wire.direction = dir;
     wire.bytes = bytes;
     wire.count = count;
     wire.clock = at;
