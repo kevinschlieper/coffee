@@ -17,12 +17,23 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use crate::transport::capture::Batch;
+#[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
+use crate::transport::capture::events_adapter::coffee_data_plane_machine_events;
+use crate::transport::capture::{BATCH, Batch};
+use core::mem::MaybeUninit;
 
-pub(super) fn with_events<T>(cursor: u32, read: impl FnOnce(&Batch) -> T) -> Option<T> {
-    // SAFETY: the single worker owns this initialized PSRAM buffer. Only
-    // this call can refresh it. The loan cannot be returned by the reader.
-    unsafe { coffee_brew_read_events(cursor).as_ref() }.map(read)
+pub(super) struct Events(Option<NonNull<MaybeUninit<Batch>>>);
+impl Events {
+    pub(super) fn read(&mut self, cursor: u32) -> Option<&Batch> {
+        // SAFETY: only this task can access the block passed to spawn.
+        // The returned loan ends before another read can reuse it.
+        let out = unsafe { self.0.as_mut()?.as_mut() };
+        if !coffee_data_plane_machine_events(cursor, BATCH, Some(out)) {
+            return None;
+        }
+        // SAFETY: success initializes the batch before dropping the lock.
+        Some(unsafe { out.assume_init_ref() })
+    }
 }
 
 #[cfg(not(any(target_arch = "xtensa", feature = "signal-host")))]
@@ -33,7 +44,12 @@ type Shot = [u8; 33];
 unsafe extern "C" {
     #[link_name = "coffee_brew_tick"]
     pub(super) safe fn now() -> u64;
-    fn coffee_brew_read_events(cursor: u32) -> *const Batch;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-events-host")))]
+    safe fn coffee_data_plane_machine_events(
+        cursor: u32,
+        limit: u8,
+        batch: Option<&mut MaybeUninit<Batch>>,
+    ) -> bool;
     fn coffee_brew_take(uptime: &mut u32) -> *mut c_void;
     fn coffee_brew_wait(uptime: &mut u32) -> bool;
 }
@@ -213,6 +229,7 @@ impl Task {
     const NEW: Self = Self {
         runtime: Runtime::EMPTY,
         work: Work {
+            events: Events(None),
             input: Snapshot::EMPTY,
             stop: StopInput::EMPTY,
         },
@@ -227,11 +244,14 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 static TASK: Slot = Slot(UnsafeCell::new(Task::NEW));
 
 #[unsafe(no_mangle)]
-pub extern "C" fn coffee_brew_task(_: *mut c_void) {
+// SAFETY: the creating task transfers a unique batch allocation for the
+// worker lifetime. A host turn releases its loan before the next turn.
+pub unsafe extern "C" fn coffee_brew_task(events: *mut c_void) {
     if ACTIVE.swap(true, Ordering::Acquire) {
         return;
     }
     let task = unsafe { &mut *TASK.0.get() };
+    task.work.events = Events(NonNull::new(events.cast()));
     let mut wake = 0;
     let Some(token) = NonNull::new(unsafe { coffee_brew_take(&mut wake) }) else {
         return;

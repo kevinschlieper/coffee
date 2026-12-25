@@ -4,7 +4,6 @@
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
 const HEADERS: &[&str] = &[
-    "brew_owner",
     "boot_resources",
     "client_commands",
     "generated_commands",
@@ -493,7 +492,6 @@ fn main() {
         ("COFFEE_DB_", "database_commands.rs"),
         ("COFFEE_WIRE_", "wire.rs"),
         ("COFFEE_DRAIN_", "drain.rs"),
-        ("COFFEE_LAUNCH_", "brew_launch.rs"),
         ("COFFEE_BOOT_", "boot_resources.rs"),
         ("COFFEE_CLIENT_", "client_commands.rs"),
         ("COFFEE_ISSUE_", "command_admission.rs"),

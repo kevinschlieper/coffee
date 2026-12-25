@@ -1,9 +1,8 @@
 //! One management producer at a time. Only the worker completes a request.
 //! Expiry of the producer's wait never makes the storage reusable.
 #![forbid(unsafe_code)]
-use super::{CMD_ARM, CMD_WEIGHT_STOP, Command, Revocation, Status, copy_text, text};
-include!(concat!(env!("OUT_DIR"), "/brew_launch.rs"));
 use super::mail_adapter as port;
+use super::{CMD_ARM, CMD_WEIGHT_STOP, Command, Revocation, Status, copy_text, text};
 use core::{
     mem::MaybeUninit,
     sync::atomic::{AtomicBool, Ordering},
@@ -19,19 +18,30 @@ pub(crate) fn start(create_failed: &mut bool) -> bool {
     if STARTING.swap(true, Ordering::Acquire) {
         return false;
     }
-    let mut ok = true;
-    let result = loop {
-        let op = port::advance(ok);
-        if matches!(op, READY | FAILED) {
-            break op == READY;
-        }
-        ok = port::launch(op);
-        if op == CREATE && !ok {
-            *create_failed = true;
-        }
-    };
+    let result = port::locked(Mailbox::begin) || launch(create_failed);
     STARTING.store(false, Ordering::Release);
     result
+}
+
+fn launch(create_failed: &mut bool) -> bool {
+    let Some(events) = port::Handoff::allocate() else {
+        return port::locked(|state| state.failure("brew_event_batch_unavailable"));
+    };
+    port::initialize_epoch();
+    if !port::create_mutex() {
+        return port::locked(|state| state.failure("brew_management_lock_unavailable"));
+    }
+    port::locked(|state| copy_text(&mut state.status.reason, "awaiting_configuration"));
+    if let Err(events) = events.spawn() {
+        *create_failed = true;
+        port::delete_mutex();
+        drop(events);
+        return port::locked(|state| state.failure("brew_task_start_failed"));
+    }
+    // FreeRTOS may already have run the task. Preserve its published
+    // snapshot and any revocation that arrived during creation.
+    port::locked(|state| state.ready = true);
+    true
 }
 
 #[repr(u32)]
@@ -112,7 +122,7 @@ pub(super) struct Mailbox {
     pub(super) status: Status,
     pub(super) revoked: Revocation,
     pub(super) epoch: u32,
-    launch: u8,
+    ready: bool,
     next: u32,
     armed: [u8; 64],
     completed: u32,
@@ -123,7 +133,7 @@ impl Mailbox {
         status: Status::EMPTY,
         revoked: Revocation::EMPTY,
         epoch: 0,
-        launch: BEGIN,
+        ready: false,
         next: 0,
         armed: [0; 64],
         completed: 0,
@@ -133,44 +143,29 @@ impl Mailbox {
     #[cfg(feature = "brew-host")]
     pub(super) fn ready_for_test(&mut self) {
         *self = Self::NEW;
-        while self.launch(true) != READY {}
+        self.begin();
+        self.epoch = 1;
+        self.ready = true;
     }
 
-    // FreeRTOS may run the task before CREATE returns. Never reset a
-    // published snapshot or an attached session on the success edge.
-    pub(super) fn launch(&mut self, ok: bool) -> u8 {
-        self.launch = match self.launch {
-            BEGIN | FAILED => {
-                self.status = Status::EMPTY;
-                self.status.steam_target_temperature_c = 140.0;
-                self.status.sensor_age_ms = u32::MAX;
-                BATCH
-            }
-            BATCH if !ok => self.failure("brew_event_batch_unavailable", FAILED),
-            BATCH => {
-                self.epoch = 1;
-                MUTEX
-            }
-            MUTEX if !ok => self.failure("brew_management_lock_unavailable", FREE_BATCH),
-            MUTEX => {
-                copy_text(&mut self.status.reason, "awaiting_configuration");
-                CREATE
-            }
-            CREATE if !ok => self.failure("brew_task_start_failed", DELETE_MUTEX),
-            CREATE | READY => READY,
-            DELETE_MUTEX => FREE_BATCH,
-            _ => FAILED,
-        };
-        self.launch
+    fn begin(&mut self) -> bool {
+        if self.ready {
+            return true;
+        }
+        self.status = Status::EMPTY;
+        self.status.steam_target_temperature_c = 140.0;
+        self.status.sensor_age_ms = u32::MAX;
+        false
     }
-    fn failure(&mut self, message: &str, cleanup: u8) -> u8 {
+
+    fn failure(&mut self, message: &str) -> bool {
         copy_text(&mut self.status.reason, message);
         self.status.phase = 8;
-        cleanup
+        false
     }
 
     pub(super) fn submit(&mut self, command: &mut Command, input: &Command) -> u32 {
-        if self.launch != READY {
+        if !self.ready {
             return 0;
         }
         self.next = self.next.wrapping_add(1).max(1);

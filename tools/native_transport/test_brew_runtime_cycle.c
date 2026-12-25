@@ -122,13 +122,25 @@ void heap_caps_free(void *memory) {
     free(memory);
 }
 
+static coffee_machine_event_batch_t *worker_events;
+void *coffee_brew_test_batch(void) {
+    // Component traces can also start the worker without testing launch.
+    static coffee_machine_event_batch_t fixture;
+    return worker_events ? worker_events : &fixture;
+}
+void *coffee_slot_alloc(uint32_t bytes) {
+    assert(bytes == sizeof(*worker_events));
+    return heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+void coffee_slot_free(void *events) { heap_caps_free(events); }
+
 BaseType_t xTaskCreatePinnedToCore(void (*entry)(void *), const char *name,
     uint32_t stack_bytes, void *argument, uint32_t priority,
     TaskHandle_t *task, int core_id) {
     (void)entry;
     (void)name;
     (void)stack_bytes;
-    (void)argument;
+    assert(argument);
     (void)priority;
     (void)core_id;
     if (reenter_launch) {
@@ -137,6 +149,7 @@ BaseType_t xTaskCreatePinnedToCore(void (*entry)(void *), const char *name,
         assert(!coffee_brew_runtime_start(&failed) && !failed);
     }
     if (fail_launch == 3) return 0;
+    worker_events = argument;
     ++launches;
     *task = (TaskHandle_t)(uintptr_t)1U;
     return pdPASS;

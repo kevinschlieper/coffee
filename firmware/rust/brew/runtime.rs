@@ -48,6 +48,7 @@ enum Warmup {
 }
 
 struct Work {
+    events: io::Events,
     input: Snapshot,
     stop: StopInput,
 }
@@ -299,6 +300,7 @@ impl Runtime {
 
     fn consume_machine_events(
         &mut self,
+        events: &mut io::Events,
         input: &Signals,
         backlog: &mut bool,
         brew_rise_us: &mut u64,
@@ -309,10 +311,10 @@ impl Runtime {
             self.machine_events.reset();
         }
         let cursor = self.machine_event_cursor;
-        let Some(batch) = io::with_events(cursor, |batch| self.machine_events.read(batch, cursor))
-        else {
+        let Some(events) = events.read(cursor) else {
             return "native_event_ring_unavailable";
         };
+        let batch = self.machine_events.read(events, cursor);
         if batch.lost {
             self.machine_event_cursor = batch.newest;
             self.machine_events.reset();

@@ -88,7 +88,7 @@ pub(crate) fn gap(lost: u32, at: u64) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_data_plane_machine_events(
+pub(crate) extern "C" fn coffee_data_plane_machine_events(
     after: u32,
     limit: u8,
     batch: Option<&mut MaybeUninit<Batch>>,

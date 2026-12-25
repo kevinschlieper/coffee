@@ -39,7 +39,12 @@ impl Runtime {
         let mut event_backlog = false;
         let mut event_brew_rise_us: u64 = 0;
         let mut event_reason = if armed {
-            self.consume_machine_events(input, &mut event_backlog, &mut event_brew_rise_us)
+            self.consume_machine_events(
+                &mut work.events,
+                input,
+                &mut event_backlog,
+                &mut event_brew_rise_us,
+            )
         } else {
             ""
         };

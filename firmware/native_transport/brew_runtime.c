@@ -29,7 +29,6 @@ _Static_assert(sizeof(TickType_t) == sizeof(uint32_t), "brew clock width");
 static TaskHandle_t s_task;
 static SemaphoreHandle_t s_management_mutex;
 static portMUX_TYPE s_identity_mux = portMUX_INITIALIZER_UNLOCKED;
-static coffee_machine_event_batch_t *s_machine_event_batch;
 void coffee_mail_enter(void) { portENTER_CRITICAL(&s_identity_mux); }
 void coffee_mail_leave(void) { portEXIT_CRITICAL(&s_identity_mux); }
 
@@ -49,14 +48,6 @@ bool coffee_brew_wait(TickType_t *wake) {
 #else
     return true;
 #endif
-}
-
-// Exclusive scratch for the worker. The lock in the snapshot adapter is
-// released before Rust consumes the batch.
-const coffee_machine_event_batch_t *coffee_brew_read_events(uint32_t cursor) {
-    return s_machine_event_batch && coffee_data_plane_machine_events(
-        cursor, COFFEE_MACHINE_EVENT_BATCH_MAX, s_machine_event_batch)
-        ? s_machine_event_batch : NULL;
 }
 
 #include "brew_runtime_api.inc.h"

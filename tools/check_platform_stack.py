@@ -669,7 +669,8 @@ def verify(rust):
     # Require start, failed installation cleanup, revocation and drain.
     for name, actions in (
             ("coffee_machine_attach", {"coffee_brew_tick",
-             "coffee::brew::stop::begin", "coffee_data_plane_start", "coffee::brew::runtime::mail::start", "coffee_brew_launch_io",
+             "coffee::brew::stop::begin", "coffee_data_plane_start", "coffee::brew::runtime::mail::start", "coffee_brew_spawn",
+             "coffee_brew_create_mutex", "coffee_brew_delete_mutex", "coffee_slot_alloc", "coffee_slot_free",
              PREPARE_ROWS, ROLLBACK_ROWS, REPORT_ERROR, "coffee_layout_open",
              "coffee_data_plane_display_ui_error", *xt.START_IO, "coffee_data_plane_pump_strength_startup_notify",
              "coffee_capture_read_pref", "xTaskCreatePinnedToCore"}),

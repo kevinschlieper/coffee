@@ -36,7 +36,7 @@ pub extern "C" fn coffee_subscription_next(
 }
 
 const CAPACITY: u8 = 32;
-const BATCH: u8 = 16;
+pub(crate) const BATCH: u8 = 16;
 
 #[derive(Clone, Copy)]
 #[repr(C)]

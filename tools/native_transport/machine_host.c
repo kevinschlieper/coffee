@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <stdlib.h>
 
+static void *events;
 static void (*worker)(void *);
 static bool taken;
 
@@ -27,8 +28,9 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t mutex) {
 }
 BaseType_t xTaskCreatePinnedToCore(void (*entry)(void *), const char *name,
         uint32_t bytes, void *arg, uint32_t priority, TaskHandle_t *task, int core) {
-    assert(!worker && entry && name && bytes && !arg && priority && core == tskNO_AFFINITY);
+    assert(!worker && entry && name && bytes && arg && priority && core == tskNO_AFFINITY);
     worker = entry;
+    events = arg;
     *task = &worker;
     return pdPASS;
 }
@@ -37,7 +39,7 @@ void vTaskDelayUntil(TickType_t *wake, TickType_t ticks) { *wake += ticks; }
 static replay_task_t brew;
 static bool started;
 enum { PERIOD = 1 };
-static void run_brew(void) { worker(NULL); }
+static void run_brew(void) { worker(events); }
 bool coffee_brew_test_resume(void) { return replay_park(&brew, PERIOD); }
 void replay_brew_period(void) {
     assert(worker);

@@ -6,6 +6,7 @@ use core::{
     cell::UnsafeCell,
     ffi::{CStr, c_char},
     mem::MaybeUninit,
+    ptr::NonNull,
     sync::atomic::{
         AtomicU32,
         Ordering::{Acquire, Release},
@@ -13,8 +14,13 @@ use core::{
 };
 
 unsafe extern "C" {
-    #[link_name = "coffee_brew_launch_io"]
-    pub(super) safe fn launch(op: u8) -> bool;
+    fn coffee_slot_alloc(bytes: u32) -> Option<NonNull<u8>>;
+    fn coffee_slot_free(block: NonNull<u8>);
+    fn coffee_brew_spawn(events: NonNull<u8>) -> bool;
+    #[link_name = "coffee_brew_create_mutex"]
+    pub(super) safe fn create_mutex() -> bool;
+    #[link_name = "coffee_brew_delete_mutex"]
+    pub(super) safe fn delete_mutex();
     #[link_name = "coffee_brew_has_task"]
     pub(super) safe fn has_task() -> bool;
     #[link_name = "coffee_brew_try_lock"]
@@ -59,7 +65,7 @@ fn busy() -> bool {
 }
 static EPOCH: AtomicU32 = AtomicU32::new(0);
 
-fn locked<R>(f: impl FnOnce(&mut Mailbox) -> R) -> R {
+pub(super) fn locked<R>(f: impl FnOnce(&mut Mailbox) -> R) -> R {
     enter();
     let result = f(unsafe { &mut *SHARED.state.get() });
     leave();
@@ -99,12 +105,41 @@ unsafe extern "C" fn coffee_brew_runtime_revoke(
     }
 }
 
-pub(super) fn advance(ok: bool) -> u8 {
+pub(super) fn initialize_epoch() {
     locked(|state| {
-        let op = state.launch(ok);
+        state.epoch = 1;
         EPOCH.store(state.epoch, Release);
-        op
     })
+}
+
+/// Unique until handed to FreeRTOS. On a failed spawn no task has
+/// seen the pointer. The caller still owns it and Drop releases it.
+pub(super) struct Handoff(NonNull<u8>);
+
+impl Handoff {
+    pub(super) fn allocate() -> Option<Self> {
+        use crate::transport::capture::Batch;
+        // SAFETY: the allocator supplies aligned, uninitialized PSRAM.
+        unsafe { coffee_slot_alloc(size_of::<Batch>() as u32) }.map(Self)
+    }
+
+    pub(super) fn spawn(self) -> Result<(), Self> {
+        // SAFETY: the worker can write the block before this call
+        // returns. No reference into that allocation exists here.
+        if unsafe { coffee_brew_spawn(self.0) } {
+            core::mem::forget(self);
+            Ok(())
+        } else {
+            Err(self)
+        }
+    }
+}
+
+impl Drop for Handoff {
+    fn drop(&mut self) {
+        // SAFETY: ownership did not pass to the worker.
+        unsafe { coffee_slot_free(self.0) }
+    }
 }
 
 pub(super) fn submit(input: &Command) -> u32 {

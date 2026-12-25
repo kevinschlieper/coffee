@@ -194,7 +194,7 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
         if set(created) != {symbol(expected_task)[0]}:
             raise ValueError(f"unverified {driver} task, expected {expected_task}: {created}")
         application.update(created)
-    brew = _created_tasks(assembly("coffee_brew_launch_io"), create)
+    brew = _created_tasks(assembly("coffee_brew_spawn"), create)
     create_caps = symbol("xTaskCreatePinnedToCoreWithCaps")[0]
     workers = _created_tasks(assembly("idf_create_worker"), create_caps)
     owner = _created_tasks(assembly("coffee_uart_spawn"), create_caps)

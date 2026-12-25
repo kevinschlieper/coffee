@@ -7,16 +7,11 @@ void coffee_brew_runtime_host_test_init(void) {
     coffee_brew_host_reset();
     s_task = (TaskHandle_t)(uintptr_t)1U;
     s_management_mutex = (SemaphoreHandle_t)(uintptr_t)1U;
-    if (s_machine_event_batch == NULL) {
-        s_machine_event_batch = heap_caps_calloc(1,
-            sizeof(*s_machine_event_batch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    } else {
-        memset(s_machine_event_batch, 0, sizeof(*s_machine_event_batch));
-    }
 }
 
 void coffee_brew_runtime_host_test_task_once(void) {
-    coffee_brew_task(NULL);
+    extern void *coffee_brew_test_batch(void);
+    coffee_brew_task(coffee_brew_test_batch());
 }
 
 void coffee_brew_runtime_host_test_thermal_history(
