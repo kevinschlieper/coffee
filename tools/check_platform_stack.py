@@ -168,7 +168,8 @@ HISTORY = {"coffee_history_restore", "coffee_history_settings", "coffee_history_
 FLOW = {"coffee_flow_restore", "coffee_flow_set"}
 # Generated command submission includes the state and control locks,
 # the pump wake after preemption, and the queue handoff.
-WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_stop_workers"}
+WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_stop_workers",
+             "coffee_vm_reply_release"}
 # These callbacks run outside the manager task. Check each synchronous
 # path including queue access and notification. The caller must supply
 # the space at entry, including when that caller is the NimBLE host.
@@ -683,6 +684,7 @@ def verify(rust):
         if missing := required - {graph[pc]["name"] for pc in callers}:
             raise ValueError(f"missing workspace calls from {name}: {sorted(missing)}")
     for entry, required in (
+            ("coffee_vm_reply_release", {"coffee_slot_free"}),
             ("coffee_uart_copy_current_stop_input",
              {"coffee_uart_lock_state", "coffee::brew::stop::read"}),
             ("coffee_uart_stop_workers",
