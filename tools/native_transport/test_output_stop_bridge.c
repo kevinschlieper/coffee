@@ -87,7 +87,7 @@ int coffee_test_stop_admit(const char *id, uint32_t run, uint32_t epoch,
     c.stop_scale_generation = generation; c.stop_connection_generation = connection;
     c.stop_target_cg = target;
     coffee_brew_status_t status;
-    (void)coffee_brew_runtime_command(&c, 100, &status);
+    (void)coffee_brew_runtime_command(&c, 100, &status, NULL);
     return status.command_result;
 }
 

@@ -717,7 +717,7 @@ static coffee_brew_command_result_t command(uint8_t kind,
     request.owner_id = COFFEE_BREW_OWNER_ID;
     memcpy(request.session_id, TEST_SESSION, sizeof(TEST_SESSION));
     request.config = config();
-    return coffee_brew_runtime_command(&request, 100, status);
+    return coffee_brew_runtime_command(&request, 100, status, NULL);
 }
 
 static void fill_input(uint64_t rx_us, uint8_t timer_state) {
@@ -1463,13 +1463,12 @@ static void test_disarm_and_post_step_epoch_rejection(void) {
     s_revoke_on_step = true;
     uint32_t epoch = coffee_brew_runtime_epoch();
     acknowledge_native_path_start();
-    coffee_brew_runtime_status(&status);
+    coffee_brew_runtime_snapshot(&status, &revocation);
     assert(s_pid_step_calls == 1 && s_claim_calls == 1);
     assert(status.armed == 0);
     assert(strcmp(status.reason, "session_revoked") == 0);
     assert(status.total_demand == 0.0f);
     assert(s_program_calls == 0);
-    coffee_brew_runtime_revocation(&revocation);
     assert(revocation.count == 1);
     assert(revocation.epoch == epoch);
     assert(revocation.monotonic_us == (uint64_t)s_now_us);
@@ -1993,7 +1992,7 @@ static void configure_output_stop(const char *shot_id, int32_t output_cg,
     request.stop_delay_ms = delay_ms;
     snprintf(request.stop_shot_id, sizeof(request.stop_shot_id), "%s", shot_id);
     coffee_brew_status_t status;
-    assert(coffee_brew_runtime_command(&request, 100, &status) ==
+    assert(coffee_brew_runtime_command(&request, 100, &status, NULL) ==
            COFFEE_BREW_RESULT_OK);
 }
 
@@ -2163,7 +2162,7 @@ static void test_output_stop_recovers_observations_and_refused_off(void) {
     coffee_brew_command_t disabled = {0};
     disabled.kind = COFFEE_BREW_CMD_OUTPUT_STOP;
     coffee_brew_status_t status;
-    assert(coffee_brew_runtime_command(&disabled, 100, &status) ==
+    assert(coffee_brew_runtime_command(&disabled, 100, &status, NULL) ==
            COFFEE_BREW_RESULT_OK);
     coffee_brew_runtime_host_test_task_once();
     assert(s_lifecycle_stops == 0);
@@ -2208,7 +2207,7 @@ static void test_weight_stop_routes_directly_to_native_owner(void) {
     request.config = config();
     coffee_brew_status_t status = {0};
     coffee_brew_command_result_t result =
-        coffee_brew_runtime_command(&request, 100, &status);
+        coffee_brew_runtime_command(&request, 100, &status, NULL);
     if (result != COFFEE_BREW_RESULT_OK)
         fprintf(stderr, "weight stop result=%d command=%d reason=%s active=%u recorder=%u shot=%s run=%u life=%u\n",
             result, status.command_result, status.reason, status.engaged,
@@ -2536,7 +2535,7 @@ static void configure_steam_override(void) {
     request.brew_enabled = 0;
     request.steam_enabled = 1;
     coffee_brew_status_t status = {0};
-    assert(coffee_brew_runtime_command(&request, 100, &status) ==
+    assert(coffee_brew_runtime_command(&request, 100, &status, NULL) ==
            COFFEE_BREW_RESULT_OK);
     assert(status.command_result == 0);
     assert(status.steam_override_enabled == 1);
@@ -2628,7 +2627,7 @@ static void configure_preheat_override_gains(bool enabled, float kp,
     request.config.kd = kd;
     request.preheat_enabled = enabled ? 1U : 0U;
     coffee_brew_status_t status = {0};
-    assert(coffee_brew_runtime_command(&request, 100, &status) ==
+    assert(coffee_brew_runtime_command(&request, 100, &status, NULL) ==
            COFFEE_BREW_RESULT_OK);
     assert(status.command_result == 0);
     assert(status.preheat_override_enabled == (enabled ? 1U : 0U));
@@ -2656,7 +2655,7 @@ static void start_preheat_override(void) {
     memcpy(configure.session_id, TEST_SESSION, sizeof(TEST_SESSION));
     configure.config = config();
     configure.config.e_c = 10.0f;
-    assert(coffee_brew_runtime_command(&configure, 100, &status) ==
+    assert(coffee_brew_runtime_command(&configure, 100, &status, NULL) ==
            COFFEE_BREW_RESULT_OK);
     configure_preheat_override(true);
     assert(command(COFFEE_BREW_CMD_ARM, &status) == COFFEE_BREW_RESULT_OK);
@@ -2684,7 +2683,7 @@ static void start_cold_preheat_override(void) {
     memcpy(configure.session_id, TEST_SESSION, sizeof(TEST_SESSION));
     configure.config = config();
     configure.config.e_c = 10.0f;
-    assert(coffee_brew_runtime_command(&configure, 100, &status) ==
+    assert(coffee_brew_runtime_command(&configure, 100, &status, NULL) ==
            COFFEE_BREW_RESULT_OK);
     configure_preheat_default_gains(true);
     assert(command(COFFEE_BREW_CMD_ARM, &status) == COFFEE_BREW_RESULT_OK);
@@ -2735,7 +2734,7 @@ static void test_preheat_cold_epoch_waits_for_history_then_uses_learned_model(vo
     memcpy(configure.session_id, TEST_SESSION, sizeof(TEST_SESSION));
     configure.config = config();
     configure.config.e_c = 10.0f;
-    assert(coffee_brew_runtime_command(&configure, 100, &status) ==
+    assert(coffee_brew_runtime_command(&configure, 100, &status, NULL) ==
            COFFEE_BREW_RESULT_OK);
     configure_preheat_default_gains(true);
     assert(command(COFFEE_BREW_CMD_ARM, &status) == COFFEE_BREW_RESULT_OK);
@@ -3295,7 +3294,7 @@ static void test_short_brew_button_starts_staged_path_with_heat_off(void) {
     coffee_brew_command_t disable_heat = {0};
     disable_heat.kind = COFFEE_BREW_CMD_STEAM_CONFIGURE;
     disable_heat.config = config();
-    assert(coffee_brew_runtime_command(&disable_heat, 100, &status) ==
+    assert(coffee_brew_runtime_command(&disable_heat, 100, &status, NULL) ==
            COFFEE_BREW_RESULT_OK);
 
     submit_native_brew_request_with_path_renewal();
@@ -3344,7 +3343,7 @@ static void test_disabling_brew_heat_preserves_native_path_until_stop(void) {
     request.brew_enabled = 0;
     request.steam_enabled = 0;
     coffee_brew_status_t status = {0};
-    assert(coffee_brew_runtime_command(&request, 100, &status) ==
+    assert(coffee_brew_runtime_command(&request, 100, &status, NULL) ==
            COFFEE_BREW_RESULT_OK);
     coffee_brew_runtime_status(&status);
     assert(s_release_calls == releases_before + 1U);

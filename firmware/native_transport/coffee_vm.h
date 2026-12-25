@@ -11,8 +11,8 @@ void coffee_vm_call_complete(void);
 // Register a fresh native block of the requested size while holding the
 // GIL. Release after boxing, including on an exception.
 size_t coffee_vm_reply_bytes(void);
-coffee_brew_status_t *coffee_vm_reply_register(void *block);
-void coffee_vm_reply_release(coffee_brew_status_t *reply);
+coffee_brew_reply_t *coffee_vm_reply_register(void *block);
+void coffee_vm_reply_release(coffee_brew_reply_t *reply);
 #ifndef ESP_PLATFORM
 uint32_t coffee_test_vm_pending(void);
 #endif

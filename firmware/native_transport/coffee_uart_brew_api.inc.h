@@ -12,13 +12,10 @@ static const char *brew_phase_name(uint8_t phase) {
     }
 }
 
-/* Status boxing holds the MicroPython GIL throughout, including allocations.
- * Reuse bounded diagnostic storage here rather than enlarging every command
- * and status snapshot on the Python control worker's stack. */
-static coffee_brew_revocation_t s_brew_revocation_snapshot;
-static coffee_brew_status_t s_brew_query_snapshot;
-
-static mp_obj_t brew_status_object(const coffee_brew_status_t *status) {
+static mp_obj_t brew_status_object(const coffee_brew_reply_t *reply) {
+    const coffee_brew_status_t *status = &reply->status;
+    const coffee_brew_revocation_t *revocation = &reply->revocation;
+    const uint32_t minimum = coffee_brew_runtime_stack_min_free_bytes();
     mp_obj_t result = mp_obj_new_dict(0);
     dict_store(result, MP_QSTR_output_stop_shot_id,
         mp_obj_new_str(status->output_stop_shot_id, strlen(status->output_stop_shot_id)));
@@ -40,7 +37,7 @@ static mp_obj_t brew_status_object(const coffee_brew_status_t *status) {
     dict_store(result, MP_QSTR_output_stop_scale_received_us,
         mp_obj_new_int_from_ull(status->output_stop_scale_received_us));
     dict_store(result, MP_QSTR_worker_stack_min_free_bytes,
-        mp_obj_new_int_from_uint(coffee_brew_runtime_stack_min_free_bytes()));
+        mp_obj_new_int_from_uint(minimum));
     dict_store(result, MP_QSTR_configured, mp_obj_new_bool(status->configured));
     dict_store(result, MP_QSTR_armed, mp_obj_new_bool(status->armed));
     dict_store(result, MP_QSTR_active, mp_obj_new_bool(status->engaged));
@@ -58,8 +55,6 @@ static mp_obj_t brew_status_object(const coffee_brew_status_t *status) {
         strlen(brew_phase_name(status->phase))));
     dict_store(result, MP_QSTR_reason, mp_obj_new_str(status->reason,
         strlen(status->reason)));
-    coffee_brew_runtime_revocation(&s_brew_revocation_snapshot);
-    const coffee_brew_revocation_t *revocation = &s_brew_revocation_snapshot;
     mp_obj_t last_revocation = mp_const_none;
     if (revocation->count != 0) {
         last_revocation = mp_obj_new_dict(0);
@@ -247,11 +242,11 @@ static void brew_config_from_arg(mp_obj_t object,
 
 static mp_obj_t brew_issue_command(coffee_brew_command_t *command,
                                     uint32_t timeout_ms) {
-    coffee_brew_status_t *reply = coffee_vm_reply_register(
+    coffee_brew_reply_t *reply = coffee_vm_reply_register(
         coffee_uart_binding_scratch_alloc(coffee_vm_reply_bytes()));
     binding_leave_vm();
     coffee_brew_command_result_t result = coffee_brew_runtime_command(
-        command, timeout_ms, reply);
+        command, timeout_ms, &reply->status, &reply->revocation);
     binding_return_to_vm();
     if (result == COFFEE_BREW_RESULT_BUSY) {
         coffee_vm_reply_release(reply);
@@ -435,7 +430,11 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_uart_brew_revoke_obj, 1, 3,
                                  coffee_uart_brew_revoke);
 
 static mp_obj_t coffee_uart_brew_status(void) {
-    /* This read and its boxing retain the GIL, so polling can reuse storage. */
-    coffee_brew_runtime_status(&s_brew_query_snapshot);
-    return brew_status_object(&s_brew_query_snapshot);
+    // VM-owned storage stays under the GIL, including exception cleanup.
+    // Reentrant calls during boxing must not replace the outer snapshot.
+    coffee_brew_reply_t *reply = m_new_obj(coffee_brew_reply_t);
+    coffee_brew_runtime_snapshot(&reply->status, &reply->revocation);
+    mp_obj_t result = brew_status_object(reply);
+    m_del_obj(coffee_brew_reply_t, reply);
+    return result;
 }

@@ -7,7 +7,7 @@ use crate::snapshots::{
 
 #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 use crate::snapshots::{MachineSnapshot, Snapshot};
-use crate::snapshots::{PressureStatus, PumpStatus, Status};
+use crate::snapshots::{PressureStatus, PumpStatus};
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 use crate::scale::coffee_ble_output_stop_snapshot;
@@ -19,10 +19,14 @@ unsafe extern "C" {
     safe fn brew_runtime_snapshot(out: &mut Snapshot) -> bool;
 }
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+use crate::brew::copy_status;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 use crate::brew::read::{brew_runtime_snapshot, coffee_data_plane_snapshot};
 
 unsafe extern "C" {
-    safe fn coffee_brew_runtime_status(out: &mut Status);
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+    #[link_name = "coffee_brew_runtime_status"]
+    safe fn copy_status(out: &mut crate::snapshots::Status);
     safe fn coffee_data_plane_pump_strength_status(out: &mut PumpStatus) -> bool;
     safe fn coffee_data_plane_pressure_status(out: &mut PressureStatus) -> bool;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
@@ -43,7 +47,7 @@ pub(super) unsafe extern "C" fn coffee_display_refresh(
     // synchronization. Never nest those reads under the recipe lock.
     coffee_data_plane_snapshot(Some(&mut state.machine));
     brew_runtime_snapshot(&mut state.input);
-    coffee_brew_runtime_status(&mut state.brew);
+    copy_status(&mut state.brew);
     coffee_data_plane_pump_strength_status(&mut state.pump);
     coffee_data_plane_pressure_status(&mut state.pressure);
     coffee_ble_output_stop_snapshot(&mut state.scale);

@@ -52,6 +52,7 @@ const RECORDS: &[(&str, &str)] = &[
     ("brew_revocation", "Revocation"),
     ("brew_pid_config", "Config"),
     ("brew_status", "Status"),
+    ("brew_reply", "BrewReply"),
     ("brew_last_stop", "LastStop"),
     ("brew_loading", "Loading"),
     ("brew_input", "Signals"),

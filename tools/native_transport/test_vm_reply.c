@@ -46,10 +46,29 @@ void coffee_slot_free(uint8_t *block) {
     --allocations;
     free(block);
 }
-static mp_obj_t brew_status_object(const coffee_brew_status_t *status) {
+#define m_new_obj(type) ((type *)malloc(sizeof(type)))
+#define m_del_obj(type, object) free(object)
+static unsigned queries;
+static mp_obj_t coffee_uart_brew_status(void);
+void coffee_brew_runtime_snapshot(coffee_brew_status_t *value,
+                                  coffee_brew_revocation_t *revocation) {
+    assert(gil && !coffee_test_vm_pending());
+    value->command_id = ++queries;
+    revocation->count = 40 + queries;
+}
+static mp_obj_t brew_status_object(const coffee_brew_reply_t *reply) {
+    // A finalizer can reenter a status query during Python allocation.
+    // The nested read must not replace the first command or its history.
+    if (!allocations) {
+        uint32_t id = reply->status.command_id;
+        if (id == 1) assert(coffee_uart_brew_status() == 2);
+        assert(reply->status.command_id == id && reply->revocation.count == 40 + id);
+        return id;
+    }
     assert(gil && !coffee_test_vm_pending() && allocations && active);
     if (boxing_fails) longjmp(active->frame, 1);
-    return status->command_id;
+    assert(reply->revocation.count == 35);
+    return reply->status.command_id;
 }
 #include "binding.inc"
 
@@ -62,28 +81,31 @@ static void acquire(void) {
     }
 }
 coffee_brew_command_result_t coffee_brew_runtime_command(
-        const coffee_brew_command_t *command, uint32_t timeout, coffee_brew_status_t *status) {
+        const coffee_brew_command_t *command, uint32_t timeout, coffee_brew_status_t *status,
+        coffee_brew_revocation_t *revocation) {
     assert(command && timeout == 80 && !gil && coffee_test_vm_pending() == 1);
     assert(status && allocations);
     status->command_id = 71;
+    revocation->count = 35;
     return result;
 }
 int main(void) {
+    assert(coffee_uart_brew_status() == 1 && queries == 2);
     // A caller can finish while a newer reply is still linked. Free
     // only the matching node, then let teardown retire the other one.
-    coffee_brew_status_t *a = coffee_vm_reply_register(
+    coffee_brew_reply_t *a = coffee_vm_reply_register(
         coffee_uart_binding_scratch_alloc(coffee_vm_reply_bytes()));
-    coffee_brew_status_t *b = coffee_vm_reply_register(
+    coffee_brew_reply_t *b = coffee_vm_reply_register(
         coffee_uart_binding_scratch_alloc(coffee_vm_reply_bytes()));
     assert(a != b && allocations == 2);
-    b->command_id = 37;
+    b->status.command_id = 37;
     coffee_vm_reply_release(a);
-    assert(b->command_id == 37 && allocations == 1);
+    assert(b->status.command_id == 37 && allocations == 1);
     coffee_vm_call_begin();
     assert(!coffee_machine_detach());
     assert(now == 8000000 && allocations == 1 && waits == 8 && !detaches);
     // The old reply is still writable after a timeout.
-    b->command_id = 38;
+    b->status.command_id = 38;
     finish_on_wait = true;
     assert(coffee_machine_detach());
     assert(!allocations && waits == 9 && detaches == 1);

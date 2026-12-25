@@ -1,6 +1,6 @@
 //! Native reply storage spans a command and Python result construction.
 //! No Python object, buffer view or interpreter stack address is retained.
-use crate::{snapshots::Status, vm};
+use crate::{snapshots::BrewReply, vm};
 use core::{cell::UnsafeCell, mem::MaybeUninit, ptr::NonNull};
 
 unsafe extern "C" {
@@ -33,18 +33,18 @@ extern "C" fn coffee_test_vm_pending() -> u32 {
     vm::pending()
 }
 
-// The status starts at offset zero. Another native call may still be
+// The detached reply starts at offset zero. Another native call may still be
 // writing it while a thread with the GIL links or unlinks an unrelated
 // reply. Never form a reference to the entire node or its payload.
 #[repr(C)]
 struct Reply {
-    status: MaybeUninit<Status>,
+    payload: MaybeUninit<BrewReply>,
     next: Option<NonNull<Reply>>,
 }
 
 struct Registry(UnsafeCell<Option<NonNull<Reply>>>);
 // SAFETY: the GIL serializes the head and all next pointers. Native calls
-// own only the status field. Bulk retirement additionally requires zero
+// own only the payload field. Bulk retirement additionally requires zero
 // pending native calls and a VM that cannot resume its old threads.
 unsafe impl Sync for Registry {}
 static REPLIES: Registry = Registry(UnsafeCell::new(None));
@@ -57,7 +57,9 @@ extern "C" fn coffee_vm_reply_bytes() -> usize {
 // SAFETY: caller holds the GIL and transfers one aligned native heap block
 // of coffee_vm_reply_bytes(). Ownership lasts through release or reset.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_vm_reply_register(block: NonNull<u8>) -> NonNull<MaybeUninit<Status>> {
+unsafe extern "C" fn coffee_vm_reply_register(
+    block: NonNull<u8>,
+) -> NonNull<MaybeUninit<BrewReply>> {
     let node = block.cast::<Reply>();
     unsafe {
         (*node.as_ptr()).next = REPLIES.0.get().replace(Some(node));
@@ -68,12 +70,12 @@ unsafe extern "C" fn coffee_vm_reply_register(block: NonNull<u8>) -> NonNull<May
 // SAFETY: caller holds the GIL and has finished using this reply. Use
 // the registered pointer for deallocation, never an unknown argument.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_vm_reply_release(status: NonNull<MaybeUninit<Status>>) {
+unsafe extern "C" fn coffee_vm_reply_release(payload: NonNull<MaybeUninit<BrewReply>>) {
     let mut link = REPLIES.0.get();
     unsafe {
         while let Some(node) = *link {
             let next = &raw mut (*node.as_ptr()).next;
-            if node == status.cast() {
+            if node == payload.cast() {
                 *link = *next;
                 coffee_slot_free(node.cast());
                 return;

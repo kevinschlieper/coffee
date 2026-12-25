@@ -42,9 +42,9 @@ static void test_worker_start_and_delayed_arm(void) {
     // must not run a control turn to satisfy this producer.
     coffee_brew_command_t reset = {.kind = COFFEE_BREW_CMD_RESET};
     const uint32_t previous = status.command_id;
-    assert(coffee_brew_runtime_command(&reset, 0, &status) == COFFEE_BREW_RESULT_TIMEOUT);
+    assert(coffee_brew_runtime_command(&reset, 0, &status, NULL) == COFFEE_BREW_RESULT_TIMEOUT);
     assert(status.command_id == previous && status.management_busy && status.armed);
-    assert(coffee_brew_runtime_command(&reset, 0, NULL) == COFFEE_BREW_RESULT_BUSY);
+    assert(coffee_brew_runtime_command(&reset, 0, NULL, NULL) == COFFEE_BREW_RESULT_BUSY);
     coffee_brew_runtime_host_test_task_once();
     coffee_brew_runtime_status(&status);
     assert(status.command_id != previous && !status.management_busy && !status.armed);

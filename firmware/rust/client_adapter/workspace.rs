@@ -33,6 +33,7 @@ unsafe extern "C" {
         input: &crate::snapshots::Command,
         wait_ms: u32,
         status: *mut c_void,
+        revoked: *mut c_void,
     ) -> u32;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     #[link_name = "coffee_data_plane_start"]
@@ -86,7 +87,9 @@ pub(crate) fn stop(code: u8) -> u32 {
 #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 pub(crate) fn submit_reset(input: &crate::snapshots::Command, wait_ms: u32) -> u32 {
     // The standalone workspace witness supplies a synchronous brew endpoint.
-    unsafe { coffee_brew_runtime_command(input, wait_ms, core::ptr::null_mut()) }
+    unsafe {
+        coffee_brew_runtime_command(input, wait_ms, core::ptr::null_mut(), core::ptr::null_mut())
+    }
 }
 
 #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]

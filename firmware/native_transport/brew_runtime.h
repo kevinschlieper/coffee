@@ -134,6 +134,13 @@ typedef struct {
     coffee_brew_last_stop_t last_stop;
 } coffee_brew_status_t;
 
+// Per-call storage. Rust takes one mailbox snapshot before the GIL
+// handoff or boxing. Neither record contains a managed pointer.
+typedef struct {
+    coffee_brew_status_t status;
+    coffee_brew_revocation_t revocation;
+} coffee_brew_reply_t;
+
 typedef enum {
     COFFEE_BREW_RESULT_OK = 0,
     COFFEE_BREW_RESULT_BUSY = 1,
@@ -150,9 +157,13 @@ bool coffee_brew_runtime_start(bool *task_create_failed);
 #endif
 coffee_brew_command_result_t coffee_brew_runtime_command(
     const coffee_brew_command_t *command, uint32_t timeout_ms,
-    coffee_brew_status_t *status);
+    coffee_brew_status_t *status, coffee_brew_revocation_t *revocation);
+void coffee_brew_runtime_snapshot(coffee_brew_status_t *status,
+                                  coffee_brew_revocation_t *revocation);
+#ifndef ESP_PLATFORM
 void coffee_brew_runtime_status(coffee_brew_status_t *status);
 void coffee_brew_runtime_revocation(coffee_brew_revocation_t *revocation);
+#endif
 void coffee_brew_runtime_revoke(const char *session_id, const char *reason,
                                 const char *source);
 uint32_t coffee_brew_runtime_epoch(void);

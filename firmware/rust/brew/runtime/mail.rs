@@ -69,7 +69,7 @@ fn wait(id: u32, mut remaining: u32) -> ResultCode {
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) fn submit_reset(request: &Command, timeout: u32) -> u32 {
-    command(request, timeout, None) as u32
+    command(request, timeout, None, None) as u32
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
@@ -86,6 +86,7 @@ pub(super) fn command(
     input: &Command,
     timeout: u32,
     status: Option<&mut MaybeUninit<Status>>,
+    revoked: Option<&mut MaybeUninit<Revocation>>,
 ) -> ResultCode {
     if !port::has_task() {
         return ResultCode::Unavailable;
@@ -98,7 +99,7 @@ pub(super) fn command(
         ResultCode::Busy
     } else {
         let result = wait(id, timeout);
-        port::coffee_brew_runtime_status(status);
+        port::coffee_brew_runtime_snapshot(status, revoked);
         result
     };
     port::unlock();

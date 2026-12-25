@@ -83,9 +83,10 @@ extern "C" fn coffee_brew_runtime_command(
     input: Option<&Command>,
     timeout: u32,
     status: Option<&mut MaybeUninit<Status>>,
+    revoked: Option<&mut MaybeUninit<Revocation>>,
 ) -> mail::ResultCode {
     match input {
-        Some(command) => mail::command(command, timeout, status),
+        Some(command) => mail::command(command, timeout, status, revoked),
         None => mail::ResultCode::Unavailable,
     }
 }
@@ -163,6 +164,7 @@ pub(super) fn receipt(id: u32) -> i32 {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+#[inline(never)]
 pub(crate) fn copy_status(out: &mut Status) {
     locked(|state| {
         *out = state.status;
@@ -170,21 +172,36 @@ pub(crate) fn copy_status(out: &mut Status) {
     });
 }
 
+// Detach both parts before any VM allocation can run a finalizer or
+// another client can revoke the session while this caller waits for the GIL.
 #[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_brew_runtime_status(out: Option<&mut MaybeUninit<Status>>) {
-    if let Some(out) = out {
-        locked(|state| {
-            out.write(state.status).management_busy = busy() as u8;
-        });
+pub(super) extern "C" fn coffee_brew_runtime_snapshot(
+    status: Option<&mut MaybeUninit<Status>>,
+    revoked: Option<&mut MaybeUninit<Revocation>>,
+) {
+    if status.is_none() && revoked.is_none() {
+        return;
     }
+    locked(|state| {
+        if let Some(out) = status {
+            out.write(state.status).management_busy = busy() as u8;
+        }
+        if let Some(out) = revoked {
+            out.write(state.revoked);
+        }
+    })
 }
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_brew_runtime_status(out: Option<&mut MaybeUninit<Status>>) {
+    coffee_brew_runtime_snapshot(out, None)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_brew_runtime_revocation(out: Option<&mut MaybeUninit<Revocation>>) {
-    if let Some(out) = out {
-        locked(|state| {
-            out.write(state.revoked);
-        });
-    }
+    coffee_brew_runtime_snapshot(None, out)
 }
 
 pub(super) fn cancel(record: &Revocation) -> bool {

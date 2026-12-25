@@ -245,7 +245,9 @@ void coffee_brew_runtime_revoke(const char *id, const char *reason, const char *
     revokes++;
 }
 coffee_brew_command_result_t coffee_brew_runtime_command(
-        const coffee_brew_command_t *command, uint32_t wait, coffee_brew_status_t *status) {
+        const coffee_brew_command_t *command, uint32_t wait, coffee_brew_status_t *status,
+        coffee_brew_revocation_t *revocation) {
+    assert(!revocation);
     assert(command->kind == COFFEE_BREW_CMD_RESET && wait == COFFEE_BREW_COMMAND_WAIT_MS && !status);
     assert(!locked && !generated_command_running());
     resets++;
@@ -376,9 +378,8 @@ static void change_client(void) {
     assert(!coffee_identity_matches_locked(first));
     assert(!active_run());
 #ifdef COFFEE_SHOT_REPLAY
-    coffee_brew_runtime_status(&status);
     coffee_brew_revocation_t revoked;
-    coffee_brew_runtime_revocation(&revoked);
+    coffee_brew_runtime_snapshot(&status, &revoked);
     assert(revoked.count == 1 && revoked.epoch == epoch &&
            !strcmp(revoked.session_id, "old") && !strcmp(revoked.reason, "runtime_soft_reset"));
     assert(coffee_brew_runtime_epoch() == epoch + 1);
@@ -415,7 +416,7 @@ int replay_client_handoff(void) {
     coffee_brew_command_t configure = { .kind = COFFEE_BREW_CMD_CONFIGURE };
     configure.config.target_temperature_c = 93.0f;
     coffee_brew_status_t status;
-    assert(coffee_brew_runtime_command(&configure, COFFEE_BREW_COMMAND_WAIT_MS, &status)
+    assert(coffee_brew_runtime_command(&configure, COFFEE_BREW_COMMAND_WAIT_MS, &status, NULL)
            == COFFEE_BREW_RESULT_OK);
     assert(status.configured && !status.armed && status.command_id);
     const uint32_t configured = status.command_id;
@@ -540,7 +541,10 @@ int main(void) {
     const coffee_brew_command_t arm = {
         .kind = COFFEE_BREW_CMD_ARM, .owner_id = COFFEE_BREW_OWNER_ID, .session_id = "old",
     };
-    const int result = coffee_brew_runtime_command(&arm, COFFEE_BREW_COMMAND_WAIT_MS, &status);
+    coffee_brew_revocation_t at_arm = {.count = UINT32_MAX};
+    const int result = coffee_brew_runtime_command(&arm, COFFEE_BREW_COMMAND_WAIT_MS,
+                                                  &status, &at_arm);
+    assert(at_arm.count == 0);
     if (result) fprintf(stderr, "arm result=%d command=%d reason=%s\n", result, status.command_result, status.reason);
     assert(result == COFFEE_BREW_RESULT_OK);
     assert(status.armed && status.command_id != configured);
@@ -570,6 +574,11 @@ int main(void) {
     pending.epoch = epoch;
 #endif
     transfer_frame(0, original, sizeof(original), now, change_client);
+#ifdef COFFEE_SHOT_REPLAY
+    // The arm reply can be boxed after the old session has been revoked.
+    // It must still be the original pair from before the mid-frame reset.
+    assert(status.command_id == armed && status.armed && at_arm.count == 0);
+#endif
     assert(coffee_machine_attach(second, profile) == MACHINE_ATTACHED);
     assert(active_run() == 7 && current_run().capture_sequence_cutoff == boundary && generated_command_running());
     assert(coffee_control_close(&core, "old") == COFFEE_CONTROL_ERR_SESSION);
