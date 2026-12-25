@@ -547,6 +547,8 @@ def verify(rust):
             *CONTROL.items(),
             *PUMP_CLIENTS.items(),
             ("coffee_data_plane_stop_learning_status", {"coffee_slot_lock"}),
+            ("coffee_data_plane_snapshot", {"coffee_brew_enter", "coffee_brew_leave", "coffee_brew_tick"}),
+            ("coffee_data_plane_stop_learning_completion", {"coffee_brew_enter", "coffee_brew_leave"}),
             ("coffee_data_plane_machine_events", {"coffee_slot_lock"}),
             ("coffee_data_plane_pressure_status", {"coffee_slot_lock", "coffee_slot_clock"}),
             ("coffee_data_plane_start_error", {"coffee_slot_lock"}),
@@ -556,7 +558,7 @@ def verify(rust):
             ("coffee_data_plane_control_owner_wake", {"coffee_wake_ready", "coffee_wake_give"}),
             ("coffee_data_plane_control_owner_wake_ui", {"coffee_wake_ready", "coffee_wake_give"}),
             ("coffee_data_plane_control_owner_wake_for_scale",
-             {"coffee_wake_phase", "coffee_wake_ready", "coffee_wake_give"}),
+             {"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_ready", "coffee_wake_give"}),
             ("coffee_data_plane_status", {"coffee_history_lock", "coffee_slot_lock", "coffee_slot_clock",
                                          "coffee_status_shots", "coffee_status_telemetry"}),
             ("coffee_data_plane_log_files", {"coffee_slot_lock"}),
@@ -666,7 +668,8 @@ def verify(rust):
              "coffee_signal_give", "coffee::transport::receipt_adapter::publish_routes", "coffee::pump::state::commands::release"})):
         callers = reachable([roots[name]["address"]])
         required = actions | {"coffee_uart_lock_state", "coffee_workspace_booted",
-                              "coffee_workspace_bind", "coffee::brew::stop::invalidate"}
+                              "coffee_workspace_firmware", "coffee_workspace_transport",
+                              "coffee::identity_adapter::bind", "coffee::brew::stop::invalidate"}
         if missing := required - {graph[pc]["name"] for pc in callers}:
             raise ValueError(f"missing workspace calls from {name}: {sorted(missing)}")
     for entry, required in (
@@ -978,7 +981,8 @@ def verify(rust):
     publish = [pc for pc in manager if graph[pc]["name"] == "coffee::scale::publication::publish"]
     if len(publish) != 1 or "coffee_scale_tare_enter" not in {graph[pc]["name"] for pc in manager}:
         raise ValueError("unverified scale sample or tare observation")
-    required = {"coffee_scale_lifecycle_enter", "coffee_scale_leave", "coffee_wake_ready", "coffee_wake_phase",
+    required = {"coffee_scale_lifecycle_enter", "coffee_scale_leave", "coffee_wake_ready",
+                "coffee::wake_adapter::native::coffee_wake_phase", "coffee_brew_enter", "coffee_brew_leave",
                 "coffee_wake_give", "coffee_data_plane_control_owner_wake_for_scale"}
     if missing := required - {graph[pc]["name"] for pc in reachable(publish)}:
         raise ValueError(f"missing scale publication calls to {sorted(missing)}")
@@ -992,7 +996,7 @@ def verify(rust):
         send = "coffee_telemetry_offer"
         drivers = {send, "coffee_slot_lock"}
         if sensor == "scale":
-            drivers.update({"coffee_wake_phase", "coffee_wake_ready", "coffee_wake_give"})
+            drivers.update({"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_ready", "coffee_wake_give"})
             if roots["coffee_data_plane_control_owner_wake_for_scale"]["address"] not in reachable(entries):
                 raise ValueError("missing scale wake after sensor admission")
         calls = reachable(entries)
@@ -1043,7 +1047,7 @@ def verify(rust):
                 "coffee_display_querying_here", "coffee_display_utc", "coffee_display_next",
                 "coffee_display_model_init", "coffee_display_wall",
                 "coffee_panel_sound_locked", "coffee_display_refresh", "coffee_data_plane_snapshot",
-                "coffee_data_plane_brew_runtime_snapshot", "coffee_brew_runtime_status",
+                "coffee::brew::observation_adapter::read::brew_runtime_snapshot", "coffee_brew_runtime_status",
                 "coffee_data_plane_pump_strength_status", "coffee_data_plane_pressure_status",
                 "coffee_ble_output_stop_snapshot",
                 "coffee_display_compose", "coffee_display_primitive", "coffee_display_paint",
