@@ -1300,7 +1300,6 @@ static uint32_t uxTaskGetStackHighWaterMark(void *task) {
     assert(!task);
     return remaining[current_direction];
 }
-static void worker_finish(unsigned) {}
 static coffee_control_core_t control;
 static uint32_t prime = 0;
 static void lock_routes(bool enter) {
@@ -1440,7 +1439,9 @@ static int duplicate(unsigned, uint8_t, coffee_uart_transfer_t *) {
 static int reenter(unsigned direction, uint8_t op, coffee_uart_transfer_t *transfer) {
     if (op == COFFEE_WORKER_IO_TAKE) {
         coffee_test_uart_worker(direction, duplicate, frame_port,tx_io);
+        return worker_take_lease(direction);
     }
+    if (op == COFFEE_WORKER_IO_FINISH) return 1;
     // This small driver test supplies a finite schedule and no workspace.
     if (op == COFFEE_WORKER_IO_START) {
         state_lock();

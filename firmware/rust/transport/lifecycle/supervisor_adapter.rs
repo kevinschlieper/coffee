@@ -19,12 +19,18 @@ unsafe extern "C" {
     safe fn coffee_uart_supervisor_io(op: u8, port: u32, timeout_ms: u32) -> i32;
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+fn driver(op: u8, port: u32, ms: u32) -> i32 {
+    lease_adapter::supervisor(op, port, ms)
+        .unwrap_or_else(|| coffee_uart_supervisor_io(op, port, ms))
+}
+
 impl Board<'_> {
     pub(super) fn io(&self, op: u8, port: u32, ms: u32) -> i32 {
         #[cfg(not(target_arch = "xtensa"))]
         return (self.service)(op, port, ms, None);
         #[cfg(target_arch = "xtensa")]
-        coffee_uart_supervisor_io(op, port, ms)
+        driver(op, port, ms)
     }
 
     pub(super) fn publish(&self, view: &Lifecycle) {
@@ -41,7 +47,7 @@ extern "C" fn board_service(op: u8, port: u32, ms: u32, view: Option<&Lifecycle>
         crate::transport::run_adapter::publish(view);
         return OK;
     }
-    coffee_uart_supervisor_io(op, port, ms)
+    driver(op, port, ms)
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]

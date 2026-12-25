@@ -63,28 +63,11 @@ int coffee_uart_frame_io(unsigned direction, uint8_t operation,
     }
 }
 
-static void worker_finish(unsigned direction) {
-    SemaphoreHandle_t done = coffee_uart.worker_done[direction];
-    if (done != NULL) {
-        xSemaphoreGive(done);
-    }
-}
-
-static bool worker_take_lease(unsigned direction) {
-    // The two semaphores and worker task are boot-lifetime objects. All
-    // session queues are initialized before the supervisor grants a lease.
-    while (xSemaphoreTake(coffee_uart.worker_start[direction], portMAX_DELAY)
-           != pdTRUE) {}
-    return true;
-}
-
 // The only entry from the receive task. Queue handles stay in their IDF
 // adapter and may be used only between a start grant and completion.
 int coffee_uart_worker_io(unsigned direction, uint8_t operation,
                           coffee_uart_transfer_t *transfer) {
     switch (operation) {
-    case COFFEE_WORKER_IO_TAKE:
-        return worker_take_lease(direction);
     case COFFEE_WORKER_IO_SAMPLE:
         // IDF reports the minimum unused bytes on this task's stack.
         return (int)uxTaskGetStackHighWaterMark(NULL);
@@ -107,9 +90,6 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
         if (count > 0) transfer->time_us = (uint64_t)esp_timer_get_time();
         return count;
     }
-    case COFFEE_WORKER_IO_FINISH:
-        worker_finish(direction);
-        return 1;
     default:
         return 0;
     }

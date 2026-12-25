@@ -196,6 +196,7 @@ DIRECT_IMPORTS = {
     "coffee_workspace_firmware", "coffee_workspace_transport",
     "coffee_brew_spawn", "coffee_brew_create_mutex", "coffee_brew_delete_mutex", "coffee_uart_clear_bits",
     "coffee_brew_stack_free", "coffee_brew_try_lock", "coffee_brew_unlock", "coffee_brew_pause",
+    "coffee_uart_binary", "coffee_uart_drop_binary", "coffee_uart_give", "coffee_uart_take", "idf_create_worker",
     "coffee_uart_command_io", "coffee_uart_tx_io", "coffee_uart_worker_io", "coffee_uart_frame_io", "coffee_uart_supervisor_io", "coffee_uart_lock_state",
     "coffee_uart_pending_rx", "coffee_uart_pop_command",
     "coffee_telemetry_depth",

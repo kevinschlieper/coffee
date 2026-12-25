@@ -96,8 +96,6 @@ typedef struct {
     QueueHandle_t events[COFFEE_TRANSPORT_PORTS];
     QueueHandle_t command_queues[COFFEE_TRANSPORT_PORTS];
     QueueSetHandle_t worker_queue_sets[COFFEE_TRANSPORT_PORTS];
-    SemaphoreHandle_t worker_done[COFFEE_TRANSPORT_PORTS];
-    SemaphoreHandle_t worker_start[COFFEE_TRANSPORT_PORTS];
     portMUX_TYPE state_mux;
     portMUX_TYPE capture_mux;
 } coffee_uart_state_t;

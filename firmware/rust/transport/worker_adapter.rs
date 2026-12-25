@@ -124,18 +124,17 @@ fn run_flags() -> u8 {
 impl Endpoint {
     #[inline(always)]
     pub(super) fn io(&self, op: u8, transfer: &mut UartTransfer) -> i32 {
-        // The combined replay and board read the same live run. On the
-        // host, STOP also marks the end of one finite stream of input.
+        #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+        match op {
+            TAKE => return i32::from(super::lifecycle::lease_adapter::start(self.port())),
+            FINISH => return i32::from(super::lifecycle::lease_adapter::finish(self.port())),
+            _ => {}
+        }
         #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
         match op {
             WAIT_START => return i32::from(super::lifecycle::events::wait_start()),
             START => return i32::from(run_flags()),
-            STOP => {
-                let stopping = run_flags() & STOPPING != 0;
-                #[cfg(not(target_arch = "xtensa"))]
-                let stopping = stopping || (self.service)(self.direction, STOP, transfer) != 0;
-                return i32::from(stopping);
-            }
+            STOP => return i32::from(run_flags() & STOPPING != 0),
             RUNNING => return i32::from(crate::client_adapter::workspace::running()),
             TX_FAULT => {
                 crate::client::workspace::stop_workers(transfer.fault);

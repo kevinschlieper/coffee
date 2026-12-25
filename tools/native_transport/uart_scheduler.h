@@ -6,6 +6,56 @@ static unsigned granted, started;
 static bool cancel_grant;
 static replay_task_t supervisor;
 
+// Run the two production workers from creation until the supervisor
+// joins its final lease. Only one simulated task runs between waits.
+enum wire_phase { LEASE_WAIT = 1, WIRE_WAIT, WIRE_INTERRUPT };
+static replay_task_t workers[2];
+static void run_first_worker(void);
+static void run_second_worker(void);
+static bool gates[4];
+static unsigned allocated, joins;
+void *coffee_uart_binary(void) {
+    assert(!locked && allocated < 4);
+    return &gates[allocated++];
+}
+void coffee_uart_drop_binary(void *gate) { (void)gate; abort(); }
+bool idf_create_worker(unsigned port) {
+    assert(!locked && port < 2 && allocated == 2 * port + 2);
+    // Preempt the supervisor before task creation returns.
+    replay_start(&workers[port], port ? run_second_worker : run_first_worker, LEASE_WAIT);
+    return true;
+}
+bool coffee_uart_give(void *handle) {
+    bool *gate = handle;
+    assert(!locked && gate >= gates && gate < gates + allocated && !*gate);
+    *gate = true;
+    if ((gate - gates) % 2 == 0) {
+        ++granted;
+        if (cancel_grant && granted == 2) {
+            cancel_grant = false;
+            coffee_uart_stop_workers(0);
+        }
+    }
+    return true;
+}
+bool coffee_uart_take(void *handle, uint32_t ms) {
+    bool *gate = handle;
+    assert(!locked && gate >= gates && gate < gates + allocated);
+    replay_task_t *task = &workers[(gate - gates) / 2];
+    if ((gate - gates) % 2 == 0) {
+        assert(ms == UINT32_MAX);
+        if (!*gate && !replay_park(task, LEASE_WAIT)) return false;
+    } else {
+        assert(ms == 2500 && !*gate);
+        // Deliver the stop even if this direction never saw any bytes.
+        replay_step(task, LEASE_WAIT);
+        ++joins;
+    }
+    assert(*gate);
+    *gate = false;
+    return true;
+}
+
 // Only replace the event group. Rust chooses the bits and whether they
 // are consumed. A replay step supplies the asynchronous owner fault.
 static uint32_t latched;
@@ -69,13 +119,6 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
         latched = 0;
         break;
 #endif
-    case COFFEE_PAIR_GRANT_WORKER:
-        ++granted;
-        if (cancel_grant && granted == 2) {
-            cancel_grant = false;
-            coffee_uart_stop_workers(0);
-        }
-        break;
     case COFFEE_PAIR_ALLOC_COMMANDS:
         assert(!coffee_uart.command_queues[port]);
         coffee_uart.command_queues[port] = &core;
@@ -127,6 +170,8 @@ static void run_supervisor(void) {
 
 void replay_supervisor_end(void) {
     replay_stop(&supervisor);
+    assert(joins == granted && allocated == 4);
+    for (unsigned port = 0; port < 2; ++port) replay_stop(&workers[port]);
     coffee_lifecycle_t last;
     state_lock();
     coffee_uart_lifecycle_locked(&last);

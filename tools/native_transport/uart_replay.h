@@ -1,12 +1,11 @@
 #pragma once
-// Simulate the port driver and a finite lease. Rust owns byte parsing,
+// Simulate only the port driver. Rust owns byte parsing,
 // reauthorization, forwarding, accounting and command settlement.
 static struct {
     const uint8_t *bytes;
     size_t count, read, sent;
-    bool started, done;
     uint64_t clock;
-    void (*interrupt)(void);
+    bool interrupt;
 } wire;
 
 static int wire_frame(unsigned direction, uint8_t op, coffee_uart_access_t *access) {
@@ -62,27 +61,34 @@ static int wire_queue(unsigned direction, uint8_t op, coffee_uart_transfer_t *tr
     switch (op) {
     case COFFEE_WORKER_IO_ENTER: state_lock(); return 1;
     case COFFEE_WORKER_IO_LEAVE: state_unlock(); return 1;
-    case COFFEE_WORKER_IO_TAKE:
-        assert(!wire.started || wire.done);
-        wire.started = true;
-        return !wire.done;
     case COFFEE_WORKER_IO_START:
         state_lock();
         const int flags = coffee_uart_run_flags_locked();
         state_unlock();
         return flags;
     case COFFEE_WORKER_IO_SAMPLE: return 1;
-    case COFFEE_WORKER_IO_STOP: return wire.read == wire.count;
-    case COFFEE_WORKER_IO_WAIT: return COFFEE_WORKER_IO_DATA;
+    case COFFEE_WORKER_IO_STOP: {
+        state_lock();
+        const int flags = coffee_uart_run_flags_locked();
+        state_unlock();
+        return (flags & COFFEE_WORKER_IO_STOPPING) != 0;
+    }
+    case COFFEE_WORKER_IO_WAIT:
+        if (!wire.bytes || wire.read == wire.count) {
+            assert(replay_park(&workers[direction], WIRE_WAIT));
+        }
+        return wire.bytes ? COFFEE_WORKER_IO_DATA : COFFEE_WORKER_IO_IDLE;
     case COFFEE_WORKER_IO_POLL: return COFFEE_WORKER_IO_IDLE;
     case COFFEE_WORKER_IO_READ: {
         size_t n = wire.count - wire.read;
+        if (!n) return 0;
         if (wire.interrupt) {
             if (!wire.read) {
                 n = 2;
             } else {
                 assert(wire.read == 2 && !wire.sent && !control_held && !locked);
-                wire.interrupt();
+                assert(replay_park(&workers[direction], WIRE_INTERRUPT));
+                wire.interrupt = false;
                 wire.clock += 200;
             }
         }
@@ -92,9 +98,15 @@ static int wire_queue(unsigned direction, uint8_t op, coffee_uart_transfer_t *tr
         wire.read += n;
         return (int)n;
     }
-    case COFFEE_WORKER_IO_FINISH: wire.done = true; return 1;
     default: abort();
     }
+}
+
+static void run_first_worker(void) {
+    coffee_test_uart_worker(0, wire_queue, wire_frame, wire_tx);
+}
+static void run_second_worker(void) {
+    coffee_test_uart_worker(1, wire_queue, wire_frame, wire_tx);
 }
 
 static void transfer_frame(unsigned dir, const uint8_t *bytes, size_t count, uint64_t at,
@@ -103,9 +115,14 @@ static void transfer_frame(unsigned dir, const uint8_t *bytes, size_t count, uin
     wire.bytes = bytes;
     wire.count = count;
     wire.clock = at;
-    wire.interrupt = interrupt;
-    coffee_test_uart_worker(dir,wire_queue,wire_frame,wire_tx);
-    assert(wire.done && wire.sent == count && !tx_held[0] && !tx_held[1] && !control_held && !locked);
+    wire.interrupt = interrupt != NULL;
+    if (interrupt) {
+        replay_step(&workers[dir], WIRE_INTERRUPT);
+        // Act from the client thread while the worker is in the driver.
+        interrupt();
+    }
+    replay_step(&workers[dir], WIRE_WAIT);
+    assert(wire.sent == count && !tx_held[0] && !tx_held[1] && !control_held && !locked);
     wire.bytes = NULL;
 }
 #ifdef COFFEE_SHOT_REPLAY

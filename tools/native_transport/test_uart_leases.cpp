@@ -19,9 +19,8 @@ static int created, deleted, alloc, attempt, retries, teardown;
 static bool grants[12], cancel, granted;
 static int flags, waits, samples;
 static int finishes, reads, errors;
-static struct {
-    SemaphoreHandle_t worker_start[2], worker_done[2];
-} coffee_uart;
+static SemaphoreHandle_t starts[2], completions[2];
+constexpr int portMAX_DELAY = -1;
 
 static int pdMS_TO_TICKS(unsigned ms) { return ms; }
 static SemaphoreHandle_t xSemaphoreCreateBinary() {
@@ -30,32 +29,52 @@ static SemaphoreHandle_t xSemaphoreCreateBinary() {
     if (attempt == 0 || (attempt == 1 && alloc == 3)) return nullptr;
     return &grants[alloc];
 }
-static void vSemaphoreDelete(SemaphoreHandle_t) { ++deleted; }
-static bool xSemaphoreGive(SemaphoreHandle_t sem) {
-    assert(sem);
-    if (attempt == 3 && sem == coffee_uart.worker_start[1]) return false;
-    if (*sem) return false;
-    *sem = true;
-    return true;
+static void vSemaphoreDelete(SemaphoreHandle_t gate) {
+    assert(gate && !*gate);
+    ++deleted;
 }
-static bool xSemaphoreTake(SemaphoreHandle_t sem, int) {
+static bool xSemaphoreTake(SemaphoreHandle_t sem, int timeout) {
     assert(sem);
+    if (sem == completions[1]) assert(granted && timeout == 2500);
+    if (sem == starts[1]) assert(timeout == portMAX_DELAY);
     if (!*sem) return false;
     *sem = false;
+    return true;
+}
+static bool xSemaphoreGive(SemaphoreHandle_t sem) {
+    assert(sem && !*sem);
+    if (sem == starts[0]) {
+        // The partner has already parked by the time the owner stops.
+        assert(!*completions[0]);
+        *completions[0] = true;
+        return true;
+    }
+    if (sem == starts[1]) {
+        if (attempt == 3) return false;
+        granted = true;
+    } else {
+        assert(sem == completions[1] && granted);
+        ++finishes;
+    }
+    *sem = true;
     return true;
 }
 static void coffee_uart_worker_task(void *) {}
 static int xTaskCreatePinnedToCoreWithCaps(void (*)(void *), const char *,
         int, void *arg, int, void **out, int, int) {
     const auto port = reinterpret_cast<uintptr_t>(arg);
-    assert(port < 2 && coffee_uart.worker_start[port] && coffee_uart.worker_done[port]);
-    assert(!*coffee_uart.worker_start[port] && !*coffee_uart.worker_done[port]);
+    assert(port < 2 && !starts[port] && !completions[port] && !granted);
     if (++created == 1) return 0;
+    starts[port] = &grants[alloc - 1];
+    completions[port] = &grants[alloc];
+    assert(!*starts[port] && !*completions[port]);
     *out = &created;
     return pdPASS;
 }
 
+extern "C" {
 #include "coffee_uart_lease.inc.h"
+}
 
 static coffee_control_core_t core;
 static unsigned restored;
@@ -84,8 +103,6 @@ int32_t coffee_capture_read_pref(const char *space, uint8_t *enabled) {
 static int service(unsigned dir, uint8_t op, coffee_uart_transfer_t *transfer) {
     assert(dir == 1);
     switch (op) {
-    case COFFEE_WORKER_IO_TAKE:
-        return xSemaphoreTake(coffee_uart.worker_start[dir], 0);
     case COFFEE_WORKER_IO_START: return flags;
     case COFFEE_WORKER_IO_WAIT_START:
         ++waits;
@@ -103,9 +120,6 @@ static int service(unsigned dir, uint8_t op, coffee_uart_transfer_t *transfer) {
         assert(transfer->fault == COFFEE_ERR_TX_IO); ++errors; return 1;
     case COFFEE_WORKER_IO_ENTER:
     case COFFEE_WORKER_IO_LEAVE: return 1;
-    case COFFEE_WORKER_IO_FINISH:
-        ++finishes;
-        return xSemaphoreGive(coffee_uart.worker_done[dir]);
     default: assert(false); return 0;
     }
 }
@@ -147,7 +161,7 @@ extern "C" bool coffee_uart_pop_command(unsigned, uint32_t *) {
 extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg) {
     assert(!state_locked);
     assert(reserved == COFFEE_PORT_MASK && launches == 2);
-    auto &u = coffee_uart;
+    (void)arg;
     switch (op) {
     case COFFEE_PAIR_RESET:
         granted = false;
@@ -158,24 +172,6 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
             attempt == 8 ? COFFEE_WORKER_IO_COMMITTED | COFFEE_WORKER_IO_STOPPING : 0;
         return 0;
     case COFFEE_PAIR_TAKE_EVENT: return -1;
-    case COFFEE_PAIR_ALLOC_START: case COFFEE_PAIR_ALLOC_DONE:
-    case COFFEE_PAIR_FREE_START: case COFFEE_PAIR_FREE_DONE:
-    case COFFEE_PAIR_SPAWN_WORKER:
-        assert(!granted);
-        return uart_lease_io(op, port, arg);
-    case COFFEE_PAIR_GRANT_WORKER: {
-        const int result = uart_lease_io(op, port, arg);
-        if (!result && port == 0) {
-            // The partner has already parked by the time the owner stops.
-            assert(xSemaphoreTake(u.worker_start[0], 0));
-            assert(xSemaphoreGive(u.worker_done[0]));
-        }
-        if (!result && port == 1) granted = true;
-        return result;
-    }
-    case COFFEE_PAIR_JOIN_WORKER:
-        if (port == 1) assert(granted);
-        return uart_lease_io(op, port, arg);
     case COFFEE_PAIR_WAIT_OWNER:
         assert(published().state == COFFEE_STATE_RUNNING && published().worker_mask == 3);
         // A second boot request cannot touch an active pair.
@@ -189,18 +185,18 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
         assert(published().state == COFFEE_STATE_FAULT);
         assert(published().worker_mask == 2 && published().installed_mask == 3);
         assert((attempt == 4 || attempt == 7) && granted);
-        assert(teardown == 2 * attempt && *u.worker_start[1]);
+        assert(teardown == 2 * attempt && *starts[1]);
         ++retries;
         coffee_test_uart_worker(1, service, frame, no_tx);
         return 0;
     case COFFEE_PAIR_DELETE_DRIVER:
-        if (u.worker_start[port]) assert(!*u.worker_start[port] && !*u.worker_done[port]);
+        if (starts[port]) assert(!*starts[port] && !*completions[port]);
         ++teardown;
         return 0;
     case COFFEE_PAIR_WAIT_RETRY:
         assert(teardown == 2 * (attempt + 1));
         if (attempt < 3) {
-            assert(!u.worker_start[0] && !u.worker_done[0]);
+            assert(!starts[0] && !completions[0]);
             assert(deleted == (attempt == 0 ? 0 : attempt == 1 ? 1 : 3));
         } else {
             assert(created == 3 && deleted == 3 && alloc == 9);

@@ -1215,7 +1215,8 @@ def verify(rust):
                 "coffee_uart_clear_bits", "coffee_uart_wait_bits", "coffee_uart_set_bits",
                 "coffee::transport::run_adapter::publish", "coffee_uart_lock_state",
                 "coffee_uart_pending_rx", "coffee_uart_pop_command", "uart_flush_input",
-                "uart_lease_io", "idf_create_worker", "coffee::client::workspace::commit",
+                "coffee_uart_binary", "coffee_uart_drop_binary", "coffee_uart_give", "coffee_uart_take",
+                "idf_create_worker", "coffee::client::workspace::commit",
                 "coffee::transport::run_adapter::coffee_uart_reset_run",
                 "coffee::brew::stop::begin", "coffee::brew::stop::invalidate", "uart_driver_install",
                 "uart_driver_delete", "xTaskCreatePinnedToCoreWithCaps"}
@@ -1227,6 +1228,7 @@ def verify(rust):
     destinations = {target for pc in worker for target in graph[pc]["callees"]}
     required = {*_CONTROL_LOCK, "coffee::client::workspace::stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_set_bits",
                 "coffee_uart_ticks", "coffee_control_transmit",
+                "coffee_uart_give", "coffee_uart_take",
                 "coffee::brew::stop::invalidate", "coffee_uart_tx_io", "coffee_uart_wait_bits", "uart_tx_chars", "uart_read_bytes", "coffee_uart_worker_io", "coffee_uart_frame_io",
                 "coffee_control_complete_event", "coffee_control_authorize_event",
                 "<coffee::transport::worker_adapter::Endpoint>::transmit",
