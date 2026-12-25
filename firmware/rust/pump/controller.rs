@@ -1,9 +1,10 @@
 //! Pressure guard and scale-driven pump tracking. Pressure samples can
 //! reduce the requested drive even with normal flow regulation suspended.
-#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
+#![forbid(unsafe_code)]
 use super::{Error, Model, Settings};
 use crate::math::expf;
-use core::mem::{MaybeUninit, offset_of};
+use crate::snapshots::Measurements;
+use core::mem::offset_of;
 
 const FRESH: u64 = 500_000;
 const QUALIFY: u64 = 1_000_000;
@@ -34,7 +35,7 @@ const LIMITED: Status = (5, 14);
 const MAX_POWER: Status = (5, 11);
 const MANUAL: Status = (6, 9);
 const STALE: Status = (8, 16);
-const INVALID: Status = (10, 10);
+pub(super) const INVALID: Status = (10, 10);
 const RAMPING: Status = (12, 0);
 const UNCALIBRATED: Status = (14, 15);
 
@@ -105,71 +106,44 @@ pub(super) fn fresh(at: u64, now: u64) -> bool {
     at != 0 && at <= now && now - at <= FRESH
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_pump_flow_handoff_observe(
-    detector: Option<&mut Detector>,
-    settings: Option<&Settings>,
-    target: f32,
-    after: u64,
-    now: u64,
-    pressure_seq: u32,
-    pressure_at: u64,
-    pressure: i32,
-    pressure_fresh: bool,
-    valid: bool,
-    flow_valid: bool,
-    seq: u32,
-    received: u64,
-    reported: i32,
-    output: Option<&mut MaybeUninit<u64>>,
-) -> bool {
-    let (Some(d), Some(s)) = (detector, settings) else {
-        return false;
-    };
-    if d.complete == 0 {
-        let pressure_trigger = pressure_fresh
-            && pressure_seq != 0
-            && pressure_at >= after
-            && fresh(pressure_at, now)
-            && pressure >= i32::from(s.handoff_pressure);
-        let scale_trigger = valid
-            && flow_valid
-            && seq != 0
-            && received >= after
-            && fresh(received, now)
-            && (0..=1000).contains(&reported)
-            && target.is_finite()
-            && target > 0.0
-            && reported as f32 / 100.0 >= target;
-        d.at = match (pressure_trigger, scale_trigger) {
-            (true, true) => pressure_at.min(received),
-            (true, false) => pressure_at,
-            (false, true) => received,
-            (false, false) => return false,
-        };
-        d.complete = 1;
+impl Detector {
+    pub(super) fn observe(
+        &mut self,
+        s: &Settings,
+        m: &Measurements,
+        target: f32,
+        after: u64,
+        now: u64,
+        pressure_fresh: bool,
+    ) -> Option<u64> {
+        let pressure_at = m.pressure_received_us;
+        let received = m.scale_received_us;
+        let reported = m.reported_flow_cg_s;
+        if self.complete == 0 {
+            let pressure_trigger = pressure_fresh
+                && m.pressure_sequence != 0
+                && pressure_at >= after
+                && fresh(pressure_at, now)
+                && m.filtered_pressure_mbar >= i32::from(s.handoff_pressure);
+            let scale_trigger = m.scale_valid != 0
+                && m.scale_flow_valid != 0
+                && m.scale_sequence != 0
+                && received >= after
+                && fresh(received, now)
+                && (0..=1000).contains(&reported)
+                && target.is_finite()
+                && target > 0.0
+                && reported as f32 / 100.0 >= target;
+            self.at = match (pressure_trigger, scale_trigger) {
+                (true, true) => pressure_at.min(received),
+                (true, false) => pressure_at,
+                (false, true) => received,
+                (false, false) => return None,
+            };
+            self.complete = 1;
+        }
+        Some(self.at)
     }
-    if let Some(output) = output {
-        output.write(d.at);
-    }
-    true
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_settings_default(out: Option<&mut MaybeUninit<Settings>>) {
-    if let Some(out) = out {
-        out.write(Settings::default());
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_settings_equal(
-    a: Option<&Settings>,
-    b: Option<&Settings>,
-) -> bool {
-    matches!((a,b),(Some(a),Some(b)) if a==b)
 }
 
 impl Controller {
@@ -184,17 +158,7 @@ impl Controller {
         self.status(DISABLED);
     }
 
-    #[cfg(not(target_arch = "xtensa"))]
-    fn init(out: &mut MaybeUninit<Self>) -> &mut Self {
-        unsafe {
-            out.as_mut_ptr().write_bytes(0, 1);
-            let f = out.assume_init_mut();
-            f.initialize();
-            f
-        }
-    }
-
-    fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         self.ramp = 0;
         self.handoff = 0;
         self.since = 0;
@@ -202,7 +166,7 @@ impl Controller {
         self.qualified_at = 0;
         self.qualified = 0;
     }
-    fn qualify(&mut self, s: &Scale, now: u64) {
+    pub(super) fn qualify(&mut self, s: &Scale, now: u64) {
         if self.qualified != 0 {
             return;
         }
@@ -242,18 +206,12 @@ impl Controller {
 }
 
 impl Controller {
-    pub(super) fn begin(
-        &mut self,
-        settings: Option<&Settings>,
-        grams: f32,
-        seconds: f32,
-        base: u8,
-    ) {
+    pub(super) fn begin(&mut self, s: &Settings, grams: f32, seconds: f32, base: u8) {
         self.initialize();
-        let Some(s) = settings.filter(|s| s.valid()) else {
+        if !s.valid() {
             self.status(INVALID);
             return;
-        };
+        }
         self.settings = *s;
         self.enabled = s.enabled;
         self.delay = s.delay;
@@ -288,108 +246,45 @@ impl Controller {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_controller_init(out: Option<&mut MaybeUninit<Controller>>) {
-    if let Some(out) = out {
-        Controller::init(out);
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_controller_begin_shot(
-    out: Option<&mut MaybeUninit<Controller>>,
-    settings: Option<&Settings>,
-    grams: f32,
-    seconds: f32,
-    base: u8,
-) {
-    let Some(out) = out else { return };
-    let f = Controller::init(out);
-    f.begin(settings, grams, seconds, base);
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_controller_disable(flow: Option<&mut Controller>) {
-    if let Some(f) = flow {
-        f.disable();
-    }
-}
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_controller_suspend_manual(
-    flow: Option<&mut Controller>,
-    current: u8,
-) {
-    if let Some(f) = flow {
-        f.manual(current);
-    }
-}
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_controller_handback(
-    flow: Option<&mut Controller>,
-    current: u8,
-    at: u64,
-) {
-    if let Some(f) = flow {
-        f.handback(current, at);
-    }
-}
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_pump_flow_reset_qualification(flow: &mut Controller) {
-    flow.reset();
-}
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_pump_flow_controller_learning_prediction_allowed(
-    flow: Option<&Controller>,
-    valid: bool,
-    at: u64,
-) -> bool {
-    flow.is_some_and(|f| {
-        valid && f.ramp != 0 && f.qualified != 0 && f.qualified_at != 0 && at >= f.qualified_at
-    })
-}
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_pump_flow_controller_learning_flow_observe(
-    flow: Option<&mut Controller>,
-    valid: bool,
-    seq: u32,
-    at: u64,
-    reported: i32,
-    now: u64,
-) {
-    if let Some(f) = flow {
-        f.qualify(
-            &Scale {
-                valid,
-                flow_valid: valid,
-                seq,
-                at,
-                reported,
-                ..Scale::default()
-            },
-            now,
-        );
+impl Controller {
+    pub(super) fn prediction_allowed(&self, valid: bool, at: u64) -> bool {
+        valid
+            && self.ramp != 0
+            && self.qualified != 0
+            && self.qualified_at != 0
+            && at >= self.qualified_at
     }
 }
 
 #[derive(Default)]
-struct Scale {
-    epoch: u32,
-    sample_epoch: u32,
-    valid: bool,
-    flow_valid: bool,
-    generation: u32,
-    seq: u32,
-    at: u64,
-    reported: i32,
+pub(super) struct Scale {
+    pub(super) epoch: u32,
+    pub(super) sample_epoch: u32,
+    pub(super) valid: bool,
+    pub(super) flow_valid: bool,
+    pub(super) generation: u32,
+    pub(super) seq: u32,
+    pub(super) at: u64,
+    pub(super) reported: i32,
+}
+
+impl Scale {
+    pub(super) fn sample(m: &Measurements, epoch: u32, valid: bool) -> Self {
+        Self {
+            epoch,
+            sample_epoch: m.scale_flow_epoch,
+            valid,
+            flow_valid: m.scale_flow_valid != 0,
+            generation: m.scale_generation,
+            seq: m.scale_sequence,
+            at: m.scale_received_us,
+            reported: m.reported_flow_cg_s,
+        }
+    }
 }
 
 impl Controller {
-    fn observe_scale(&mut self, clock: &mut u64, s: &Scale, now: u64) -> bool {
+    pub(super) fn observe_scale(&mut self, clock: &mut u64, s: &Scale, now: u64) -> bool {
         let current =
             s.valid && s.epoch != 0 && s.sample_epoch == s.epoch && s.seq != 0 && fresh(s.at, now);
         self.invalidated = (s.valid && !current) as u8;
@@ -418,36 +313,6 @@ impl Controller {
         }
         new
     }
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_pump_flow_observe_scale(
-    flow: &mut Controller,
-    clock: &mut u64,
-    epoch: u32,
-    sample_epoch: u32,
-    valid: bool,
-    flow_valid: bool,
-    generation: u32,
-    seq: u32,
-    at: u64,
-    reported: i32,
-    now: u64,
-) -> bool {
-    flow.observe_scale(
-        clock,
-        &Scale {
-            epoch,
-            sample_epoch,
-            valid,
-            flow_valid,
-            generation,
-            seq,
-            at,
-            reported,
-        },
-        now,
-    )
 }
 
 struct Pressure<'a> {
@@ -583,81 +448,13 @@ impl Controller {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pump_flow_controller_observe(
-    flow: Option<&mut Controller>,
-    active: bool,
-    manual: bool,
-    current: u8,
-    _onset_valid: bool,
-    _onset: u64,
-    epoch: u32,
-    _onset_epoch: u32,
-    sample_epoch: u32,
-    valid: bool,
-    flow_valid: bool,
-    generation: u32,
-    seq: u32,
-    at: u64,
-    reported: i32,
-    now: u64,
-    out: Option<&mut MaybeUninit<u8>>,
-    _shot_epoch: u32,
-    pressure_fresh: bool,
-    value: i32,
-    model: Option<&Model>,
-    pressure_seq: u32,
-    received: u64,
-    ramp: bool,
-    accepted_valid: bool,
-    accepted: u8,
-    normal: bool,
-    handoff: u64,
-) -> bool {
-    let (Some(f), Some(out)) = (flow, out) else {
-        return false;
-    };
-    let m = crate::snapshots::Measurements {
-        scale_flow_epoch: sample_epoch,
-        scale_valid: valid as u8,
-        scale_flow_valid: flow_valid as u8,
-        scale_generation: generation,
-        scale_sequence: seq,
-        scale_received_us: at,
-        reported_flow_cg_s: reported,
-        filtered_pressure_mbar: value,
-        pressure_sequence: pressure_seq,
-        pressure_received_us: received,
-        ..crate::snapshots::Measurements::EMPTY
-    };
-    let desired = regulate(
-        f,
-        &Regulation {
-            active,
-            manual,
-            current,
-            epoch,
-            now,
-            m: &m,
-            pressure_fresh,
-            model: model.unwrap_or(&Model::default()),
-            ramp: ramp.then_some(handoff),
-            acknowledged: accepted_valid.then_some(accepted),
-            normal,
-        },
-    );
-    out.write(desired);
-    desired != current
-}
-
 pub(super) struct Regulation<'a> {
     pub(super) active: bool,
     pub(super) manual: bool,
     pub(super) current: u8,
     pub(super) epoch: u32,
     pub(super) now: u64,
-    pub(super) m: &'a crate::snapshots::Measurements,
+    pub(super) m: &'a Measurements,
     pub(super) pressure_fresh: bool,
     pub(super) model: &'a Model,
     pub(super) ramp: Option<u64>,
@@ -708,16 +505,7 @@ pub(super) fn regulate(f: &mut Controller, t: &Regulation<'_>) -> u8 {
     if !normal {
         return requested;
     }
-    let sample = Scale {
-        epoch,
-        sample_epoch: m.scale_flow_epoch,
-        valid: m.scale_valid != 0,
-        flow_valid: m.scale_flow_valid != 0,
-        generation: m.scale_generation,
-        seq: m.scale_sequence,
-        at,
-        reported: m.reported_flow_cg_s,
-    };
+    let sample = Scale::sample(m, epoch, m.scale_valid != 0);
     if active && f.target_valid != 0 {
         f.qualify(&sample, now);
     }

@@ -3,6 +3,8 @@
 //! the achievable maximum instead uses the entire drive range.
 mod buffer_adapter;
 mod controller;
+#[cfg(not(target_arch = "xtensa"))]
+mod controller_host;
 pub(crate) mod learn;
 mod port;
 pub(crate) mod state;

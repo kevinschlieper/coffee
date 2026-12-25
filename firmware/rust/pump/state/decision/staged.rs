@@ -125,19 +125,11 @@ impl Runtime {
         let changed = f.seen != 0 && (m.scale_generation != f.generation || epoch != f.epoch);
         if !steady || changed || !current {
             self.handoff = Detector::default();
-            flow::coffee_pump_flow_reset_qualification(f);
+            f.reset();
         }
-        let new = flow::coffee_pump_flow_observe_scale(
-            f,
+        let new = f.observe_scale(
             &mut self.next_profile.scale_at,
-            epoch,
-            m.scale_flow_epoch,
-            current,
-            m.scale_flow_valid != 0,
-            m.scale_generation,
-            m.scale_sequence,
-            m.scale_received_us,
-            m.reported_flow_cg_s,
+            &flow::Scale::sample(m, epoch, current),
             i.now,
         );
         let ramp = if steady && current {
@@ -243,12 +235,8 @@ impl Runtime {
         let c = &mut self.candidate;
         let f = &mut c.flow;
         let valid = ramp.is_some() && m.scale_flow_valid != 0 && f.invalidated == 0;
-        flow::coffee_pump_flow_controller_learning_flow_observe(
-            Some(f),
-            valid,
-            m.scale_sequence,
-            m.scale_received_us,
-            m.reported_flow_cg_s,
+        f.qualify(
+            &flow::Scale::sample(m, i.shot.scale_flow_epoch, valid),
             i.now,
         );
         if kind == PRESSURE && c.active_override == 0 && (c.desired_percent as f32) < f.base {

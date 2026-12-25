@@ -2,25 +2,14 @@ use super::*;
 
 impl Runtime {
     pub(super) fn detect(&mut self, i: &Input<'_>, target: f32, after: u64) -> Option<u64> {
-        let m = i.m;
-        flow::coffee_pump_flow_handoff_observe(
-            Some(&mut self.handoff),
-            Some(&self.candidate.flow.settings),
+        self.handoff.observe(
+            &self.candidate.flow.settings,
+            i.m,
             target,
             after,
             i.now,
-            m.pressure_sequence,
-            m.pressure_received_us,
-            m.filtered_pressure_mbar,
             i.fresh,
-            m.scale_valid != 0,
-            m.scale_flow_valid != 0,
-            m.scale_sequence,
-            m.scale_received_us,
-            m.reported_flow_cg_s,
-            None,
         )
-        .then_some(self.handoff.at)
     }
 
     pub(super) fn victoria(&mut self, i: &Input<'_>, r: &mut Result) {
@@ -115,11 +104,8 @@ impl Runtime {
             && p.acknowledged_valid != 0
             && f.invalidated == 0
             && self.model.valid();
-        let pressure = flow::coffee_pump_flow_controller_learning_prediction_allowed(
-            Some(f),
-            eligible,
-            m.pressure_received_us,
-        ) && i.fresh
+        let pressure = f.prediction_allowed(eligible, m.pressure_received_us)
+            && i.fresh
             && m.pressure_sequence != 0;
         let threshold = (self.model.ceiling() - 500).max(0);
         // Keep a barrier for every candidate delay through an OPV crossing

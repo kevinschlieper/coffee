@@ -62,7 +62,7 @@ impl State {
         self.idle_request_valid = 0;
         self.idle_apply_pending = 0;
         self.flow
-            .begin(Some(&self.flow_settings), r.grams, r.seconds, base);
+            .begin(&self.flow_settings, r.grams, r.seconds, base);
         if manual {
             self.flow.manual(target);
         }
