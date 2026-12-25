@@ -10,6 +10,18 @@ typedef struct { uint8_t type, val[6]; } ble_addr_t;
 static int held;
 static unsigned signals, copies;
 static bool copy_ok;
+static bool queue_present, queue_accepts;
+static unsigned sends, recorded;
+bool coffee_scale_request_queue_ready(void) { assert(held == 1); return queue_present; }
+bool coffee_scale_enqueue_discovery_locked(void) {
+    assert(held == 1 && queue_present);
+    ++sends;
+    return queue_accepts;
+}
+void coffee_scale_record_selection(const scale_candidate_t *candidate, uint32_t generation) {
+    assert(!held && generation == 1 && candidate->address_type == 0 && candidate->rssi == -36);
+    ++recorded;
+}
 void coffee_scale_lifecycle_enter(void) { assert(!held); held = 1; }
 void coffee_scale_leave(void) { assert(held == 1); held = 0; }
 void coffee_scale_pipeline_enter(void) { assert(!held); held = 2; }
@@ -104,10 +116,14 @@ static void manual_requests(void) {
     reconnect();
     scale_connect();
     ble_addr_t peer = {0};
-    assert(coffee_scale_reserve_scan_locked());
-    coffee_scale_submitted_locked(true);
+    unsigned before = signals;
+    assert(coffee_scale_scan() == SCALE_REFUSED && !sends);
+    queue_present = true;
+    assert(coffee_scale_scan() == SCALE_FULL && sends == 1 && signals == before);
+    queue_accepts = true;
+    assert(coffee_scale_scan() == SCALE_QUEUED && sends == 2 && signals == before + 1);
     assert(coffee_scale_manual_queued_locked());
-    assert(!coffee_scale_reserve_scan_locked());
+    assert(coffee_scale_scan() == SCALE_REFUSED && sends == 2);
     assert(coffee_scale_next_discovery_locked(10, &peer) == SCALE_STOP_SCAN);
     assert(coffee_scale_waiting_locked());
     assert(!coffee_scale_reserve_scan_locked());
@@ -140,14 +156,17 @@ static void manual_requests(void) {
     assert(generation == gen && !strcmp(candidates[1].name, "other"));
     assert(candidates[1].rssi == -36 && candidates[1].has_service);
 
-    assert(!coffee_scale_reserve_selection_locked(1, gen - 1, &row));
-    assert(!coffee_scale_reserve_selection_locked(8, gen, &row));
-    assert(coffee_scale_reserve_selection_locked(1, gen, &row));
-    coffee_scale_submitted_locked(false);
+    assert(coffee_scale_select(1, gen - 1, &row) == SCALE_REFUSED);
+    assert(coffee_scale_select(8, gen, &row) == SCALE_REFUSED && sends == 2);
+    queue_accepts = false;
+    assert(coffee_scale_select(1, gen, &row) == SCALE_FULL);
+    assert(!recorded && signals == before + 1 && sends == 3);
     assert(coffee_scale_selected_locked(&peer) && peer.type == 1);
     scale_connect();
-    assert(coffee_scale_reserve_selection_locked(1, gen, &row));
-    coffee_scale_submitted_locked(true);
+    queue_accepts = true;
+    assert(coffee_scale_select(1, gen, &row) == SCALE_QUEUED);
+    assert(recorded == 1 && signals == before + 2 && sends == 4);
+    assert(row.rssi == -36 && !strcmp(row.name, "other"));
     assert(coffee_scale_fence_locked(7, 1));
     assert(coffee_scale_next_discovery_locked(20, &peer) == SCALE_IDLE);
     assert(coffee_scale_waiting_locked());

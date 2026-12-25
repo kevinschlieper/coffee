@@ -40,22 +40,31 @@ static mp_obj_t coffee_ble_configure(mp_obj_t address_obj,
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(coffee_ble_configure_obj, coffee_ble_configure);
 
+bool coffee_scale_request_queue_ready(void) {
+    return request_queue != NULL;
+}
+
+bool coffee_scale_enqueue_discovery_locked(void) {
+    owner_request_t request = { .kind = REQUEST_DISCOVERY };
+    return xQueueSend(request_queue, &request, 0) == pdTRUE;
+}
+
+void coffee_scale_record_selection(const scale_candidate_t *candidate, uint32_t generation) {
+    coffee_submit_scale_quality(COFFEE_SHOT_SCALE_REASON_DEVICE_SELECTION,
+        (uint64_t)esp_timer_get_time(), generation, 0,
+        candidate->address_type, candidate->address, 0, 0);
+}
+
 static mp_obj_t coffee_ble_scan(void) {
     ensure_initialized();
-    owner_request_t request = { .kind = REQUEST_DISCOVERY };
-    portENTER_CRITICAL(&owner_mux);
-    if (request_queue == NULL || !coffee_scale_reserve_scan_locked()) {
-        portEXIT_CRITICAL(&owner_mux);
+    const uint8_t result = coffee_scale_scan();
+    if (result == SCALE_FULL) {
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("scale request queue is full"));
+    }
+    if (result != SCALE_QUEUED) {
         mp_raise_msg(&mp_type_RuntimeError,
             MP_ERROR_TEXT("scale scan is unavailable in the current state"));
     }
-    BaseType_t queued = xQueueSend(request_queue, &request, 0);
-    coffee_scale_submitted_locked(queued == pdTRUE);
-    portEXIT_CRITICAL(&owner_mux);
-    if (queued != pdTRUE) {
-        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("scale request queue is full"));
-    }
-    wake_manager();
     return mp_const_true;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(coffee_ble_scan_obj, coffee_ble_scan);
@@ -69,28 +78,15 @@ static mp_obj_t coffee_ble_select(mp_obj_t candidate_id_obj,
         generation < 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("candidate id or scan generation is invalid"));
     }
-    owner_request_t request = { .kind = REQUEST_DISCOVERY };
     scale_candidate_t selected;
-    uint32_t generation_for_event = 0;
-    portENTER_CRITICAL(&owner_mux);
-    if (request_queue == NULL || !coffee_scale_reserve_selection_locked(
-            (uint8_t)candidate_id, (uint32_t)generation, &selected)) {
-        portEXIT_CRITICAL(&owner_mux);
+    const uint8_t result = coffee_scale_select((uint8_t)candidate_id, (uint32_t)generation, &selected);
+    if (result == SCALE_FULL) {
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("scale request queue is full"));
+    }
+    if (result != SCALE_QUEUED) {
         mp_raise_msg(&mp_type_RuntimeError,
             MP_ERROR_TEXT("candidate is stale or not selectable"));
     }
-    generation_for_event = coffee_scale_link_locked().generation;
-    bool queued = xQueueSend(request_queue, &request, 0) == pdTRUE;
-    coffee_scale_submitted_locked(queued);
-    if (!queued) {
-        portEXIT_CRITICAL(&owner_mux);
-        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("scale request queue is full"));
-    }
-    portEXIT_CRITICAL(&owner_mux);
-    coffee_submit_scale_quality(COFFEE_SHOT_SCALE_REASON_DEVICE_SELECTION,
-        (uint64_t)esp_timer_get_time(), generation_for_event, 0,
-        selected.address_type, selected.address, 0, 0);
-    wake_manager();
     return candidate_object(&selected, (uint8_t)candidate_id, (uint32_t)generation);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(coffee_ble_select_obj, coffee_ble_select);

@@ -29,11 +29,17 @@ void coffee_scale_dial_started_locked(uint32_t generation, const ble_addr_t *pee
 #endif
 uint8_t coffee_scale_candidates_locked(scale_candidate_t out[COFFEE_BLE_MAX_CANDIDATES],
     uint32_t *generation);
+enum { SCALE_REFUSED, SCALE_FULL, SCALE_QUEUED };
+bool coffee_scale_request_queue_ready(void);
+bool coffee_scale_enqueue_discovery_locked(void);
+void coffee_scale_record_selection(const scale_candidate_t *candidate, uint32_t generation);
+uint8_t coffee_scale_scan(void);
+uint8_t coffee_scale_select(uint8_t id, uint32_t generation, scale_candidate_t *out);
+#ifndef __XTENSA__
 bool coffee_scale_reserve_scan_locked(void);
 bool coffee_scale_reserve_selection_locked(uint8_t id, uint32_t generation,
     scale_candidate_t *out);
 void coffee_scale_submitted_locked(bool accepted);
-#ifndef __XTENSA__
 bool coffee_scale_manual_queued_locked(void);
 #endif
 #ifndef __XTENSA__

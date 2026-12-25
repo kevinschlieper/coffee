@@ -46,10 +46,12 @@ unsafe extern "C" fn coffee_scale_candidates_locked(
         })
     }
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_reserve_scan_locked() -> bool {
     unsafe { locked(|o| o.reserve_scan()) }
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_reserve_selection_locked(
     id: u8,
@@ -62,6 +64,7 @@ unsafe extern "C" fn coffee_scale_reserve_selection_locked(
     out.write(candidate);
     true
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_submitted_locked(ok: bool) {
     unsafe { locked(|o| o.submitted(ok)) }
@@ -118,4 +121,77 @@ unsafe extern "C" fn coffee_scale_scan_finish_locked(
     peer: &mut Peer,
 ) -> bool {
     unsafe { locked(|o| o.finish_scan(generation, error, now, peer)) }
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
+mod admission {
+    use super::*;
+    unsafe extern "C" {
+        fn coffee_scale_lifecycle_enter();
+        fn coffee_scale_leave();
+        fn coffee_scale_request_queue_ready() -> bool;
+        fn coffee_scale_enqueue_discovery_locked() -> bool;
+        safe fn coffee_scale_signal_manager();
+        safe fn coffee_scale_record_selection(candidate: &Candidate, generation: u32);
+    }
+
+    #[repr(u8)]
+    #[derive(PartialEq)]
+    enum ResultCode {
+        Refused,
+        Full,
+        Queued,
+    }
+
+    fn send(selection: Option<(u8, u32, &mut MaybeUninit<Candidate>)>) -> ResultCode {
+        let mut record = None;
+        // Hold owner_mux across the zero-wait send so the manager cannot
+        // consume an uncommitted reservation. No Owner loan spans the send.
+        unsafe { coffee_scale_lifecycle_enter() };
+        let reserved = unsafe { coffee_scale_request_queue_ready() }
+            && unsafe {
+                locked(|owner| {
+                    let Some((id, generation, out)) = selection else {
+                        return owner.reserve_scan();
+                    };
+                    let Some(candidate) = owner.reserve_selection(id, generation) else {
+                        return false;
+                    };
+                    record = Some((out.write(candidate), owner.link_view().generation));
+                    true
+                })
+            };
+        let result = if reserved {
+            let queued = unsafe { coffee_scale_enqueue_discovery_locked() };
+            unsafe { locked(|owner| owner.submitted(queued)) };
+            if queued {
+                ResultCode::Queued
+            } else {
+                ResultCode::Full
+            }
+        } else {
+            ResultCode::Refused
+        };
+        unsafe { coffee_scale_leave() };
+        if result == ResultCode::Queued {
+            if let Some((candidate, generation)) = record {
+                coffee_scale_record_selection(candidate, generation);
+            }
+            coffee_scale_signal_manager();
+        }
+        result
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_scale_scan() -> ResultCode {
+        send(None)
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_scale_select(
+        id: u8,
+        generation: u32,
+        out: &mut MaybeUninit<Candidate>,
+    ) -> ResultCode {
+        send(Some((id, generation, out)))
+    }
 }
