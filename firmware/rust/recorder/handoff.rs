@@ -2,12 +2,23 @@
 //! original observations can still complete the previous shot's scale tail.
 //! A loss marker follows the tail that is live at delivery time.
 #![forbid(unsafe_code)]
-use super::{
-    Backlog, Cycle, DriveTelemetry, Live, PressureEvent, Recorder, Scale, ScaleEvent, StopSample,
-    constants::*,
-};
-
-impl Cycle {
+#[cfg(any(target_arch = "xtensa", feature = "telemetry-host"))]
+use super::PressureEvent;
+use super::{Backlog, Recorder};
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "machine-host",
+    feature = "timer-probe-host"
+))]
+use super::{DriveTelemetry, Live, StopSample};
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host"),
+    feature = "telemetry-host"
+))]
+use super::{Scale, ScaleEvent, constants::*};
+#[cfg(any(target_arch = "xtensa", feature = "telemetry-host"))]
+impl super::Cycle {
     fn observing(&self, rec: &Recorder, loss: bool) -> bool {
         self.cleaning.active == 0
             || if loss {
@@ -44,6 +55,13 @@ impl Cycle {
             rec.pressure_event(input);
         }
     }
+}
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "machine-host",
+    feature = "timer-probe-host"
+))]
+impl super::Cycle {
     pub(super) fn publish_live(
         &mut self,
         rec: &Recorder,
@@ -69,12 +87,22 @@ impl Recorder {
             pressure_high_water: self.pending_pressure_high_water,
         }
     }
+    #[cfg(any(
+        target_arch = "xtensa",
+        feature = "machine-host",
+        feature = "timer-probe-host"
+    ))]
     pub(super) fn progress(&mut self, drive: &DriveTelemetry, live: &mut Live) {
         if drive.update_preinfusion != 0 {
             self.cup.preinfusion_update(&drive.recorded);
             self.live_summary(live);
         }
     }
+    #[cfg(any(
+        target_arch = "xtensa",
+        all(feature = "machine-events-host", feature = "pump-host"),
+        feature = "telemetry-host"
+    ))]
     pub(super) fn readiness(&mut self, ble: &Scale, at: u64) {
         if at == 0 {
             return;

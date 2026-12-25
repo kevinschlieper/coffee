@@ -39,6 +39,11 @@ impl Cleaning {
         self.hot_water_pressed = 0;
         self.gap();
     }
+    #[cfg(any(
+        target_arch = "xtensa",
+        feature = "machine-host",
+        feature = "timer-probe-host"
+    ))]
     pub(super) fn live(&mut self, phase: u8) {
         if self.active != 0 && phase != LIVE_TAIL {
             self.preserve_previous_tail = 0;

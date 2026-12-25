@@ -3,6 +3,11 @@
 #![forbid(unsafe_code)]
 
 use crate::brew::profile::Program;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "pump-host",
+    feature = "lifecycle-host"
+))]
 use crate::recorder::same_id;
 #[cfg(any(target_arch = "xtensa", feature = "record-host"))]
 use crate::snapshots::Start;
@@ -432,6 +437,11 @@ impl Recipes {
         &self.selected.recipe
     }
 
+    #[cfg(any(
+        target_arch = "xtensa",
+        feature = "machine-host",
+        feature = "timer-probe-host"
+    ))]
     pub(super) fn clear_live(&mut self) {
         if self.status.live_valid != 0 {
             self.status.live_valid = 0;
@@ -501,6 +511,11 @@ impl Recipes {
         }
     }
 
+    #[cfg(any(
+        target_arch = "xtensa",
+        feature = "machine-host",
+        feature = "timer-probe-host"
+    ))]
     pub(crate) fn stop_target(
         &self,
         live: &crate::snapshots::Live,

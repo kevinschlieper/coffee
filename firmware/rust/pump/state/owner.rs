@@ -1,9 +1,15 @@
 //! The live pump, calibration, delayed fit and command generation are
 //! one publication. Only the Rust machine owner supplies storage.
 use super::*;
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host"),
+    feature = "pump-api-host"
+))]
+use crate::snapshots::DriveEffects;
 use crate::{
     pump::{Model, learn::Fit},
-    snapshots::{DriveEffects, DriveStop, PumpStatus},
+    snapshots::{DriveStop, PumpStatus},
 };
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -52,18 +58,6 @@ unsafe extern "C" fn coffee_drive_ready_locked(created: bool) -> bool {
 #[unsafe(no_mangle)]
 extern "C" fn coffee_drive_worker_created(owner: &mut Owner, created: bool) -> bool {
     owner.worker_created(created)
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_drive_idle_locked(input: &Signals, now: u64) -> bool {
-    unsafe {
-        crate::machine_adapter::locked(|state| {
-            state
-                .pump
-                .observe_idle(input, state.status.shot_live.phase, now)
-        })
-    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -133,6 +127,11 @@ extern "C" fn coffee_drive_status(owner: &Owner, dest: &mut MaybeUninit<PumpStat
     out.flow_learning_completed_revision = owner.revision;
 }
 
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host"),
+    feature = "pump-api-host"
+))]
 pub(super) fn command(
     owner: &mut Owner,
     command: u8,
@@ -228,6 +227,10 @@ extern "C" fn coffee_drive_receipt(
 }
 
 impl Owner {
+    #[cfg(any(
+        target_arch = "xtensa",
+        all(feature = "machine-events-host", feature = "pump-host")
+    ))]
     pub(crate) fn steam(&mut self, active: u8) -> bool {
         command(
             self,
@@ -242,10 +245,5 @@ impl Owner {
 
     pub(crate) fn project(&self, out: &mut crate::snapshots::Snapshot) {
         projection::brew(&self.drive, out)
-    }
-
-    #[cfg(not(target_arch = "xtensa"))]
-    pub(crate) fn inlet(&self, out: &mut MaybeUninit<crate::snapshots::Inlet>) {
-        projection::coffee_pump_view(&self.drive, None, None, None, Some(out), None)
     }
 }

@@ -995,8 +995,9 @@ static uint32_t uxQueueMessagesWaiting(QueueHandle_t queue) {
 }
 #include "data_plane_telemetry_queue.inc.hpp"
 #include "../../tools/native_transport/telemetry_frames.hpp"
+extern "C" void coffee_test_scale_status(TelemetryState *, const coffee_ble_output_stop_snapshot_t *, uint64_t);
 static void telemetry_sync_scale_readiness(TelemetryState *s, uint64_t at) {
-    coffee_cycle_readiness(&s->shot_recorder, &g_ble_scale_snapshot, at);
+    coffee_test_scale_status(s, &g_ble_scale_snapshot, at);
 }
 static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
                                          uint32_t epoch, uint64_t at, uint32_t cutoff) {

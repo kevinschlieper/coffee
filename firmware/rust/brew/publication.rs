@@ -1,16 +1,28 @@
 //! A live projection gets a coherent drive snapshot, then calculates
 //! outside the lock. Commit checks the stop run again under the lock.
 #![forbid(unsafe_code)]
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
+use crate::snapshots::{MachineSnapshot, ThermalReading};
+use crate::{machine_adapter::Machine, snapshots::Signals};
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "machine-host",
+    feature = "timer-probe-host"
+))]
 use crate::{
-    machine_adapter::Machine,
     pressure::Status as Pressure,
     recorder::constants::{LIVE_MACHINE, LIVE_TAIL, PRESSURE_CAPACITY, SCALE_CAPACITY},
-    snapshots::{
-        Backlog, Cycle, DriveTelemetry, Live, MachineSnapshot, Signals, StopInput, StopRun,
-        StopSample, ThermalReading,
-    },
+    snapshots::{Backlog, Cycle, DriveTelemetry, Live, StopInput, StopRun, StopSample},
 };
 
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "machine-host",
+    feature = "timer-probe-host"
+))]
 impl Machine {
     pub(crate) fn project_drive(
         &self,
@@ -80,7 +92,12 @@ impl Machine {
         changes.observation_changed != 0
             || (changes.scale_changed != 0 && matches!(live.phase, LIVE_MACHINE | LIVE_TAIL))
     }
-
+}
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
+impl Machine {
     pub(crate) fn commit_machine(
         &mut self,
         snapshot: &mut MachineSnapshot,

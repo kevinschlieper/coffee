@@ -7,10 +7,18 @@ use super::Id;
 use super::owner::Owner;
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 use crate::{brew::input::CLEANING, snapshots::DriveStop};
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "machine-host",
+    feature = "timer-probe-host"
+))]
 use crate::{
     brew::{input::fresh, recipes::Recipes},
+    snapshots::{DriveTelemetry, Signals},
+};
+use crate::{
     recorder::{constants::LIVE_MACHINE, same_id},
-    snapshots::{DriveRun, DriveTelemetry, Live, Signals},
+    snapshots::{DriveRun, Live},
 };
 
 impl Owner {
@@ -65,6 +73,11 @@ impl Owner {
         true
     }
 
+    #[cfg(any(
+        target_arch = "xtensa",
+        feature = "machine-host",
+        feature = "timer-probe-host"
+    ))]
     pub(crate) fn telemetry(
         &self,
         recipes: &Recipes,

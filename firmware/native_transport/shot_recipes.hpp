@@ -4,8 +4,6 @@
 
 #ifndef ESP_PLATFORM
 extern "C" {
-void coffee_cycle_event(CoffeeCycle *, coffee_brew_input_t *, void *,
-    const coffee_recipe_event_t *, const coffee_profile_trace_entry_t *, const char *);
 bool coffee_cycle_drain(CoffeeCycle *, coffee_brew_input_t *, void *);
 void coffee_cycle_recover(CoffeeCycle *, coffee_brew_input_t *, void *);
 }

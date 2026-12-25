@@ -38,6 +38,12 @@ mod projection;
 mod receipts;
 mod shot;
 mod startup;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "machine-host",
+    feature = "timer-probe-host",
+    feature = "pump-api-host"
+))]
 mod stop;
 
 mod op {

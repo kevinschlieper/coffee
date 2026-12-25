@@ -1,6 +1,8 @@
 //! Detached pump projections. Callers name only the outputs they need.
 use super::*;
-use crate::snapshots::{DriveView, Inlet, Preinfusion as ShotPreinfusion, PumpStatus, Snapshot};
+#[cfg(not(target_arch = "xtensa"))]
+use crate::snapshots::{DriveView, Preinfusion as ShotPreinfusion};
+use crate::snapshots::{Inlet, PumpStatus, Snapshot};
 
 #[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
 pub(super) extern "C" fn coffee_pump_status(s: &State, out: &mut MaybeUninit<PumpStatus>) {
@@ -108,7 +110,8 @@ impl State {
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
 pub(super) extern "C" fn coffee_pump_view(
     s: &State,
     view: Option<&mut MaybeUninit<DriveView>>,

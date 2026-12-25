@@ -337,11 +337,7 @@ bool coffee_cycle_stop(const CoffeeCycle *, const coffee_brew_input_t *, uint64_
 void coffee_cycle_sample(CoffeeCycle *, float, float);
 bool coffee_cleaning_buttons(CoffeeCycle *, coffee_brew_input_t *, void *, bool, bool, bool);
 #endif
-void coffee_cycle_stale(CoffeeCycle *, coffee_brew_input_t *);
-bool coffee_cycle_timeout(CoffeeCycle *, coffee_brew_input_t *, void *, uint64_t);
 bool coffee_cycle_drop(CoffeeCycle *, coffee_brew_input_t *, void *, uint32_t, uint64_t);
-void coffee_cycle_boundary(CoffeeCycle *, coffee_brew_input_t *, void *, uint64_t, const coffee_observation_run_t *);
-void coffee_cycle_loss(CoffeeCycle *, coffee_brew_input_t *, void *, uint64_t);
 bool coffee_temperature_profile(float, float, bool, bool, float *, float *);
 void coffee_cycle_gap(CoffeeCycle *, coffee_brew_input_t *, void *, uint64_t);
 void coffee_cycle_egress(CoffeeCycle *, coffee_brew_input_t *, void *,
@@ -349,17 +345,10 @@ void coffee_cycle_egress(CoffeeCycle *, coffee_brew_input_t *, void *,
 #ifndef NO_QSTR
 void coffee_machine_event_frame(const coffee_rx_frame_t *, uint8_t kind,
                                 const coffee_capture_record_t *);
-void coffee_cycle_gicar(CoffeeCycle *, coffee_brew_input_t *, void *, const coffee_rx_frame_t *,
-    uint64_t, const coffee_meter_view_t *);
 void coffee_telemetry_publish(const CoffeeCycle *, coffee_brew_input_t *,
     const coffee_meter_view_t *, coffee_machine_snapshot_t *, uint64_t);
-void coffee_cycle_lcc(CoffeeCycle *, coffee_brew_input_t *, const void *,
-    const coffee_capture_record_t *, const coffee_rx_frame_t *, uint64_t, uint64_t, bool);
 #endif
 void coffee_cleaning_expire(CoffeeCycle *, uint64_t, bool);
-void coffee_cleaning_age(CoffeeCycle *, uint64_t);
-void coffee_telemetry_route(CoffeeCycle *, coffee_brew_input_t *, void *,
-    const coffee_capture_record_t *, coffee_capture_turn_t *);
 #endif
 #ifndef ESP_PLATFORM
 void coffee_brew_gesture_observe(coffee_brew_input_t *input,

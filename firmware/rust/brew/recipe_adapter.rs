@@ -2,6 +2,7 @@
 //! Standalone host fixtures can seed and inspect their private books.
 #[cfg(not(target_arch = "xtensa"))]
 use super::recipes::Recipes;
+#[cfg(not(target_arch = "xtensa"))]
 use crate::snapshots::RecipeEvent;
 #[cfg(not(target_arch = "xtensa"))]
 use crate::snapshots::{RecipeSlot, RecipeStatus};

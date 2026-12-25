@@ -10,8 +10,6 @@ mod cycle;
 mod cycle_adapter;
 mod dispatch;
 mod handoff;
-#[cfg(not(target_arch = "xtensa"))]
-mod handoff_adapter;
 mod history;
 mod interval;
 mod lifecycle;
@@ -42,6 +40,10 @@ pub(crate) mod telemetry;
 #[path = "../../tools/native_transport/telemetry_fixture.rs"]
 mod telemetry_fixture;
 mod thermal;
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
 mod thermal_input;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host", test))]
 mod worker;

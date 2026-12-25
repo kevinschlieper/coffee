@@ -28,22 +28,8 @@ bool coffee_observation_changed(uint32_t);
 uint8_t coffee_live_phase_locked();
 void coffee_run_begin_locked(uint32_t, uint64_t, uint32_t);
 bool coffee_run_invalidate_locked(uint32_t);
-#ifndef ESP_PLATFORM
-void coffee_run_copy_locked(coffee_observation_run_t *);
-#endif
 bool coffee_stop_copy_locked(uint32_t, coffee_stop_input_snapshot_t *);
 bool coffee_completion_locked(uint32_t, coffee_shot_completed_summary_t *);
-#ifndef ESP_PLATFORM
-bool coffee_drive_idle_locked(const coffee_brew_input_t *, uint64_t);
-void coffee_drive_project_locked(const CoffeeCycle *, const coffee_shot_live_summary_t *,
-    const coffee_brew_input_t *, uint64_t, coffee_drive_telemetry_t *);
-bool coffee_commit_live_locked(const coffee_brew_input_t *, const coffee_shot_live_summary_t *,
-    uint64_t, const coffee_pressure_status_t *, const coffee_shot_stop_scale_sample_t *,
-    bool, const coffee_drive_telemetry_t *, const coffee_shot_backlog_t *,
-    coffee_stop_input_snapshot_t *, const coffee_observation_run_t *, uint64_t);
-bool coffee_commit_snapshot_locked(coffee_machine_snapshot_t *, const coffee_brew_input_t *, uint64_t);
-void coffee_thermal_input_locked(coffee_drive_inlet_t *, coffee_thermal_reading_t *);
-#endif
 
 }
 

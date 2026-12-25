@@ -18,6 +18,7 @@ impl Lane {
         }
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "sensor-host"))]
     pub(super) fn release(&self) {
         self.depth.fetch_sub(1, Relaxed);
     }

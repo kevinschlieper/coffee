@@ -10,6 +10,10 @@ use core::mem::{MaybeUninit, offset_of};
 const FRESH: u64 = 500_000;
 const QUALIFY: u64 = 1_000_000;
 
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
 impl crate::snapshots::Inlet {
     pub(crate) fn tracking_at(&self, now: u64) -> bool {
         self.state == TRACKING.0

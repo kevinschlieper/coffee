@@ -12,8 +12,6 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::machine_adapter::locked;
 use crate::snapshots::MachineSnapshot;
-#[cfg(not(target_arch = "xtensa"))]
-use crate::snapshots::{Backlog, Cycle, Inlet, ThermalReading};
 
 // Only the epoch may be inspected before taking the data-plane lock.
 // The reader validates the run again under lock before clearing its history.
@@ -37,15 +35,6 @@ unsafe extern "C" fn coffee_run_invalidate_locked(generation: u32) -> bool {
     }
     EPOCH.store(epoch, Ordering::Release);
     true
-}
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_run_copy_locked(out: &mut MaybeUninit<StopRun>) {
-    unsafe {
-        locked(|m| {
-            out.write(m.readings.cache.run());
-        })
-    };
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_stop_copy_locked(
@@ -120,78 +109,12 @@ unsafe extern "C" fn coffee_brew_snapshot_locked(out: &mut Snapshot) {
         })
     }
 }
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_drive_project_locked(
-    cycle: &Cycle,
-    live: &Live,
-    input: &Signals,
-    at: u64,
-    out: &mut DriveTelemetry,
-) {
-    unsafe { locked(|m| m.project_drive(cycle, live, input, at, out)) }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_commit_live_locked(
-    input: &Signals,
-    live: &Live,
-    at: u64,
-    pressure: &Pressure,
-    scale: &StopSample,
-    stopped: bool,
-    drive: &DriveTelemetry,
-    backlog: &Backlog,
-    prepared: Option<&mut StopInput>,
-    run: &StopRun,
-    sampled: u64,
-) -> bool {
-    unsafe {
-        locked(|m| {
-            m.commit_live(
-                input, live, at, pressure, scale, stopped, drive, backlog, prepared, run, sampled,
-            )
-        })
-    }
-}
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
 impl Observations {
     // SAFETY: callers hold the machine lock for the entire commit.
     pub(crate) unsafe fn publish_cursor(&mut self) {
         unsafe { crate::transport::capture::events_adapter::counters_locked(&mut self.input) }
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_commit_snapshot_locked(
-    snapshot: &mut MachineSnapshot,
-    input: &Signals,
-    powered: u64,
-) -> bool {
-    unsafe {
-        locked(|m| {
-            let reset = m.commit_machine(snapshot, input, powered);
-            #[cfg(any(target_arch = "xtensa", feature = "machine-events-host"))]
-            m.readings.publish_cursor();
-            reset
-        })
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_thermal_input_locked(
-    flow: &mut MaybeUninit<Inlet>,
-    input: &mut ThermalReading,
-) {
-    unsafe {
-        locked(|m| {
-            m.pump.inlet(flow);
-            m.thermal(input);
-        })
     }
 }
 

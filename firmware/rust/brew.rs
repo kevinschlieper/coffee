@@ -15,6 +15,12 @@ pub(crate) use observation_adapter::coffee_observation_changed as observation_ch
 pub(crate) mod observations;
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
 mod owner;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "machine-host",
+    feature = "timer-probe-host",
+    all(feature = "machine-events-host", feature = "pump-host")
+))]
 mod publication;
 mod recipe_adapter;
 pub(crate) mod recipes;

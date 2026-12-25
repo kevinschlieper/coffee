@@ -10,8 +10,6 @@ extern "C" void coffee_data_plane_set_identity(const char *runtime_id,
     if (notify_pump_worker) pump_strength_notify_worker();
 }
 
-// False means the queue has not been published. Otherwise return the
-// nonblocking send result and the depth observed after a successful copy.
 extern "C" bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot) {
     if (snapshot == nullptr) return false;
     portENTER_CRITICAL(&s_lock);

@@ -170,3 +170,9 @@ extern "C" fn coffee_test_readiness(state: &mut State, at: u64) {
 extern "C" fn coffee_test_synchronize(state: &mut State, clock: Clock) {
     state.synchronize(|| clock())
 }
+
+#[cfg(feature = "telemetry-host")]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_scale_status(state: &mut State, scale: &super::Scale, at: u64) {
+    state.recording.recorder.readiness(scale, at)
+}

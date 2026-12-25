@@ -36,8 +36,7 @@ extern "C" int64_t coffee_shot_start_utc_for_capture(int64_t wall_utc_us,
                                           uint64_t event_at_us);
 #endif
 
-// Noncopyable storage embedded in the task's PSRAM workspace. No recorder
-// internals or long-lived references cross this adapter.
+// Host fixtures lend this storage to the production recorder.
 #ifndef ESP_PLATFORM
 class CoffeeShotRecorder final {
     alignas(8) mutable uint8_t owner_[COFFEE_RECORD_STORAGE_BYTES] = {};
@@ -87,20 +86,5 @@ public:
         return result;
     }
 };
-
-extern "C" {
-void coffee_cycle_scale(const CoffeeCycle *, CoffeeShotRecorder *, const coffee_shot_scale_event_t *, bool loss);
-void coffee_cycle_pressure(const CoffeeCycle *, CoffeeShotRecorder *, const coffee_pressure_event_t *, bool loss);
-void coffee_cycle_readiness(CoffeeShotRecorder *, const coffee_ble_output_stop_snapshot_t *, uint64_t);
-void coffee_cycle_profile(CoffeeShotRecorder *, const char *, uint64_t, const coffee_profile_trace_entry_t *);
-void coffee_cycle_timer(coffee_bookoo_timer_phase_observer_t *, const CoffeeCycle *,
-    const coffee_shot_live_summary_t *, const coffee_drive_telemetry_t *, uint64_t);
-void coffee_cycle_live(CoffeeCycle *, const CoffeeShotRecorder *, coffee_shot_live_summary_t *,
-                       coffee_shot_stop_scale_sample_t *, coffee_shot_backlog_t *);
-void coffee_cycle_progress(CoffeeShotRecorder *, const coffee_drive_telemetry_t *, coffee_shot_live_summary_t *);
-void coffee_cycle_steam(CoffeeShotRecorder *, uint64_t);
-void coffee_cycle_scale_drained(CoffeeShotRecorder *, uint64_t);
-void coffee_cycle_pressure_drained(CoffeeShotRecorder *, uint64_t);
-}
 #endif
 #endif
