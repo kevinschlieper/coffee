@@ -2,7 +2,8 @@
 // Only platform handles and synchronous driver calls remain here.
 _Static_assert(COFFEE_BREW_RESULT_OK == 0 && COFFEE_BREW_RESULT_BUSY == 1 &&
                COFFEE_BREW_RESULT_TIMEOUT == 2 && COFFEE_BREW_RESULT_UNAVAILABLE == 3 &&
-               COFFEE_BREW_RESULT_FAILED == 4 && sizeof(coffee_brew_command_result_t) == 4,
+               COFFEE_BREW_RESULT_FAILED == 4 && COFFEE_BREW_RESULT_INVALID_CONFIG == 5 &&
+               sizeof(coffee_brew_command_result_t) == 4,
                "brew command result ABI");
 
 bool coffee_brew_create_mutex(void) {

@@ -147,6 +147,7 @@ typedef enum {
     COFFEE_BREW_RESULT_TIMEOUT = 2,
     COFFEE_BREW_RESULT_UNAVAILABLE = 3,
     COFFEE_BREW_RESULT_FAILED = 4,
+    COFFEE_BREW_RESULT_INVALID_CONFIG = 5,
 } coffee_brew_command_result_t;
 
 #ifdef __cplusplus

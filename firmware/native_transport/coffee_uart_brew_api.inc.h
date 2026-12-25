@@ -211,22 +211,6 @@ static mp_obj_t brew_status_object(const coffee_brew_reply_t *reply) {
     return result;
 }
 
-static bool brew_config_valid(const coffee_brew_pid_config_t *config) {
-    const float values[] = { config->target_temperature_c, config->kp,
-        config->ki, config->kd, config->e_c, config->flow_ml_s };
-    for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
-        if (!isfinite(values[i])) return false;
-    }
-    return config->target_temperature_c >= 0.0f &&
-        config->target_temperature_c <= 150.0f &&
-        config->target_temperature_c + config->e_c <= 150.0f &&
-        config->kp >= 0.0f && config->kp <= 5.0f &&
-        config->ki >= 0.0f && config->ki <= 2.0f &&
-        config->kd >= 0.0f && config->kd <= 120.0f &&
-        config->e_c >= 0.0f && config->e_c <= 30.0f &&
-        config->flow_ml_s >= 0.1f && config->flow_ml_s <= 20.0f;
-}
-
 static void brew_config_from_arg(mp_obj_t object,
                                  coffee_brew_pid_config_t *config) {
     if (!mp_obj_is_type(object, &mp_type_bytes))
@@ -236,10 +220,12 @@ static void brew_config_from_arg(mp_obj_t object,
     if (buffer.len != sizeof(*config))
         mp_raise_ValueError(MP_ERROR_TEXT("brew config size is invalid"));
     memcpy(config, buffer.buf, sizeof(*config));
-    if (!brew_config_valid(config))
-        mp_raise_ValueError(MP_ERROR_TEXT("brew config values are invalid"));
 }
 
+// Keep each result branch visible to the firmware's linked checks.
+#ifdef ESP_PLATFORM
+__attribute__((optimize("no-jump-tables")))
+#endif
 static mp_obj_t brew_issue_command(coffee_brew_command_t *command,
                                     uint32_t timeout_ms) {
     coffee_brew_reply_t *reply = coffee_vm_reply_register(
@@ -248,6 +234,10 @@ static mp_obj_t brew_issue_command(coffee_brew_command_t *command,
     coffee_brew_command_result_t result = coffee_brew_runtime_command(
         command, timeout_ms, &reply->status, &reply->revocation);
     binding_return_to_vm();
+    if (result == COFFEE_BREW_RESULT_INVALID_CONFIG) {
+        coffee_vm_reply_release(reply);
+        mp_raise_ValueError(MP_ERROR_TEXT("brew config values are invalid"));
+    }
     if (result == COFFEE_BREW_RESULT_BUSY) {
         coffee_vm_reply_release(reply);
         mp_raise_msg(&mp_type_RuntimeError,

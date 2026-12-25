@@ -19,6 +19,7 @@ static coffee_brew_command_result_t result;
 #define nlr_push(p) (active = (p), setjmp((p)->frame))
 #define nlr_pop() (active = NULL)
 #define nlr_jump(x) longjmp(caught, 1)
+#define mp_raise_ValueError(...) longjmp(caught, 4)
 #define mp_raise_msg(...) longjmp(caught, 2)
 #define MP_THREAD_GIL_EXIT() do { assert(gil); gil = false; } while (0)
 #define MP_THREAD_GIL_ENTER() acquire()
@@ -116,6 +117,13 @@ int main(void) {
     if (!setjmp(caught)) { brew_issue_command(&cmd, 80); abort(); }
     assert(!allocations);
     boxing_fails = false;
+    result = COFFEE_BREW_RESULT_INVALID_CONFIG;
+    switch (setjmp(caught)) {
+    case 0: brew_issue_command(&cmd, 80); abort();
+    case 4: break;
+    default: abort();
+    }
+    assert(gil && !allocations);
     result = COFFEE_BREW_RESULT_TIMEOUT;
     if (!setjmp(caught)) { brew_issue_command(&cmd, 80); abort(); }
     assert(!allocations);

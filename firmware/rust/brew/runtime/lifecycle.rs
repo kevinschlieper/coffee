@@ -251,10 +251,7 @@ impl Runtime {
                 ki: command.config.ki,
                 kd: command.config.kd,
             };
-            if !super::super::steam::valid(&candidate)
-                || command.brew_enabled > 1
-                || command.steam_enabled > 1
-            {
+            if command.brew_enabled > 1 || command.steam_enabled > 1 {
                 return -3;
             }
             let disable_active_mode = self.claimed
@@ -289,7 +286,7 @@ impl Runtime {
                 ki: command.config.ki,
                 kd: command.config.kd,
             };
-            if !super::super::steam::valid(&candidate) || command.preheat_enabled > 1 {
+            if command.preheat_enabled > 1 {
                 return -3;
             }
             if self.preheat_enabled && command.preheat_enabled == 0 {

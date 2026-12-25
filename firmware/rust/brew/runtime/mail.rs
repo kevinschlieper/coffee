@@ -2,7 +2,10 @@
 //! Expiry of the producer's wait never makes the storage reusable.
 #![forbid(unsafe_code)]
 use super::mail_adapter as port;
-use super::{CMD_ARM, CMD_WEIGHT_STOP, Command, Revocation, Status, copy_text, text};
+use super::{
+    CMD_ARM, CMD_CONFIGURE, CMD_PREHEAT_CONFIGURE, CMD_STEAM_CONFIGURE, CMD_WEIGHT_STOP, Command,
+    Config, Gains, Revocation, Status, copy_text, text,
+};
 use core::{
     mem::MaybeUninit,
     sync::atomic::{AtomicBool, Ordering},
@@ -51,6 +54,22 @@ pub(super) enum ResultCode {
     Timeout = 2,
     Unavailable = 3,
     Failed = 4,
+    InvalidConfig = 5,
+}
+
+impl Config {
+    // All three commands carry the same serialized PID settings. Each
+    // closed range also rejects NaNs and infinities.
+    fn valid_settings(&self) -> bool {
+        super::super::steam::valid(&Gains {
+            target: self.target_temperature_c,
+            kp: self.kp,
+            ki: self.ki,
+            kd: self.kd,
+        }) && (0.0..=30.0).contains(&self.e_c)
+            && self.target_temperature_c + self.e_c <= 150.0
+            && (0.1..=20.0).contains(&self.flow_ml_s)
+    }
 }
 
 fn wait(id: u32, mut remaining: u32) -> ResultCode {
@@ -88,6 +107,15 @@ pub(super) fn command(
     status: Option<&mut MaybeUninit<Status>>,
     revoked: Option<&mut MaybeUninit<Revocation>>,
 ) -> ResultCode {
+    // Reject invalid inputs before waiting for a worker or reserving
+    // an id. Only this producer can publish to the command slot.
+    if matches!(
+        input.kind,
+        CMD_CONFIGURE | CMD_STEAM_CONFIGURE | CMD_PREHEAT_CONFIGURE
+    ) && !input.config.valid_settings()
+    {
+        return ResultCode::InvalidConfig;
+    }
     if !port::has_task() {
         return ResultCode::Unavailable;
     }

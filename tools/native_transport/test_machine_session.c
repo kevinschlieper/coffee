@@ -415,6 +415,7 @@ static void change_client(void) {
 int replay_client_handoff(void) {
     coffee_brew_command_t configure = { .kind = COFFEE_BREW_CMD_CONFIGURE };
     configure.config.target_temperature_c = 93.0f;
+    configure.config.flow_ml_s = 1.0f;
     coffee_brew_status_t status;
     assert(coffee_brew_runtime_command(&configure, COFFEE_BREW_COMMAND_WAIT_MS, &status, NULL)
            == COFFEE_BREW_RESULT_OK);
