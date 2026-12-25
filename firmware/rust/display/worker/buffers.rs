@@ -12,7 +12,8 @@ use core::{ffi::c_void, mem::MaybeUninit, ptr::NonNull};
 #[repr(C)]
 #[derive(Default)]
 pub(super) struct Resources {
-    storage: Option<NonNull<Buffers>>,
+    // The driver only knows the byte count and returns untyped PSRAM.
+    storage: Option<NonNull<c_void>>,
     network: Option<NonNull<c_void>>,
     surface: Option<NonNull<canvas::Canvas<'static>>>,
 }
@@ -66,10 +67,10 @@ impl Panel<'_> {
         // only numeric storage and unions. Zero is also a valid false flag.
         // Consume the sole pointer before the next driver call. The display
         // task retains this allocation for the rest of its lifetime.
-        let Some(mut slot) = self.turn.resources.storage.take() else {
+        let Some(slot) = self.turn.resources.storage.take() else {
             return;
         };
-        let buffers = unsafe { slot.as_mut() };
+        let buffers = unsafe { slot.cast::<Buffers>().as_mut() };
         model::initialize(&mut buffers.projection.model);
         let mut owner = Owner::default();
         while owner.cycle(self, buffers).is_some() {}
