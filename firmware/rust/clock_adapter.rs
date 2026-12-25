@@ -1,25 +1,19 @@
-//! SNTP is serialized by the workspace. Its independent TCP/IP callback
-//! only marks the clock valid and wakes the display.
-use core::ffi::{CStr, c_char};
-
-unsafe extern "C" {
-    fn coffee_sntp_open(server: *const c_char) -> i32;
-    #[link_name = "coffee_sntp_interval"]
-    pub(super) safe fn interval(milliseconds: u32) -> i32;
-    #[link_name = "esp_netif_sntp_start"]
-    pub(super) safe fn start() -> i32;
-    #[link_name = "esp_netif_sntp_deinit"]
-    pub(super) safe fn close();
-}
-
-pub(super) fn open(server: &'static CStr) -> i32 {
-    // SAFETY: ESP-IDF retains this address until deinitialization.
-    unsafe { coffee_sntp_open(server.as_ptr()) }
-}
+//! The SDK driver starts with Done and echoes the returned operation
+//! on its next call. The single link change is serialized by the GIL.
+//! Nothing on its stack is borrowed after a call returns.
+use super::clock::{self, Action};
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_clock_sync_set_connected(online: bool) -> i32 {
-    crate::clock::set_connected(online)
+extern "C" fn coffee_clock_next(
+    online: bool,
+    completed: Action,
+    result: i32,
+    server: &mut *const core::ffi::c_char,
+    interval_ms: &mut u32,
+) -> Action {
+    *server = clock::SERVER.as_ptr();
+    *interval_ms = clock::INTERVAL_MS;
+    clock::next(online, completed, result)
 }
 
 #[unsafe(no_mangle)]

@@ -162,7 +162,6 @@ START_DRIVERS = {"coffee_diagnostic_" + op for op in (
      "nvs_get_blob", "nvs_get_u32", "nvs_set_u32", "nvs_set_blob", "nvs_commit", "nvs_close"}
 DIRECT_IMPORTS = {
     *START_IO, *START_DRIVERS,
-    "coffee_sntp_open", "coffee_sntp_interval", "esp_netif_sntp_start", "esp_netif_sntp_deinit",
     *DISPLAY_CAPTURE_IO, *DISPLAY_LAYOUT_IO,
     "coffee_panel_service",
     "coffee_touch_signal", "coffee_touch_ticks", "coffee_touch_delay",
@@ -312,7 +311,7 @@ RECOVERY_CALLERS = {"coffee_recovery_mount": BOARD_DRIVERS,
 RECOVERY_ROOTS = OTA_COMMON | RECOVERY_CALLERS.keys()
 ROOTS = OTA_COMMON | {
     *START_JOURNAL,
-    "coffee_clock_sync_status", "coffee_clock_sync_set_connected", "coffee_clock_synchronized",
+    "coffee_clock_sync_status", "coffee_clock_next", "coffee_clock_synchronized",
     *PRODUCERS, "coffee_receive_execute", "coffee_update_mount",
     "coffee_usb_drain_start", "coffee_usb_drain_read",
     "coffee_data_plane_ota_status",
