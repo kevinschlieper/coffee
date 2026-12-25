@@ -310,6 +310,58 @@ static void replay_client_begin(void) {
     coffee_uart.published_lifecycle.state = COFFEE_STATE_RUNNING;
 }
 
+#include "uart_replay.h"
+static struct {
+    uint32_t armed, epoch, returning, boundary;
+    coffee_command_receipt_t command;
+} pending;
+
+static void change_client(void) {
+    const uint32_t returning = pending.returning, boundary = pending.boundary;
+    coffee_command_receipt_t receipt = pending.command, failed;
+    const uint8_t bytes[] = {0x80};
+#ifdef COFFEE_SHOT_REPLAY
+    const uint32_t armed = pending.armed, epoch = pending.epoch;
+    coffee_brew_status_t status;
+#endif
+    assert(coffee_identity_matches_locked(first));
+    assert(coffee_machine_detach());
+    assert(!coffee_identity_matches_locked(first));
+    assert(!active_run());
+#ifdef COFFEE_SHOT_REPLAY
+    coffee_brew_runtime_status(&status);
+    coffee_brew_revocation_t revoked;
+    coffee_brew_runtime_revocation(&revoked);
+    assert(revoked.count == 1 && revoked.epoch == epoch &&
+           !strcmp(revoked.session_id, "old") && !strcmp(revoked.reason, "runtime_soft_reset"));
+    assert(coffee_brew_runtime_epoch() == epoch + 1);
+    assert(status.command_id != armed && status.command_id &&
+           !status.command_result && !status.configured && !status.armed &&
+           !status.management_busy && !strcmp(status.reason, "awaiting_configuration"));
+#else
+    assert(revokes == 1 && resets == 1 && releases == 1);
+#endif
+    assert(!coffee_control_authority(&core).session_active && !coffee_control_session_matches(&core, "old"));
+    assert(!coffee_control_direction_enabled(&core, COFFEE_DIR_GICAR_TO_LCC));
+    assert(coffee_control_owned_mask() == 1); // Partial LCC frame only.
+    assert(receipt.id);
+    coffee_command_read(receipt.id, &receipt);
+    assert(receipt.state == 0);
+    assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OFFLINE);
+#ifdef COFFEE_SHOT_REPLAY
+    extern void replay_between_clients(void);
+    replay_between_clients();
+#endif
+    // The new client may attach before the remaining stock bytes arrive.
+    assert(coffee_machine_attach(second, profile) == MACHINE_ATTACHED);
+    assert(coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
+    coffee_command_submitted(returning, true, &failed);
+    assert(failed.id == returning && !failed.state);
+    assert(coffee_command_drain(0) == COFFEE_ISSUE_DONE);
+    assert(coffee_identity_matches_locked(second));
+    assert(active_run() == 7 && current_run().capture_sequence_cutoff == boundary && coffee_control_owned_mask() == 1);
+}
+
 #ifdef COFFEE_SHOT_REPLAY
 int replay_client_handoff(void) {
     coffee_brew_command_t configure = { .kind = COFFEE_BREW_CMD_CONFIGURE };
@@ -465,59 +517,14 @@ int main(void) {
     uint8_t original[5] = {d->header, 1, 2, 3, 0};
     original[4] = coffee_protocol_checksum(original, d->checksum_start,
                                             d->checksum_end, d->checksum_mask);
-    uint8_t output[5];
-    unsigned total = 0;
-    for (unsigned i = 0; i < sizeof(original); ++i) {
-        if (i == 2) {
-            assert(coffee_identity_matches_locked(first));
-            assert(!total && coffee_machine_detach());
-            assert(!coffee_identity_matches_locked(first));
-            assert(!active_run());
+    pending.returning = returning;
+    pending.boundary = boundary;
+    pending.command = receipt;
 #ifdef COFFEE_SHOT_REPLAY
-            coffee_brew_runtime_status(&status);
-            coffee_brew_revocation_t revoked;
-            coffee_brew_runtime_revocation(&revoked);
-            assert(revoked.count == 1 && revoked.epoch == epoch &&
-                   !strcmp(revoked.session_id, "old") && !strcmp(revoked.reason, "runtime_soft_reset"));
-            assert(coffee_brew_runtime_epoch() == epoch + 1);
-            assert(status.command_id != armed && status.command_id &&
-                   !status.command_result && !status.configured && !status.armed &&
-                   !status.management_busy && !strcmp(status.reason, "awaiting_configuration"));
-#else
-            assert(revokes == 1 && resets == 1 && releases == 1);
+    pending.armed = armed;
+    pending.epoch = epoch;
 #endif
-            assert(!coffee_control_authority(&core).session_active && !coffee_control_session_matches(&core, "old"));
-            assert(!coffee_control_direction_enabled(&core, COFFEE_DIR_GICAR_TO_LCC));
-            assert(coffee_control_owned_mask() == 1); // Partial LCC frame only.
-            assert(receipt.id);
-            coffee_command_read(receipt.id, &receipt);
-            assert(receipt.state == 0);
-            assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OFFLINE);
-#ifdef COFFEE_SHOT_REPLAY
-            extern void replay_between_clients(void);
-            replay_between_clients();
-#endif
-            // The new client may attach before the remaining stock bytes arrive.
-            assert(coffee_machine_attach(second, profile) == MACHINE_ATTACHED);
-            assert(coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
-            coffee_command_submitted(returning, true, &failed);
-            assert(failed.id == returning && !failed.state);
-            assert(coffee_command_drain(0) == COFFEE_ISSUE_DONE);
-            assert(coffee_identity_matches_locked(second));
-            assert(active_run() == 7 && current_run().capture_sequence_cutoff == boundary && coffee_control_owned_mask() == 1);
-        }
-        bool consumed = false;
-        while (!consumed) {
-            coffee_control_event_t event = {0};
-            if (coffee_control_feed_byte(&core, 0, original[i], now + i * 100,
-                                         &event, &consumed)) {
-                assert(total + event.output_length <= sizeof(output));
-                memcpy(output + total, event.output, event.output_length);
-                total += event.output_length;
-            } else assert(consumed);
-        }
-    }
-    assert(total == sizeof(output) && !memcmp(original, output, total));
+    transfer_frame(0, original, sizeof(original), now, change_client);
     assert(coffee_machine_attach(second, profile) == MACHINE_ATTACHED);
     assert(active_run() == 7 && current_run().capture_sequence_cutoff == boundary && generated_command_running());
     assert(coffee_control_close(&core, "old") == COFFEE_CONTROL_ERR_SESSION);

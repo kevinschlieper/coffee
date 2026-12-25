@@ -4066,6 +4066,7 @@ static bool forward_preinfusion_frame(coffee_direction_t direction,
     return false;
 }
 
+extern "C" void replay_receive(const uint8_t *,size_t,uint64_t);
 extern "C" void coffee_brew_task(void *);
 static void drain_telemetry() {
     assert(telemetry_worker && s_telemetry_queue == &inputs);
@@ -4090,8 +4091,7 @@ static bool parse_gicar_cycle(TelemetryState *state, bool pressed, uint64_t at_u
     record.length = sizeof(frame);
     if (!state) {
         const auto cursor = coffee_uart_capture_cutoff();
-        coffee_uart_record(record.direction, record.origin, frame, sizeof(frame), sizeof(frame),
-                           at_us, at_us + 100, 0, true, true, COFFEE_CAPTURE_COMPLETE);
+        replay_receive(frame,sizeof(frame),at_us);
         assert(coffee_uart_capture_cutoff() == cursor + 1 && inputs.count);
         drain_telemetry();
         assert(s_snapshot.sample_rx_us == at_us);
@@ -4849,14 +4849,16 @@ static bool replay_machine_shot() {
         assert(s_status.shot_live.phase == COFFEE_SHOT_LIVE_MACHINE &&
                !strcmp(s_status.shot_live.shot_id,id) && s_snapshot.timer_state == COFFEE_MACHINE_TIMER_SHOT);
     }
-    assert(coffee_uart_copy_current_stop_input(&renewed) && !renewed.ready &&
+    assert(coffee_uart_copy_current_stop_input(&renewed) && renewed.ready &&
            renewed.run_generation == prior.run_generation &&
            renewed.lifecycle_epoch != prior.lifecycle_epoch &&
-           renewed.brew_input.gicar_known && !renewed.brew_input.lcc_known);
+           renewed.brew_input.gicar_known && renewed.brew_input.lcc_known);
     coffee_machine_event_batch_t after = {};
     assert(coffee_data_plane_machine_events(before.newest_sequence, 16, &after) &&
-           after.count == 5 && !after.lost && after.records[0].sequence == 7 &&
-           after.records[0].rx_us == 7000000 && after.newest_sequence == 11);
+           after.count == 6 && !after.lost && after.records[0].sequence == 7 &&
+           after.records[0].direction == COFFEE_DIR_LCC_TO_GICAR &&
+           after.records[0].length == 5 && !memcmp(after.records[0].original, after.records[0].output,5) &&
+           after.records[1].rx_us == 7000000 && after.newest_sequence == 12);
     assert(parse_gicar_cycle_at(nullptr, true, 12000000));
     assert(s_status.shot_live.phase != COFFEE_SHOT_LIVE_MACHINE);
     while (queue.count) {
