@@ -1,7 +1,6 @@
 //! Phase observation, bounded event delivery and single-flight Bookoo timer.
-use core::ffi::c_char;
-#[cfg(not(target_arch = "xtensa"))]
-use core::mem::MaybeUninit;
+#![forbid(unsafe_code)]
+use core::ffi::CStr;
 
 const SHOT_START: u8 = 1;
 const NORMAL_BREW: u8 = 2;
@@ -148,7 +147,6 @@ impl Owner {
         next_id: 0,
     };
 
-    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
     pub(super) fn summary(&self, events: &Queue) -> (Status, u32) {
         (self.status, events.dropped)
     }
@@ -171,7 +169,7 @@ fn name(id: &Id) -> Option<&[u8]> {
 }
 
 impl Event {
-    const EMPTY: Self = Event {
+    pub(super) const EMPTY: Self = Event {
         phase: 0,
         flags: 0,
         reserved: [0; 2],
@@ -183,7 +181,7 @@ impl Event {
     };
 }
 
-mod phase;
+pub(super) mod phase;
 impl Event {
     fn valid(&self) -> bool {
         (SHOT_START..=END).contains(&self.phase)
@@ -200,95 +198,21 @@ impl Event {
     feature = "scale-host",
     feature = "timer-probe-host"
 ))]
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn coffee_cycle_timer(
+pub(super) fn observe(
     observer: &mut Observer,
     cycle: &crate::snapshots::Cycle,
     live: &crate::snapshots::Live,
     drive: &crate::snapshots::DriveTelemetry,
     at: u64,
-) {
+    event: &mut Event,
+) -> bool {
     if live.phase == crate::recorder::constants::LIVE_IDLE && live.completed.available == 0 {
-        return;
-    }
-    let mut event = Event::EMPTY;
-    if !phase::Phase::read(cycle, live, drive, observer, at).apply(observer, &mut event) {
-        return;
-    }
-    #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
-    super::client::timer_event(
-        &event,
-        super::manager::SETUP_TIMEOUT_US,
-        super::manager::INVALID_STATE,
-    );
-    #[cfg(not(any(target_arch = "xtensa", feature = "scale-host")))]
-    {
-        unsafe extern "C" {
-            safe fn coffee_test_timer_submit(event: &Event);
-        }
-        coffee_test_timer_submit(&event);
-    }
-}
-
-// Isolated phase traces use strings from the host. Telemetry supplies a
-// complete fixed-width ID and calls the same state transition directly.
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_bookoo_timer_phase_observe(
-    observer: Option<&mut Observer>,
-    ptr: *const u8,
-    epoch: u32,
-    live: bool,
-    pending: bool,
-    observed: u64,
-    shot_start: u64,
-    preinfusion: bool,
-    failure: u8,
-    has_normal: bool,
-    normal: u64,
-    has_end: bool,
-    end: u64,
-    qualified: bool,
-    out: Option<&mut MaybeUninit<Event>>,
-) -> bool {
-    let Some(out) = out else { return false };
-    let event = out.write(Event::EMPTY);
-    let Some(o) = observer else { return false };
-    let Some(id) = (unsafe { crate::id_adapter::shot_id(ptr) }) else {
         return false;
-    };
-    phase::Phase {
-        id: &id,
-        epoch,
-        live,
-        pending,
-        observed,
-        shot_start,
-        preinfusion,
-        failure,
-        has_normal,
-        normal,
-        has_end,
-        end,
-        qualified,
     }
-    .apply(o, event)
+    phase::Phase::read(cycle, live, drive, observer, at).apply(observer, event)
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_event_queue_init(out: Option<&mut MaybeUninit<Queue>>) {
-    if let Some(q) = out {
-        q.write(Queue::EMPTY);
-    }
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_event_queue_push(
-    q: Option<&mut Queue>,
-    event: Option<&Event>,
-) -> bool {
-    let Some(q) = q else { return false };
+pub(super) fn event_queue_push(q: &mut Queue, event: Option<&Event>) -> bool {
     if let (Some(e), Some(slot)) = (
         event.filter(|e| q.count < 8 && e.valid()),
         q.events.get_mut(q.tail as usize),
@@ -302,24 +226,13 @@ pub extern "C" fn coffee_bookoo_timer_event_queue_push(
     false
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_event_queue_pop(
-    q: Option<&mut Queue>,
-    out: Option<&mut MaybeUninit<Event>>,
-) -> bool {
-    let (Some(q), Some(out)) = (q, out) else {
-        return false;
-    };
-    let Some(event) = q.pop() else {
-        return false;
-    };
-    out.write(event);
-    true
-}
-
 impl Queue {
-    fn pop(&mut self) -> Option<Event> {
+    #[cfg(feature = "machine-host")]
+    pub(super) fn has_event(&self) -> bool {
+        self.count != 0
+    }
+
+    pub(super) fn pop(&mut self) -> Option<Event> {
         if self.count == 0 {
             return None;
         }
@@ -396,7 +309,17 @@ impl Owner {
         self.may_have_started != 0 || matches!(self.status.start, WRITTEN | WRITE_UNKNOWN)
     }
 
-    fn next(&self) -> u8 {
+    #[cfg(not(target_arch = "xtensa"))]
+    pub(super) fn active(&self) -> bool {
+        self.active != 0
+    }
+
+    #[cfg(not(target_arch = "xtensa"))]
+    pub(super) fn deadline_us(&self) -> u64 {
+        self.deadline
+    }
+
+    pub(super) fn next(&self) -> u8 {
         if self.active == 0 || self.inflight != 0 {
             return 0;
         }
@@ -414,23 +337,7 @@ impl Owner {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_owner_init(out: Option<&mut MaybeUninit<Owner>>) {
-    if let Some(o) = out {
-        o.write(Owner::IDLE);
-    }
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_skip(
-    owner: Option<&mut Owner>,
-    event: Option<&Event>,
-    reason: u8,
-) {
-    let (Some(o), Some(e)) = (owner, event) else {
-        return;
-    };
+pub(super) fn skip(o: &mut Owner, e: &Event, reason: u8) {
     if o.active != 0 || !e.valid() {
         return;
     }
@@ -439,10 +346,9 @@ pub extern "C" fn coffee_bookoo_timer_skip(
     o.status.reason = reason;
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_begin(
-    owner: Option<&mut Owner>,
-    event: Option<&Event>,
+pub(super) fn begin(
+    o: &mut Owner,
+    e: &Event,
     ready: u64,
     generation: u32,
     kind: u8,
@@ -450,9 +356,6 @@ pub extern "C" fn coffee_bookoo_timer_begin(
     now: u64,
     timeout: u64,
 ) -> bool {
-    let (Some(o), Some(e)) = (owner, event) else {
-        return false;
-    };
     if o.active != 0 || !e.valid() {
         return false;
     }
@@ -466,11 +369,7 @@ pub extern "C" fn coffee_bookoo_timer_begin(
         0
     };
     let Some(address) = address.filter(|_| reason == 0) else {
-        coffee_bookoo_timer_skip(
-            Some(o),
-            Some(e),
-            if reason == 0 { NOT_READY } else { reason },
-        );
+        skip(o, e, if reason == 0 { NOT_READY } else { reason });
         return false;
     };
     let next = o.next_id;
@@ -488,14 +387,7 @@ pub extern "C" fn coffee_bookoo_timer_begin(
     true
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_start(
-    owner: Option<&mut Owner>,
-    event: Option<&Event>,
-) -> bool {
-    let (Some(o), Some(e)) = (owner, event) else {
-        return false;
-    };
+pub(super) fn start(o: &mut Owner, e: &Event) -> bool {
     if !o.accepts(e)
         || o.status.start != 0
         || !matches!(o.status.reset, QUEUED | SUBMITTED | WRITTEN)
@@ -514,16 +406,7 @@ pub extern "C" fn coffee_bookoo_timer_start(
     true
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_end(
-    owner: Option<&mut Owner>,
-    event: Option<&Event>,
-    now: u64,
-    timeout: u64,
-) -> bool {
-    let (Some(o), Some(e)) = (owner, event) else {
-        return false;
-    };
+pub(super) fn end(o: &mut Owner, e: &Event, now: u64, timeout: u64) -> bool {
     if e.phase != END || !o.accepts(e) {
         return false;
     }
@@ -548,20 +431,7 @@ pub extern "C" fn coffee_bookoo_timer_end(
     true
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_next_command(owner: Option<&Owner>) -> u8 {
-    owner.map_or(0, Owner::next)
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_mark_submitted(
-    owner: Option<&mut Owner>,
-    cmd: u8,
-    now: u64,
-    timeout: u64,
-) -> bool {
-    let Some(o) = owner else { return false };
+pub(super) fn mark_submitted(o: &mut Owner, cmd: u8, now: u64, timeout: u64) -> bool {
     if cmd == 0 || o.next() != cmd {
         return false;
     }
@@ -582,14 +452,7 @@ pub extern "C" fn coffee_bookoo_timer_mark_submitted(
     true
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_complete(
-    owner: Option<&mut Owner>,
-    cmd: u8,
-    status: i32,
-    now: u64,
-) -> bool {
-    let Some(o) = owner else { return false };
+pub(super) fn complete(o: &mut Owner, cmd: u8, status: i32, now: u64) -> bool {
     if o.active == 0 || o.inflight != cmd || !(RESET..=STOP).contains(&cmd) {
         return false;
     }
@@ -648,9 +511,7 @@ pub extern "C" fn coffee_bookoo_timer_complete(
     true
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_expire(owner: Option<&mut Owner>, now: u64) -> bool {
-    let Some(o) = owner else { return false };
+pub(super) fn expire(o: &mut Owner, now: u64) -> bool {
     if o.active == 0 || o.deadline == 0 || now < o.deadline {
         return false;
     }
@@ -675,13 +536,7 @@ pub extern "C" fn coffee_bookoo_timer_expire(owner: Option<&mut Owner>, now: u64
     true
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_connection_lost(
-    owner: Option<&mut Owner>,
-    generation: u32,
-    status: i32,
-) {
-    let Some(o) = owner else { return };
+pub(super) fn connection_lost(o: &mut Owner, generation: u32, status: i32) {
     if o.active == 0 || generation == 0 || o.status.generation != generation {
         return;
     }
@@ -692,39 +547,23 @@ pub extern "C" fn coffee_bookoo_timer_connection_lost(
     o.terminal(UNKNOWN, DISCONNECT, status);
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_link_matches(
-    owner: Option<&Owner>,
+pub(super) fn link_matches(
+    o: &Owner,
     generation: u32,
     kind: u8,
     address: Option<&[u8; 6]>,
 ) -> bool {
-    owner.is_some_and(|o| {
-        o.active != 0
-            && o.status.generation == generation
-            && o.address_type == kind
-            && address == Some(&o.address)
-    })
+    o.active != 0
+        && o.status.generation == generation
+        && o.address_type == kind
+        && address == Some(&o.address)
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_is_active(owner: Option<&Owner>) -> bool {
-    owner.is_some_and(|o| o.active != 0)
+pub(super) fn write_pending(o: &Owner) -> bool {
+    o.inflight != 0
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_bookoo_timer_write_pending(owner: Option<&Owner>) -> bool {
-    owner.is_some_and(|o| o.inflight != 0)
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_deadline_us(owner: Option<&Owner>) -> u64 {
-    owner.map_or(0, |o| o.deadline)
-}
-
-fn payload_for(cmd: u8) -> Option<[u8; 6]> {
+pub(super) fn payload_for(cmd: u8) -> Option<[u8; 6]> {
     let op = match cmd {
         RESET => 6,
         START => 4,
@@ -732,19 +571,6 @@ fn payload_for(cmd: u8) -> Option<[u8; 6]> {
         _ => return None,
     };
     Some([3, 10, op, 0, 0, 3 ^ 10 ^ op])
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_command_payload(
-    cmd: u8,
-    out: Option<&mut MaybeUninit<[u8; 6]>>,
-) -> bool {
-    let (Some(out), Some(bytes)) = (out, payload_for(cmd)) else {
-        return false;
-    };
-    out.write(bytes);
-    true
 }
 
 // The manager and telemetry producer serialize these short operations under
@@ -758,9 +584,6 @@ pub struct Link {
     pub(super) ready: bool,
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-mod adapter;
-
 pub(super) fn admit(
     owner: &mut Owner,
     events: &mut Queue,
@@ -772,34 +595,40 @@ pub(super) fn admit(
 ) -> bool {
     if !online {
         if matches!(event.phase, SHOT_START | NORMAL_BREW) {
-            coffee_bookoo_timer_skip(Some(owner), Some(event), NOT_READY);
+            skip(owner, event, NOT_READY);
         } else {
             let generation = owner.status.generation;
-            coffee_bookoo_timer_end(Some(owner), Some(event), now, timeout);
-            coffee_bookoo_timer_connection_lost(Some(owner), generation, invalid_state);
+            end(owner, event, now, timeout);
+            connection_lost(owner, generation, invalid_state);
         }
         return false;
     }
     // A real machine-end edge must survive a full start/event backlog.
-    if coffee_bookoo_timer_event_queue_push(Some(events), Some(event))
-        || (event.phase == END && coffee_bookoo_timer_end(Some(owner), Some(event), now, timeout))
+    if event_queue_push(events, Some(event))
+        || (event.phase == END && end(owner, event, now, timeout))
     {
         return true;
     }
     const QUEUE_FULL: u8 = 3;
-    coffee_bookoo_timer_skip(Some(owner), Some(event), QUEUE_FULL);
+    skip(owner, event, QUEUE_FULL);
     false
 }
 
-fn drain(owner: &mut Owner, events: &mut Queue, link: &Link, now: u64, timeout: u64) -> bool {
+pub(super) fn drain(
+    owner: &mut Owner,
+    events: &mut Queue,
+    link: &Link,
+    now: u64,
+    timeout: u64,
+) -> bool {
     // At most eight events while the producer is excluded. On an accepted
     // shot start let the manager attempt tare, then resume draining.
     while let Some(event) = events.pop() {
         match event.phase {
             SHOT_START if link.ready => {
-                if coffee_bookoo_timer_begin(
-                    Some(owner),
-                    Some(&event),
+                if begin(
+                    owner,
+                    &event,
                     link.ready_us,
                     link.generation,
                     link.kind,
@@ -808,17 +637,17 @@ fn drain(owner: &mut Owner, events: &mut Queue, link: &Link, now: u64, timeout: 
                     timeout,
                 ) {
                     if event.flags & START_READY != 0 {
-                        coffee_bookoo_timer_start(Some(owner), Some(&event));
+                        start(owner, &event);
                     }
                     return true;
                 }
             }
-            SHOT_START => coffee_bookoo_timer_skip(Some(owner), Some(&event), NOT_READY),
+            SHOT_START => skip(owner, &event, NOT_READY),
             NORMAL_BREW => {
-                coffee_bookoo_timer_start(Some(owner), Some(&event));
+                start(owner, &event);
             }
             END => {
-                coffee_bookoo_timer_end(Some(owner), Some(&event), now, timeout);
+                end(owner, &event, now, timeout);
             }
             _ => {}
         }
@@ -826,7 +655,7 @@ fn drain(owner: &mut Owner, events: &mut Queue, link: &Link, now: u64, timeout: 
     false
 }
 
-fn prepare(
+pub(super) fn prepare(
     owner: &mut Owner,
     link: &Link,
     busy: bool,
@@ -842,22 +671,15 @@ fn prepare(
     if command == 0 {
         return 0;
     }
-    if !link.ready
-        || !coffee_bookoo_timer_link_matches(
-            Some(owner),
-            link.generation,
-            link.kind,
-            Some(&link.address),
-        )
-    {
+    if !link.ready || !link_matches(owner, link.generation, link.kind, Some(&link.address)) {
         let generation = owner.status.generation;
-        coffee_bookoo_timer_connection_lost(Some(owner), generation, invalid_state);
+        connection_lost(owner, generation, invalid_state);
         return 0;
     }
     let Some(bytes) = payload_for(command) else {
         return 0;
     };
-    if busy || !coffee_bookoo_timer_mark_submitted(Some(owner), command, now, timeout) {
+    if busy || !mark_submitted(owner, command, now, timeout) {
         return 0;
     }
     *payload = bytes;
@@ -932,7 +754,7 @@ pub(super) fn receipt(
         // for negative codes. Preserve the signed diagnostic for the UI.
         if owner.status.generation != generation
             || owner.inflight != submitted
-            || !coffee_bookoo_timer_complete(Some(owner), submitted, 1, now)
+            || !complete(owner, submitted, 1, now)
         {
             return false;
         }
@@ -940,17 +762,10 @@ pub(super) fn receipt(
         return true;
     }
     let pending = owner.inflight;
-    coffee_bookoo_timer_link_matches(Some(owner), generation, kind, address)
-        && coffee_bookoo_timer_complete(Some(owner), pending, result, now)
+    link_matches(owner, generation, kind, address) && complete(owner, pending, result, now)
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-fn snapshot(owner: &Owner, queue: &Queue, out: &mut MaybeUninit<Status>) -> u32 {
-    out.write(owner.status);
-    queue.dropped
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_state_name(state: u8) -> *const c_char {
+pub(super) fn state_name(state: u8) -> &'static CStr {
     match state {
         QUEUED => c"queued",
         SUBMITTED => c"submitted",
@@ -964,11 +779,9 @@ pub extern "C" fn coffee_bookoo_timer_state_name(state: u8) -> *const c_char {
         WAITING => c"waiting_for_start",
         _ => c"none",
     }
-    .as_ptr()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_command_state_name(state: u8) -> *const c_char {
+pub(super) fn command_state_name(state: u8) -> &'static CStr {
     match state {
         QUEUED => c"queued",
         SUBMITTED => c"submitted",
@@ -977,22 +790,18 @@ pub extern "C" fn coffee_bookoo_timer_command_state_name(state: u8) -> *const c_
         WRITE_UNKNOWN => c"unknown",
         _ => c"not_requested",
     }
-    .as_ptr()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_command_name(cmd: u8) -> *const c_char {
+pub(super) fn command_name(cmd: u8) -> &'static CStr {
     match cmd {
         RESET => c"reset",
         START => c"start",
         STOP => c"stop",
         _ => c"none",
     }
-    .as_ptr()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_bookoo_timer_reason_name(reason: u8) -> *const c_char {
+pub(super) fn reason_name(reason: u8) -> &'static CStr {
     match reason {
         NOT_READY => c"owner_not_ready",
         LATE => c"late_connection",
@@ -1005,5 +814,4 @@ pub extern "C" fn coffee_bookoo_timer_reason_name(reason: u8) -> *const c_char {
         9 => c"connection_changed",
         _ => c"none",
     }
-    .as_ptr()
 }

@@ -513,11 +513,7 @@ pub(super) fn recover(error: i32, now: u64, invalid: i32) -> Option<(u16, u32)> 
         if matches!(action, Recovery::Terminate | Recovery::Wait) {
             let status = if error == 0 { invalid } else { error };
             // Revoke the old generation before requesting termination.
-            super::timer::coffee_bookoo_timer_connection_lost(
-                Some(&mut radio.timer),
-                before.generation,
-                status,
-            );
+            super::timer::connection_lost(&mut radio.timer, before.generation, status);
         }
         matches!(action, Recovery::Terminate).then_some((before.handle, before.generation))
     })
@@ -525,7 +521,7 @@ pub(super) fn recover(error: i32, now: u64, invalid: i32) -> Option<(u16, u32)> 
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn write_pending() -> bool {
-    access(|radio| super::timer::coffee_bookoo_timer_write_pending(Some(&radio.timer)))
+    access(|radio| super::timer::write_pending(&radio.timer))
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
@@ -580,7 +576,7 @@ pub(super) fn submit_tare(
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 pub(super) fn timer_expired(now: u64) -> bool {
-    access(|radio| super::timer::coffee_bookoo_timer_expire(Some(&mut radio.timer), now))
+    access(|radio| super::timer::expire(&mut radio.timer, now))
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]

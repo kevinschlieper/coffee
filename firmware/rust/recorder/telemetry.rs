@@ -338,7 +338,7 @@ impl State {
         if wake {
             crate::wake_adapter::control();
         }
-        crate::scale::timer::coffee_cycle_timer(
+        crate::scale::timer_adapter::coffee_cycle_timer(
             &mut self.timer,
             &self.cycle,
             &self.live,

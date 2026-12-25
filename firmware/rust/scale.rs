@@ -48,6 +48,7 @@ mod start;
 mod start_adapter;
 mod tare;
 pub(crate) mod timer;
+pub(crate) mod timer_adapter;
 #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
 mod trace;
 #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]

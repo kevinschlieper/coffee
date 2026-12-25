@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 use super::{END, Event, Id, NORMAL_BREW, Observer, SHOT_START, START_READY, name};
 
-pub(super) struct Phase<'a> {
+pub(in crate::scale) struct Phase<'a> {
     pub id: &'a Id,
     pub epoch: u32,
     pub live: bool,
@@ -74,7 +74,7 @@ impl<'a> Phase<'a> {
         }
     }
 
-    pub(super) fn apply(self, o: &mut Observer, event: &mut Event) -> bool {
+    pub(in crate::scale) fn apply(self, o: &mut Observer, event: &mut Event) -> bool {
         let Self {
             id,
             epoch,

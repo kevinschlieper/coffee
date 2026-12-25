@@ -265,7 +265,7 @@ impl Owner {
             return false;
         }
         self.probe.disconnect(handle, generation, status);
-        timer::coffee_bookoo_timer_connection_lost(Some(timer), generation, status);
+        timer::connection_lost(timer, generation, status);
         self.connected = None;
         self.link.reset();
         self.probe_clear(true);
@@ -323,7 +323,7 @@ impl Owner {
 impl Owner {
     pub(in crate::scale) fn overrun(&mut self, timer: &mut timer::Owner, status: i32) {
         self.probe.lost(status);
-        timer::coffee_bookoo_timer_connection_lost(Some(timer), self.link.live.generation, status);
+        timer::connection_lost(timer, self.link.live.generation, status);
     }
 
     pub(in crate::scale) fn accepts_reply(&self, link: &crate::snapshots::RadioLink) -> bool {
