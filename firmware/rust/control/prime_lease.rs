@@ -5,7 +5,7 @@
 use super::{OK, request_adapter as port, signal_adapter as signal};
 
 fn running() -> bool {
-    crate::client_adapter::workspace::with_run(|client, run| client.running(port::lifecycle(), run))
+    crate::client_adapter::workspace::with_run(|client, run| client.running(run))
 }
 
 pub(crate) fn claim(timeout: u32, generation: &mut u32) -> bool {

@@ -7,7 +7,7 @@ static uint8_t runtime_fault_code(void) {
 }
 
 int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
-                               uint32_t timeout_ms, const coffee_lifecycle_t *view) {
+                               uint32_t timeout_ms) {
     if (port >= COFFEE_TRANSPORT_PORTS) return ESP_ERR_INVALID_ARG;
     switch (operation) {
     case COFFEE_PAIR_RESET:
@@ -29,11 +29,6 @@ int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
         return uart_lease_io(operation, port, timeout_ms);
     case COFFEE_PAIR_DRAIN_PORT:
         return idf_drain_tx(NULL, port, timeout_ms);
-    case COFFEE_PAIR_PUBLISH:
-        state_lock();
-        coffee_uart.published_lifecycle = *view;
-        state_unlock();
-        break;
     case COFFEE_PAIR_COMMIT:
         if (coffee_uart_commit_run())
             xEventGroupSetBits(coffee_uart.control_events, COFFEE_EVENT_WORKERS_START);

@@ -73,8 +73,8 @@ uint8_t coffee_command_submit(unsigned direction, const uint8_t *bytes, size_t l
                               coffee_command_receipt_t *out, coffee_uart_submit_fn io);
 #endif
 
-// The supervisor alone calls the synchronous driver. Only PUBLISH may
-// borrow a view. No adapter can mutate the live lifecycle or retain a view.
+// Only the standalone trace driver receives PUBLISH. The two workers
+// and workspace consume a detached Rust-owned view under the state lock.
 #define COFFEE_PAIR_RESET 1U
 #define COFFEE_PAIR_RESERVE 2U
 #define COFFEE_PAIR_INSTALL_PORT 3U
@@ -125,7 +125,9 @@ uint8_t coffee_command_submit(unsigned direction, const uint8_t *bytes, size_t l
 void coffee_uart_boot(bool profile_ready);
 void coffee_uart_supervisor_task(void *arg);
 int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
-                               uint32_t timeout_ms, const coffee_lifecycle_t *view);
+                               uint32_t timeout_ms);
+void coffee_uart_lifecycle_locked(coffee_lifecycle_t *out);
+uint8_t coffee_uart_admission_locked(uint8_t port, uint32_t *generation);
 #ifndef ESP_PLATFORM
 typedef int (*coffee_uart_supervisor_fn)(uint8_t, unsigned, uint32_t,
                                          const coffee_lifecycle_t *);

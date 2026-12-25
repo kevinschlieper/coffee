@@ -12,30 +12,24 @@ pub(super) struct Board<'a> {
 }
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 unsafe extern "C" {
-    fn coffee_uart_supervisor_io(
-        op: u8,
-        port: u32,
-        timeout_ms: u32,
-        view: Option<&Lifecycle>,
-    ) -> i32;
+    safe fn coffee_uart_supervisor_io(op: u8, port: u32, timeout_ms: u32) -> i32;
 }
 
 impl Board<'_> {
-    pub(super) fn io(&self, op: u8, port: u32, ms: u32, view: Option<&Lifecycle>) -> i32 {
+    pub(super) fn io(&self, op: u8, port: u32, ms: u32) -> i32 {
         #[cfg(not(target_arch = "xtensa"))]
-        {
-            (self.service)(op, port, ms, view)
-        }
+        return (self.service)(op, port, ms, None);
         #[cfg(target_arch = "xtensa")]
-        // This is the single supervisor. The adapter only borrows a
-        // snapshot while copying it into the publication slot.
-        unsafe {
-            coffee_uart_supervisor_io(op, port, ms, view)
-        }
+        coffee_uart_supervisor_io(op, port, ms)
     }
+
     fn publish(&self, view: &Lifecycle) {
-        self.io(PUBLISH, 0, 0, Some(view));
+        #[cfg(target_arch = "xtensa")]
+        crate::transport::run_adapter::publish(view);
+        #[cfg(not(target_arch = "xtensa"))]
+        (self.service)(PUBLISH, 0, 0, Some(view));
     }
+
     fn perform(&self, op: u8) -> i32 {
         self.command(op, 0, 0)
     }
@@ -47,7 +41,7 @@ impl Driver for Board<'_> {
         // and the host driver witness both exercise individual operations.
         #[cfg(not(target_arch = "xtensa"))]
         if self.direct {
-            return self.io(op, port, ms, None);
+            return self.io(op, port, ms);
         }
         if op == RESERVE {
             return if self.pair.take() { OK } else { BUSY };
@@ -65,7 +59,7 @@ impl Driver for Board<'_> {
             slot.set(state);
             return result;
         }
-        self.io(op, port, ms, None)
+        self.io(op, port, ms)
     }
 }
 
@@ -148,7 +142,11 @@ impl<'a> Supervisor<'a> {
 
 #[cfg(all(not(target_arch = "xtensa"), feature = "workspace-host"))]
 extern "C" fn board_service(op: u8, port: u32, ms: u32, view: Option<&Lifecycle>) -> i32 {
-    unsafe { coffee_uart_supervisor_io(op, port, ms, view) }
+    if let Some(view) = view {
+        crate::transport::run_adapter::publish(view);
+        return OK;
+    }
+    coffee_uart_supervisor_io(op, port, ms)
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]

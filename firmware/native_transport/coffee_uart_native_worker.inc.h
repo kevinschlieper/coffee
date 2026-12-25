@@ -1,6 +1,6 @@
 static bool generated_command_running(void) {
     state_lock();
-    bool running = coffee_client_running(coffee_uart.published_lifecycle.state);
+    bool running = coffee_client_running();
     state_unlock();
     return running;
 }

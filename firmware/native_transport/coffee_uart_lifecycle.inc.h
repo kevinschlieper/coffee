@@ -14,14 +14,6 @@ static void capture_unlock(void) {
     portEXIT_CRITICAL(&coffee_uart.capture_mux);
 }
 
-static coffee_lifecycle_t lifecycle_snapshot(void) {
-    coffee_lifecycle_t snapshot;
-    state_lock();
-    snapshot = coffee_uart.published_lifecycle;
-    state_unlock();
-    return snapshot;
-}
-
 static bool stop_or_fault_requested(void) {
     bool requested;
     state_lock();

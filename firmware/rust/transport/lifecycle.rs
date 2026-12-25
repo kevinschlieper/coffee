@@ -52,11 +52,28 @@ trait Driver {
 }
 
 impl Lifecycle {
-    fn new() -> Self {
+    pub(super) const fn new() -> Self {
         Self {
+            state: STOPPED,
+            installed: 0,
+            workers: 0,
+            reserved: false,
+            fault_latched: false,
             drained: true,
-            ..Self::default()
+            wire_unknown: false,
+            abandoned: 0,
+            error: OK,
         }
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    pub(super) fn state(&self) -> u32 {
+        self.state
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    pub(super) fn granted(&self, port: u8) -> bool {
+        port < 2 && self.workers & (1 << port) != 0
     }
 
     fn starting_view(&self) -> Self {

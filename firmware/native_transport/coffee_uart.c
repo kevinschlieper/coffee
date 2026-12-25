@@ -104,7 +104,6 @@ extern bool coffee_machine_uart_reserve_native(uint32_t mask);
 extern void coffee_machine_uart_release_native(uint32_t mask);
 
 typedef struct {
-    coffee_lifecycle_t published_lifecycle;
     coffee_uart_config_t ports[COFFEE_TRANSPORT_PORTS];
     QueueHandle_t events[COFFEE_TRANSPORT_PORTS];
     QueueHandle_t command_queues[COFFEE_TRANSPORT_PORTS];
@@ -121,10 +120,6 @@ typedef struct {
 } coffee_uart_state_t;
 
 static coffee_uart_state_t coffee_uart = {
-    .published_lifecycle = {
-        .state = COFFEE_STATE_STOPPED,
-        .tx_drain_complete = true,
-    },
     .state_mux = portMUX_INITIALIZER_UNLOCKED,
     .capture_mux = portMUX_INITIALIZER_UNLOCKED,
 };

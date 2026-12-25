@@ -1,3 +1,4 @@
+#include <pthread.h>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -136,8 +137,8 @@ static int xQueueSend(void *queue, const coffee_uart_transfer_t *item, int wait)
 }
 static unsigned wake_stops;
 void coffee_uart_wake_stop(bool fault) {
-    assert(!locked && fault && !active_run());
-    ++wake_stops;
+    assert(!locked && !active_run());
+    if (fault) ++wake_stops;
 }
 extern int32_t coffee_flow_restore(void);
 extern bool coffee_identity_matches_locked(const char *);
@@ -215,12 +216,7 @@ enum { COFFEE_SUPERVISOR_STACK_BYTES = 4096, MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8
        ESP_TASKD_EVENT_PRIO = 20, tskNO_AFFINITY = -1, pdPASS = 1 };
 #include "test_uart_boot.h"
 
-// The scheduler defers the owner here. The lease replay runs it synchronously.
-int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms,
-                              const coffee_lifecycle_t *view) {
-    (void)op; (void)port; (void)ms; (void)view;
-    abort();
-}
+#include "uart_scheduler.h"
 
 static const char first[65] = "a", second[65] = "b", profile[65] = "profile", other[65] = "other";
 #ifdef COFFEE_SHOT_REPLAY
@@ -257,6 +253,15 @@ void replay_end_cleaning_session(void) {
     replay_control_storage(NULL);
 }
 
+void replay_retry_pair(void) {
+    const uint32_t previous = active_run();
+    assert(previous);
+    owner_wait(OWNER_RETRY);
+    assert(!active_run() && coffee_uart_retry(first, profile));
+    owner_wait(OWNER_RUNNING);
+    assert(active_run() == previous + 1 && generated_command_running());
+}
+
 void replay_client_begin(void) {
 #else
 static void replay_client_begin(void) {
@@ -267,19 +272,14 @@ static void replay_client_begin(void) {
     assert(reserved == COFFEE_PORT_MASK && launches == 1 && coffee_uart.supervisor);
     assert(coffee_test_control_ledger(&core) && coffee_uart.control_lock);
     assert(coffee_control_reset());
-    coffee_uart.published_lifecycle.worker_mask |= 1U << 0;
-    coffee_uart.worker_queue_sets[0] = coffee_uart.command_queues[0] = &core;
-    coffee_uart.published_lifecycle.state = COFFEE_STATE_RUNNING;
     state_lock();
-    for (unsigned i = 1; i <= 6; ++i)
+    for (unsigned i = 1; i <= 5; ++i)
         assert(coffee_uart_run_reset_locked() == i);
-    assert(coffee_uart_run_stop_locked(0) == 6);
+    assert(coffee_uart_run_stop_locked(0) == 5);
     state_unlock();
     assert(!coffee_uart_commit_run() && !active_run() && !generated_command_running());
-    state_lock();
-    assert(coffee_uart_run_reset_locked() == 7);
-    state_unlock();
-    assert(coffee_uart_commit_run() && !active_run());
+    start_supervisor();
+    assert(!active_run() && !generated_command_running());
     for (unsigned i = 0; i < 50; ++i) observe_byte();
     assert(coffee_machine_attach(first, other) == MACHINE_PROFILE_MISMATCH);
     data_available = false;
@@ -295,10 +295,13 @@ static void replay_client_begin(void) {
     assert(coffee_machine_attach(first, profile) == MACHINE_ATTACHED && current_run().capture_sequence_cutoff == 50);
     assert(coffee_identity_matches_locked(first));
     assert(!coffee_uart_retry(first, profile));
-    coffee_uart.published_lifecycle.state = COFFEE_STATE_FAULT;
+    // A real owner fault revokes the first pair before a client can retry.
+    owner_wait(OWNER_RETRY);
+    assert(!active_run() && !generated_command_running());
     assert(!coffee_uart_retry(second, profile) && !coffee_uart_retry(first, other));
     assert(coffee_uart_retry(first, profile) && retries == 1);
-    coffee_uart.published_lifecycle.state = COFFEE_STATE_RUNNING;
+    owner_wait(OWNER_RUNNING);
+    assert(active_run() == 7 && generated_command_running());
 }
 
 #include "uart_replay.h"
@@ -380,11 +383,8 @@ int main(void) {
     assert(coffee_command_submit(0, bytes, 0, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_INVALID);
     assert(coffee_command_submit(0, oversize, sizeof(oversize), &receipt, coffee_uart_command_io) == COFFEE_ISSUE_INVALID);
     assert(coffee_command_submit(256, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_INVALID);
-    // Queue installation precedes the supervisor granting a lease.
-    coffee_uart.worker_queue_sets[1] = coffee_uart.command_queues[1] = &core;
-    assert(coffee_command_submit(1, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_NO_WORKER);
+    // Both queues must be installed before the running view is published.
     assert(!submissions);
-    coffee_uart.published_lifecycle.worker_mask |= 1U << 1;
     // One claimant cannot release another's barrier. A failed operation
     // spanning both directions must leave both counts untouched.
     assert(coffee_command_claim(3, true));
@@ -564,6 +564,7 @@ int main(void) {
     coffee_uart_stop_workers(17);
     assert(wake_stops == 1 && !active_run() && !generated_command_running());
     assert(!coffee_control_authority(&core).session_active && revokes == before_fault + 1);
+    replay_supervisor_end();
 #endif
     return 0;
 }

@@ -18,12 +18,15 @@ pub(super) mod workspace;
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_client_retry(
     booted: bool,
-    state: u32,
     profile: &Id,
     id: &Id,
     expected: &Id,
 ) -> bool {
-    unsafe { locked(|client| client.retry(booted, state, profile, id, expected)) }
+    unsafe {
+        crate::transport::run_adapter::locked(|run| {
+            locked(|client| client.retry(booted, run.lifecycle(), profile, id, expected))
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -49,9 +52,20 @@ unsafe extern "C" fn coffee_client_opened(session: &Session) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_client_running(lifecycle: u8) -> bool {
+unsafe extern "C" fn coffee_client_running() -> bool {
+    unsafe { crate::transport::run_adapter::locked(|run| locked(|client| client.running(run))) }
+}
+
+// Both queue handles have just been read under the UART state lock.
+// The caller retains the lock through the command ledger reservation.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_uart_admission_locked(port: u8, generation: &mut u32) -> u8 {
     unsafe {
-        crate::transport::run_adapter::locked(|run| locked(|client| client.running(lifecycle, run)))
+        crate::transport::run_adapter::locked(|run| {
+            *generation = run.generation();
+            let live = locked(|client| client.running(run));
+            crate::transport::submit::admission(live, run.worker(port))
+        })
     }
 }
 

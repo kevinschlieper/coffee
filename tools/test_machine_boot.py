@@ -17,12 +17,12 @@ NATIVE = ROOT / "firmware/native_transport"
 
 def session_object(path, *, replay=False):
     source = read_native_source("coffee_uart.c")
-    # Compile the actual owner state and transitions with a synchronous
-    # scheduler. The same control core frames bytes on both sides of reset.
-    types = source[source.index("typedef struct {\n    coffee_lifecycle_t published_lifecycle;"):
+    # The supervisor and test client rendezvous only at RTOS waits.
+    # The same control core frames bytes on both sides of reset.
+    types = source[source.index("typedef struct {\n    coffee_uart_config_t ports["):
                    source.index("static coffee_uart_state_t coffee_uart =")]
     functions = (
-        "uint8_t coffee_control_lifecycle(void) {",
+        "static bool reset_run_counters(void) {",
         "void coffee_uart_lock_state(bool enter) {",
         "static bool generated_command_running(",
         "bool coffee_signal_take(",
@@ -62,7 +62,7 @@ class MachineBootTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work)
             executable = path / "session"
-            subprocess.run(["cc", session_object(path), *rust_link_args(feature="workspace-host", discard_unused=True),
+            subprocess.run(["cc", "-pthread", session_object(path), *rust_link_args(feature="workspace-host", discard_unused=True),
                             "-o", executable], check=True)
             subprocess.run([executable], check=True, timeout=5)
 

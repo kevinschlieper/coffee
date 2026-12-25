@@ -347,7 +347,7 @@ pub(super) fn open(
     crate::client::session_id(session).ok_or(Error::InvalidSession)?;
     let authorize = || {
         workspace::with_run(|client, run| {
-            if !client.running(port::lifecycle(), run) {
+            if !client.running(run) {
                 return Err(Error::NotRunning);
             }
             if !client.may_open(session, workspace::profile(), runtime, profile) {

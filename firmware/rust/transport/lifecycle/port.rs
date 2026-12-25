@@ -11,7 +11,7 @@ struct Io<'a> {
 }
 impl Io<'_> {
     fn call(&self, op: u8, arg: u32) -> i32 {
-        self.board.io(op, self.port, arg, None)
+        self.board.io(op, self.port, arg)
     }
     fn ok(&self, op: u8) -> bool {
         self.call(op, 0) == OK

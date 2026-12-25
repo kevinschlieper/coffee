@@ -22,11 +22,6 @@ bool coffee_control_hash(const uint8_t prefix[9], const uint8_t *metadata,
     return ok;
 }
 
-uint8_t coffee_control_lifecycle(void) {
-    // Caller holds the UART state lock.
-    return coffee_uart.published_lifecycle.state;
-}
-
 bool coffee_control_transmit(uint8_t port, bool acquire) {
     if (port >= COFFEE_TRANSPORT_PORTS || !coffee_uart.tx_locks[port])
         return false;

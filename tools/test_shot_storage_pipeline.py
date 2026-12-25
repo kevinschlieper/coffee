@@ -4695,6 +4695,8 @@ static bool parse_gicar_cycle_at(TelemetryState *state, bool pressed,
     return parse_gicar_cycle(state, pressed, at_us);
 }
 
+extern "C" void replay_retry_pair(void);
+extern "C" void replay_supervisor_end(void);
 extern "C" void replay_client_begin(void);
 extern "C" int replay_client_handoff(void);
 static bool observe_detach;
@@ -6289,31 +6291,24 @@ static void run_telemetry() {
     while (inputs.count) coffee_test_telemetry_turn(telemetry_worker);
     coffee_test_telemetry_turn(telemetry_worker);
     assert(last_wait == 10 && isnan(s_snapshot.temperature_c));
-    g_now_us = 10000000;
-    coffee_data_plane_stop_input_run_begin(8, g_now_us, 100);
-    coffee_test_telemetry_turn(telemetry_worker);
-
-    auto sensor = [](uint32_t sequence, bool pressed, uint64_t at) {
-        coffee_capture_record_t r = {};
-        r.sequence = sequence;
-        r.direction = COFFEE_DIR_GICAR_TO_LCC;
-        r.origin = COFFEE_ORIGIN_MIRRORED;
-        r.flags = COFFEE_CAPTURE_COMPLETE;
-        r.length = r.tx_fifo_enqueued = 18;
-        r.rx_read_us = at;
-        r.tx_fifo_enqueued_us = at + 100;
-        r.timing_flags = COFFEE_TIMING_RX | COFFEE_TIMING_TX_ENQUEUE;
-        r.bytes[0] = 0x81;
-        r.bytes[1] = pressed ? 8 : 0;
-        r.bytes[8] = 2;
-        r.bytes[9] = 64;
-        r.bytes[10] = 127;
-        for (int i = 0; i < 17; ++i) r.bytes[17] = (r.bytes[17] + r.bytes[i]) & 127;
-        coffee_data_plane_capture(&r);
+    auto sensor = [](bool pressed, uint64_t at) {
+        uint8_t bytes[18] = {};
+        bytes[0] = 0x81;
+        bytes[1] = pressed ? 8 : 0;
+        bytes[8] = 2;
+        bytes[9] = 64;
+        bytes[10] = 127;
+        for (int i = 0; i < 17; ++i) bytes[17] = (bytes[17] + bytes[i]) & 127;
+        coffee_uart_record(COFFEE_DIR_GICAR_TO_LCC, COFFEE_ORIGIN_MIRRORED, bytes,
+            sizeof(bytes), sizeof(bytes), at, at + 100, 0, true, true, COFFEE_CAPTURE_COMPLETE);
     };
-    sensor(100, false, 9999000);
-    sensor(101, false, 10100000);
-    sensor(102, true, 10200000);
+    // Leave one complete frame in the queue when the supervisor revokes
+    // both ports. Its sequence becomes the new run's cutoff.
+    sensor(false, 9999000);
+    g_now_us = 10000000;
+    replay_retry_pair();
+    sensor(false, 10100000);
+    sensor(true, 10200000);
     assert(inputs.count == 3);
     g_now_us = 10201000;
     coffee_test_telemetry_turn(telemetry_worker);
@@ -6335,7 +6330,8 @@ static void run_telemetry() {
     coffee_test_telemetry_turn(telemetry_worker);
     assert(last_wait == 10);
     // A replacement run retires the detached sample even on an empty turn.
-    coffee_data_plane_stop_input_run_begin(9, ++g_now_us, 102);
+    ++g_now_us;
+    replay_retry_pair();
     coffee_test_telemetry_turn(telemetry_worker);
     assert(isnan(s_snapshot.temperature_c));
 }
@@ -6343,6 +6339,7 @@ static void run_telemetry() {
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--telemetry")) {
         run_telemetry();
+        replay_supervisor_end();
         return 0;
     }
     if (argc == 2 && (!strcmp(argv[1], "--replay") || !strcmp(argv[1], "--observe-detach"))) {
@@ -6350,6 +6347,7 @@ int main(int argc, char **argv) {
         assert(coffee_target_profile(96.0f, false));
         assert(replay_machine_shot());
         assert(shot_query_owner_notification_case());
+        replay_supervisor_end();
         return 0;
     }
     // Reading a published sample must compute freshness at read time.

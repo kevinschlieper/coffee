@@ -117,8 +117,20 @@ static int no_tx(unsigned, uint8_t, const coffee_uart_tx_t *, const coffee_contr
     assert(false);
     return 0;
 }
-extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg,
-                      const coffee_lifecycle_t *view) {
+static bool state_locked;
+extern "C" void coffee_uart_lock_state(bool enter) {
+    assert(state_locked != enter);
+    state_locked = enter;
+}
+static coffee_lifecycle_t published() {
+    coffee_lifecycle_t view;
+    coffee_uart_lock_state(true);
+    coffee_uart_lifecycle_locked(&view);
+    coffee_uart_lock_state(false);
+    return view;
+}
+extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg) {
+    assert(!state_locked);
     assert(reserved == COFFEE_PORT_MASK && coffee_uart.supervisor);
     auto &u = coffee_uart;
     switch (op) {
@@ -147,16 +159,11 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
         if (!result && port == 1) granted = true;
         return result;
     }
-    case COFFEE_PAIR_PUBLISH:
-        if (view->state == COFFEE_STATE_RUNNING)
-            assert(granted && view->worker_mask == 3);
-        if (view->state == COFFEE_STATE_FAULT && granted && retries == 0)
-            assert(view->worker_mask == 2 && view->installed_mask == 3);
-        return 0;
     case COFFEE_PAIR_JOIN_WORKER:
         if (port == 1) assert(granted);
         return uart_lease_io(op, port, arg);
     case COFFEE_PAIR_WAIT_OWNER:
+        assert(published().state == COFFEE_STATE_RUNNING && published().worker_mask == 3);
         // A second boot request cannot touch an active pair.
         coffee_uart_boot(true);
         assert(launches == 2 && boot_claims == 4 && boot_releases == 1);
@@ -165,6 +172,8 @@ extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg
             coffee_test_uart_worker(1, service, frame, no_tx);
         return 0;
     case COFFEE_PAIR_RETRY_CLEANUP:
+        assert(published().state == COFFEE_STATE_FAULT);
+        assert(published().worker_mask == 2 && published().installed_mask == 3);
         assert((attempt == 4 || attempt == 7) && granted);
         assert(teardown == 2 * attempt && *u.worker_start[1]);
         ++retries;

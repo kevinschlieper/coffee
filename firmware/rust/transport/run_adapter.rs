@@ -12,6 +12,28 @@ pub(crate) unsafe fn locked<T>(f: impl FnOnce(&mut Run) -> T) -> T {
     f(unsafe { &mut *STATE.0.get() })
 }
 
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+#[inline(never)]
+pub(super) fn publish(view: &super::lifecycle::Lifecycle) {
+    unsafe extern "C" {
+        fn coffee_uart_lock_state(enter: bool);
+    }
+    // SAFETY: the single supervisor publishes only between driver calls.
+    unsafe {
+        coffee_uart_lock_state(true);
+        locked(|run| run.publish(view));
+        coffee_uart_lock_state(false);
+    }
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_uart_lifecycle_locked(
+    out: &mut core::mem::MaybeUninit<super::lifecycle::Lifecycle>,
+) {
+    out.write(unsafe { locked(|run| run.snapshot()) });
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_run_reset_locked() -> u32 {
     unsafe { locked(|run| traffic_adapter::locked(|traffic| run.reset(traffic))) }

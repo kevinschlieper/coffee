@@ -78,3 +78,8 @@ impl Producer {
         ACCEPTED
     }
 }
+
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+pub(crate) fn admission(live: bool, worker: bool) -> u8 {
+    u8::from(live) * LIVE | u8::from(worker) * WORKER
+}

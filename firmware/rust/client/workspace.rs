@@ -83,10 +83,10 @@ impl Client {
     pub(crate) fn snapshot(&self) -> Id {
         if self.present() { self.id } else { [0; 65] }
     }
-    pub(crate) fn running(&self, lifecycle: u8, run: &crate::transport::run::Run) -> bool {
+    pub(crate) fn running(&self, run: &crate::transport::run::Run) -> bool {
         self.phase == Phase::Attached
             && self.id[0] != 0
-            && u32::from(lifecycle) == RUNNING
+            && run.lifecycle() == RUNNING
             && run.active() != 0
     }
 }

@@ -1,6 +1,8 @@
 //! Only the supervisor can begin a new run. Stop and first fault
 //! survive a late worker start and are cleared together on retry.
 #![forbid(unsafe_code)]
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+use super::lifecycle::Lifecycle;
 use super::worker_adapter::{COMMITTED, FAULTED, STOPPING};
 use crate::snapshots::UartTraffic;
 
@@ -13,6 +15,8 @@ enum Phase {
 }
 
 pub(crate) struct Run {
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    published: Lifecycle,
     generation: u32,
     phase: Phase,
     fault: u8,
@@ -20,10 +24,34 @@ pub(crate) struct Run {
 
 impl Run {
     pub(super) const EMPTY: Self = Self {
+        #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+        published: Lifecycle::new(),
         generation: 0,
         phase: Phase::Idle,
         fault: 0,
     };
+
+    // The supervisor owns all transitions. Publication copies only the
+    // detached view, protected by the same lock as the run generation.
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    pub(super) fn publish(&mut self, view: &Lifecycle) {
+        self.published = *view;
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    pub(crate) fn lifecycle(&self) -> u32 {
+        self.published.state()
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    pub(super) fn snapshot(&self) -> Lifecycle {
+        self.published
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    pub(crate) fn worker(&self, port: u8) -> bool {
+        self.published.granted(port)
+    }
 
     pub(super) fn reset(&mut self, traffic: &mut UartTraffic) -> u32 {
         self.generation = self.generation.wrapping_add(1).max(1);

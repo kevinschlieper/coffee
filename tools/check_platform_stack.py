@@ -123,7 +123,7 @@ CONTROL = {
     "coffee_uart_control_publish_fingerprint": _CONTROL_HASH,
     "coffee_uart_control_service_fingerprint": _CONTROL_HASH,
     "coffee_uart_control_open_native": _CONTROL_NOW | _CONTROL_WAKE | {
-        "coffee_uart_lock_state", "coffee_control_lifecycle", "coffee_workspace_profile"},
+        "coffee_uart_lock_state", "coffee_workspace_profile"},
     "coffee_uart_control_publish_native": _CONTROL_WRITE | {"coffee_control_transmit"},
     "coffee_uart_control_service_native": _CONTROL_WRITE | _CONTROL_WAKE | _PUMP_LOCK | {"coffee_slot_clock"},
     "coffee_uart_control_inject_native": _CONTROL_NOW | _CONTROL_HASH,
@@ -1119,6 +1119,7 @@ def verify(rust):
                    for pc, node in rust["functions"].items()):
             raise ValueError(f"unverified UART port call to {entry}")
     required = {RING_CONSTRUCTOR, "coffee_uart_supervisor_io", "uart_port_io",
+                "coffee::transport::run_adapter::publish", "coffee_uart_lock_state",
                 "uart_lease_io", "idf_create_worker", "coffee_uart_commit_run",
                 "coffee::brew::stop::begin", "coffee::brew::stop::invalidate", "uart_driver_install",
                 "uart_driver_delete", "xTaskCreatePinnedToCoreWithCaps"}
