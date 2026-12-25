@@ -32,6 +32,44 @@ unsafe fn bytes<'a>(ptr: *const c_char) -> &'a [u8] {
     }
 }
 
+// SAFETY: the caller holds the machine lock with no outstanding
+// identity or learning loans. The three publications are disjoint.
+pub(crate) unsafe fn bind_locked(pump: &mut crate::pump::state::Owner, input: [&[u8]; 4]) -> bool {
+    unsafe {
+        crate::storage::with_corrections_locked(|learning| {
+            (&mut *STATE.0.get()).bind(pump, learning, input)
+        })
+    }
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+#[inline(never)]
+pub(crate) fn bind(input: [&[u8]; 4]) {
+    let notify = crate::pump::state::Access::enter().bind_identity(input);
+    if notify {
+        crate::pump::state::notify_worker();
+    }
+}
+
+#[cfg(all(not(target_arch = "xtensa"), feature = "workspace-host"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_data_plane_set_identity(
+    runtime: *const c_char,
+    profile: *const c_char,
+    firmware: *const c_char,
+    transport: *const c_char,
+) {
+    bind(unsafe {
+        [
+            bytes(runtime),
+            bytes(profile),
+            bytes(firmware),
+            bytes(transport),
+        ]
+    });
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_identity_bind_locked(
     runtime: *const c_char,
@@ -39,8 +77,6 @@ unsafe extern "C" fn coffee_identity_bind_locked(
     firmware: *const c_char,
     transport: *const c_char,
 ) -> bool {
-    // SAFETY: the initialized pump, learning records and identity are
-    // disjoint. The caller holds the lock until the entire change returns.
     unsafe {
         let input = [
             bytes(runtime),
@@ -48,11 +84,7 @@ unsafe extern "C" fn coffee_identity_bind_locked(
             bytes(firmware),
             bytes(transport),
         ];
-        crate::storage::with_corrections_locked(|learning| {
-            crate::machine_adapter::locked(|state| {
-                (&mut *STATE.0.get()).bind(&mut state.pump, learning, input)
-            })
-        })
+        crate::machine_adapter::locked(|state| bind_locked(&mut state.pump, input))
     }
 }
 

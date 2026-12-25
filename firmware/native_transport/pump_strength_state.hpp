@@ -360,8 +360,10 @@ static inline bool coffee_pump_strength_flow_configure(
 extern "C" {
 void coffee_drive_start_locked(void);
 bool coffee_drive_ready_locked(bool);
+#ifndef ESP_PLATFORM
 bool coffee_identity_bind_locked(const char *runtime,
     const char *profile, const char *firmware, const char *transport);
+#endif
 }
 
 #ifndef ESP_PLATFORM

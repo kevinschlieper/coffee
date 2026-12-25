@@ -74,6 +74,12 @@ impl Access {
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    pub(crate) fn bind_identity(&mut self, input: [&[u8]; 4]) -> bool {
+        // SAFETY: this exclusive guard also protects learning and identity.
+        unsafe { crate::identity_adapter::bind_locked(&mut self.0.as_mut().pump, input) }
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
     pub(crate) fn readings(&mut self) -> &mut crate::brew::observations::Observations {
         // SAFETY: the loan ends before Drop releases the publication lock.
         &mut unsafe { self.0.as_mut() }.readings

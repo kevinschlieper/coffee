@@ -18,6 +18,7 @@ mod access;
 pub(crate) use access::Access;
 #[cfg(any(
     target_arch = "xtensa",
+    feature = "workspace-host",
     all(feature = "machine-events-host", feature = "pump-host")
 ))]
 pub(crate) fn notify_worker() {

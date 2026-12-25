@@ -1,15 +1,3 @@
-extern "C" void coffee_data_plane_set_identity(const char *runtime_id,
-                                                 const char *profile_revision,
-                                                 const char *firmware_revision,
-                                                 const char *transport_revision) {
-    portENTER_CRITICAL(&s_lock);
-    const bool notify_pump_worker = coffee_identity_bind_locked(
-        runtime_id,
-        profile_revision, firmware_revision, transport_revision);
-    portEXIT_CRITICAL(&s_lock);
-    if (notify_pump_worker) pump_strength_notify_worker();
-}
-
 extern "C" bool coffee_data_plane_snapshot(coffee_machine_snapshot_t *snapshot) {
     if (snapshot == nullptr) return false;
     portENTER_CRITICAL(&s_lock);

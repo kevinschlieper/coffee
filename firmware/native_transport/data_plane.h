@@ -883,11 +883,11 @@ void coffee_data_plane_start_error(char *buffer, size_t capacity);
 uint32_t coffee_data_plane_ota_upload_stream(const char *transaction_id,
     uint32_t offset, int socket_fd, const uint8_t *prefix,
     uint16_t prefix_length, uint32_t length);
+#ifndef ESP_PLATFORM
 void coffee_data_plane_set_identity(const char *runtime_id,
                                     const char *profile_revision,
                                     const char *firmware_revision,
                                     const char *transport_revision);
-#ifndef ESP_PLATFORM
 void coffee_log_snapshot_locked(coffee_data_plane_status_t *status);
 void coffee_storage_snapshot_locked(coffee_data_plane_status_t *status);
 void coffee_telemetry_snapshot_locked(coffee_data_plane_status_t *status);

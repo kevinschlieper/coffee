@@ -15,7 +15,8 @@ pub(crate) use crate::boot_adapter::coffee_data_plane_start as start_data;
 unsafe extern "C" {
     fn coffee_uart_lock_state(enter: bool);
     fn coffee_workspace_profile() -> *const Id;
-    fn coffee_workspace_bind(id: &Id);
+    fn coffee_workspace_firmware() -> *const core::ffi::c_char;
+    fn coffee_workspace_transport() -> *const core::ffi::c_char;
     #[link_name = "coffee_workspace_booted"]
     pub(crate) safe fn booted() -> bool;
     #[link_name = "coffee_brew_tick"]
@@ -109,8 +110,21 @@ extern "C" fn coffee_uart_stop_workers(code: u8) {
 }
 
 pub(crate) fn bind(id: &Id) {
-    // SAFETY: the owner supplies a terminated ID. The data plane copies it.
-    unsafe { coffee_workspace_bind(id) }
+    // SAFETY: the two revision strings are firmware constants. Both
+    // fixed-size IDs are bounded even if a terminator is missing.
+    use core::ffi::CStr;
+    let (firmware, transport) = unsafe {
+        (
+            CStr::from_ptr(coffee_workspace_firmware()).to_bytes(),
+            CStr::from_ptr(coffee_workspace_transport()).to_bytes(),
+        )
+    };
+    crate::identity_adapter::bind([
+        id.split(|&v| v == 0).next().unwrap_or_default(),
+        profile().split(|&v| v == 0).next().unwrap_or_default(),
+        firmware,
+        transport,
+    ]);
 }
 
 pub(crate) fn control(clear: impl FnOnce(&mut Core, &mut RequestLedger) -> bool) -> bool {

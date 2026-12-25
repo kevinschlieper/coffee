@@ -1583,25 +1583,21 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++") or \
             shutil.which("g++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
-        set_identity = extract(source,
-            'extern "C" void coffee_data_plane_set_identity(',
-            '\nextern "C" bool coffee_data_plane_snapshot(')
         harness = r'''
 #include "pump_strength_state.hpp"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-typedef int portMUX_TYPE;
-static portMUX_TYPE s_lock;
-#define portENTER_CRITICAL(lock) ((void)(lock))
-#define portEXIT_CRITICAL(lock) ((void)(lock))
 #include "data_plane.h"
 #include "../../tools/native_transport/machine_fixture.hpp"
 static uint8_t pump_notifications;
-static void pump_strength_notify_worker() { ++pump_notifications; }
-''' + set_identity + r'''
+static bool held;
+extern "C" void coffee_brew_enter() { assert(!held); held = true; }
+extern "C" void coffee_brew_leave() { assert(held); held = false; }
+extern "C" void coffee_data_plane_pump_strength_startup_notify() {
+    assert(!held); ++pump_notifications;
+}
 int main() {
     coffee_pump_link_status_t link = {};
     coffee_drive_init(&s_pump, &link);
@@ -1658,7 +1654,7 @@ int main() {
             source_file.write_text(harness, encoding="utf-8")
             built = subprocess.run([
                 compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                "-I", str(NATIVE), str(source_file), *rust_link_args(), "-o", str(executable),
+                "-I", str(NATIVE), str(source_file), *rust_link_args(feature="workspace-host", discard_unused=True), "-o", str(executable),
             ], cwd=ROOT, text=True, capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             result = subprocess.run([str(executable)], cwd=ROOT, text=True,
@@ -1678,7 +1674,6 @@ int main() {
         sqlite_dir = stage(SQLITE_STAGE)
         source = read_native_source("data_plane.cpp")
         production_helpers = "\n".join((
-            extract_function(source, 'extern "C" void coffee_data_plane_set_identity('),
             extract_function(source, 'extern "C" uint8_t coffee_wake_phase('),
             '#include "data_plane_telemetry_queue.inc.hpp"',
             '#include "data_plane_ota_api.inc.hpp"',

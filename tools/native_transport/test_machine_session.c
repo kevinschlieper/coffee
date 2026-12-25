@@ -139,16 +139,6 @@ void coffee_uart_wake_stop(bool fault) {
     ++wake_stops;
 }
 extern int32_t coffee_flow_restore(void);
-#ifdef COFFEE_SHOT_REPLAY
-extern void coffee_data_plane_set_identity(const char *, const char *, const char *, const char *);
-#else
-extern bool coffee_identity_bind_locked(const char *, const char *, const char *, const char *);
-void coffee_data_plane_set_identity(const char *id, const char *profile,
-        const char *firmware, const char *transport) {
-    assert(id && profile && firmware && transport && !locked);
-    assert(!coffee_identity_bind_locked(id, profile, firmware, transport));
-}
-#endif
 extern bool coffee_identity_matches_locked(const char *);
 #ifdef COFFEE_SHOT_REPLAY
 bool replay_storage_available(void) {

@@ -3,7 +3,5 @@
 bool coffee_workspace_booted(void) { return coffee_uart.supervisor != NULL; }
 const char *coffee_workspace_profile(void) { return coffee_uart.profile_revision; }
 
-void coffee_workspace_bind(const char *id) {
-    coffee_data_plane_set_identity(id, coffee_uart.profile_revision,
-        COFFEE_FIRMWARE_REVISION, COFFEE_TRANSPORT_REVISION);
-}
+const char *coffee_workspace_firmware(void) { return COFFEE_FIRMWARE_REVISION; }
+const char *coffee_workspace_transport(void) { return COFFEE_TRANSPORT_REVISION; }

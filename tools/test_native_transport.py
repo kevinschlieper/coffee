@@ -6632,8 +6632,6 @@ class NativeTransportProfileTests(unittest.TestCase):
             '\nextern "C" bool coffee_data_plane_display_rotation_initialize(',
             request_start)
         request = source[request_start:request_end]
-        identity = extract_function(source,
-            'extern "C" void coffee_data_plane_set_identity(')
         binding = read_native_source((CORE_DIR / "coffee_uart.c"))
         binding_start = binding.index(
             "static mp_obj_t coffee_uart_display_ui_wake(")
@@ -6660,10 +6658,12 @@ static portMUX_TYPE s_lock = 0;
 static bool s_started = true;
 extern "C" bool coffee_data_plane_started(void) { return s_started; }
 #include "../../tools/native_transport/machine_fixture.hpp"
-static void pump_strength_notify_worker() {}
+extern "C" void coffee_brew_enter() {}
+extern "C" void coffee_brew_leave() {}
+extern "C" void coffee_data_plane_pump_strength_startup_notify() {}
 static uint64_t g_now = 100000;
 uint64_t now_us() { return g_now; }
-''' + request + "\n" + identity + r'''
+''' + request + r'''
 int main() {
     auto deadline = [] {
         coffee_display_timing::Input input = {};
@@ -6709,7 +6709,7 @@ int main() {
             path.write_text(witness, encoding="utf-8")
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
                                     "-Werror", "-I", str(CORE_DIR), str(path),
-                                    *rust_link_args(), "-o", str(binary)], text=True, capture_output=True)
+                                    *rust_link_args(feature="workspace-host", discard_unused=True), "-o", str(binary)], text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)
             self.assertEqual(completed.returncode, 0, completed.stderr)
