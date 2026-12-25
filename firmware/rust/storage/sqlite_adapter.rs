@@ -9,7 +9,7 @@ use core::{
     sync::atomic::{AtomicPtr, Ordering},
 };
 
-mod vfs;
+pub(super) mod vfs;
 
 struct Database {
     task: AtomicPtr<c_void>,

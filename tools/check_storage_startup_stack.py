@@ -561,9 +561,7 @@ def _statement_prefixes(rust):
              ("coffee_db_apply", "sqlite3_step"),
              ("coffee_db_apply", "sqlite3_reset"),
              ("coffee_db_apply", "sqlite3_clear_bindings"),
-             ("coffee_db_apply", "sqlite3_prepare_v2"),
-             ("coffee_db_apply", "coffee_sqlite_vfs_error_scope_begin"),
-             ("coffee_db_apply", "coffee_sqlite_vfs_error_scope_end"))
+             ("coffee_db_apply", "sqlite3_prepare_v2"))
     # Each public owner has to reach all three phases of its own loan.
     # A linked step through another operation cannot witness this one.
     loans += tuple((entry, target) for entry in (*DEBUG_QUERIES, *HISTORY_QUERIES)
@@ -590,6 +588,11 @@ def _statement_prefixes(rust):
                 pending.extend(graph[pc]["callees"])
         return [graph[pc] for pc in seen]
 
+    # The first-failure scope is now entirely within the Rust apply loan.
+    operations = {node["name"] for node in descendants("coffee_db_apply")}
+    for boundary in ("begin", "end"):
+        if "coffee::storage::sqlite_adapter::vfs::" + boundary not in operations:
+            raise ValueError(f"unverified SQLite diagnostic {boundary}")
     start = {node["name"] for node in descendants("coffee_db_start")}
     if not {restore, sqlite.OPEN} <= start:
         raise ValueError("unverified database opening and restore")

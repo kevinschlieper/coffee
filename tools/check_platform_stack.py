@@ -800,7 +800,7 @@ def verify(rust):
     linked = {graph.get(pc, rust["functions"].get(pc, {})).get("name") for pc in destinations}
     required = {sqlite.STORE + "close", "coffee_db_apply", "coffee_sql_revoke",
                 "sqlite3_vfs_register", "coffee_db_start", "coffee_debug_store",
-                "coffee_sqlite_vfs_error_scope_begin", "coffee_sqlite_vfs_error_scope_end",
+                "coffee::storage::sqlite_adapter::vfs::begin", "coffee::storage::sqlite_adapter::vfs::end",
                 "sqlite3_config", "sqlite3_extended_errcode", "sqlite3_log",
                 "sqlite3_initialize", "sqlite3_shutdown", "sqlite3_db_config",
                 "sqlite3Initialize", "pcache1Init", "pcache1Shutdown",
@@ -843,7 +843,12 @@ def verify(rust):
                     "coffee::transport::capture::history::snapshot", "coffee_history_lock", "coffee_failure_volume",
                     "esp_vfs_fat_info"}
         if kind == "database":
-            required.update({"sqlite3_extended_errcode", "coffee_sqlite_vfs_copy_last_error"})
+            required.add("sqlite3_extended_errcode")
+            # This copy has no driver calls. Closed Rust leaves are
+            # terminal edges in the joined platform graph.
+            if not any(rust["functions"].get(child, {}).get("name") == "coffee_sqlite_vfs_copy_last_error"
+                       for pc in reachable([failure]) for child in graph[pc]["callees"]):
+                raise ValueError("unverified database failure detail")
         if missing := required - observed:
             raise ValueError(f"unverified {kind} failure path to {sorted(missing)}")
     # Verify both cold and retry callers, and require the FAT probe,

@@ -97,3 +97,20 @@ mod task;
 mod vfs;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 mod worker_adapter;
+
+// Both JSON replies and VFS diagnostics write decimal values into bounded
+// storage. This also handles the unsigned magnitude of i64::MIN.
+#[inline(always)]
+fn digits(out: &mut [u8; 20], mut value: u64) -> &[u8] {
+    let mut digits = out.iter_mut().rev();
+    for digit in digits.by_ref() {
+        let q = value / 10;
+        *digit = b'0' + (value - q * 10) as u8;
+        value = q;
+        if value == 0 {
+            break;
+        }
+    }
+    let start = digits.len();
+    out.get(start..).unwrap_or_default()
+}

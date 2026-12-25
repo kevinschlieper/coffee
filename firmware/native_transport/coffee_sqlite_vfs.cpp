@@ -22,7 +22,8 @@
 namespace {
 
 enum : uint8_t { kRoleOther = 'O', kRoleMain = 'M', kRoleJournal = 'J' };
-extern "C" const char *coffee_vfs_claim(uint8_t, const char *, size_t, bool *);
+extern "C" bool coffee_vfs_claim(uint8_t, const char *, size_t, int, int);
+extern "C" void coffee_vfs_error(const char *, int, uint8_t, int, int, int64_t);
 extern "C" void coffee_vfs_release(uint8_t);
 constexpr size_t kPathBytes = 512;
 
@@ -35,9 +36,6 @@ struct CoffeeFile {
 
 sqlite3_vfs s_vfs = {};
 bool s_registered = false;
-char s_last_error[128] = {};
-bool s_error_scope_active = false;
-bool s_error_scope_recorded = false;
 
 #ifdef COFFEE_SQLITE_VFS_TESTING
 int s_fail_sequence[2] = {};
@@ -56,61 +54,14 @@ bool inject_failure(int operation) {
 }
 #endif
 
-bool can_remember_error() {
-    return !s_error_scope_active || !s_error_scope_recorded;
-}
-
-void mark_error_recorded() {
-    if (s_error_scope_active) s_error_scope_recorded = true;
-}
-
-char role_code(const CoffeeFile *file) {
-    return file == nullptr ? '?' : static_cast<char>(file->role);
-}
-
 void remember_error(const char *operation, int error_number) {
-    if (!can_remember_error()) return;
-    {
-        coffee_text_t output_text = coffee_text_begin(s_last_error, sizeof(s_last_error));
-        coffee_text_append(&output_text, operation);
-        coffee_text_append(&output_text, ": errno ");
-        coffee_text_signed(&output_text, error_number);
-    }
-    mark_error_recorded();
+    coffee_vfs_error(operation, error_number, 0, -1, -1, -1);
 }
 
 void remember_file_error(const char *operation, const CoffeeFile *file,
                          sqlite3_int64 offset, int amount,
                          int error_number) {
-    if (!can_remember_error()) return;
-    if (amount >= 0) {
-        {
-            coffee_text_t output_text = coffee_text_begin(s_last_error, sizeof(s_last_error));
-            coffee_text_append(&output_text, operation);
-            coffee_text_append(&output_text, " fd");
-            coffee_text_signed(&output_text, file == nullptr ? -1 : file->fd);
-            coffee_text_append(&output_text, " r");
-            coffee_text_character(&output_text, role_code(file));
-            coffee_text_append(&output_text, " off");
-            coffee_text_signed(&output_text, static_cast<long long>(offset));
-            coffee_text_append(&output_text, " n");
-            coffee_text_signed(&output_text, amount);
-            coffee_text_append(&output_text, " e");
-            coffee_text_signed(&output_text, error_number);
-        }
-    } else {
-        {
-            coffee_text_t output_text = coffee_text_begin(s_last_error, sizeof(s_last_error));
-            coffee_text_append(&output_text, operation);
-            coffee_text_append(&output_text, " fd");
-            coffee_text_signed(&output_text, file == nullptr ? -1 : file->fd);
-            coffee_text_append(&output_text, " r");
-            coffee_text_character(&output_text, role_code(file));
-            coffee_text_append(&output_text, " e");
-            coffee_text_signed(&output_text, error_number);
-        }
-    }
-    mark_error_recorded();
+    coffee_vfs_error(operation, error_number, file->role, file->fd, amount, offset);
 }
 
 int file_close(sqlite3_file *base) {
@@ -365,11 +316,8 @@ int vfs_open(sqlite3_vfs *, sqlite3_filename name, sqlite3_file *base,
     file->lock_level = SQLITE_LOCK_NONE;
     file->role = flags & SQLITE_OPEN_MAIN_DB ? kRoleMain :
         flags & SQLITE_OPEN_MAIN_JOURNAL ? kRoleJournal : kRoleOther;
-    bool busy = false;
-    const char *refused = coffee_vfs_claim(file->role, name,
-        name ? strnlen(name, kPathBytes) : 0, &busy);
-    if (refused) {
-        remember_error(refused, busy ? EBUSY : EINVAL);
+    if (!coffee_vfs_claim(file->role, name, name ? strnlen(name, kPathBytes) : 0,
+                          EBUSY, EINVAL)) {
         file->role = kRoleOther;
         return SQLITE_CANTOPEN;
     }
@@ -556,35 +504,10 @@ int vfs_current_time_i64(sqlite3_vfs *, sqlite3_int64 *julian_milliseconds) {
 
 int vfs_last_error(sqlite3_vfs *, int capacity, char *message) {
     if (capacity <= 0 || message == nullptr) return 0;
-    size_t length = strlen(s_last_error);
-    if (length >= static_cast<size_t>(capacity)) length = capacity - 1;
-    memcpy(message, s_last_error, length);
-    message[length] = '\0';
-    return static_cast<int>(length);
+    return coffee_sqlite_vfs_copy_last_error(message, static_cast<size_t>(capacity));
 }
 
 }  // namespace
-
-extern "C" int coffee_sqlite_vfs_copy_last_error(char *destination,
-                                                     size_t capacity) {
-    if (destination == nullptr || capacity == 0) return -1;
-    size_t length = strlen(s_last_error);
-    if (length >= capacity) length = capacity - 1;
-    memcpy(destination, s_last_error, length);
-    destination[length] = '\0';
-    return static_cast<int>(length);
-}
-
-extern "C" void coffee_sqlite_vfs_error_scope_begin(void) {
-    s_last_error[0] = '\0';
-    s_error_scope_recorded = false;
-    s_error_scope_active = true;
-}
-
-extern "C" void coffee_sqlite_vfs_error_scope_end(void) {
-    s_error_scope_active = false;
-    s_error_scope_recorded = false;
-}
 
 extern "C" int coffee_sqlite_vfs_register(void) {
     if (s_registered) return SQLITE_OK;

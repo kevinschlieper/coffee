@@ -11,8 +11,6 @@ extern "C" {
 
 int coffee_sqlite_vfs_register(void);
 int coffee_sqlite_vfs_copy_last_error(char *destination, size_t capacity);
-void coffee_sqlite_vfs_error_scope_begin(void);
-void coffee_sqlite_vfs_error_scope_end(void);
 
 #ifdef COFFEE_SQLITE_VFS_TESTING
 enum {

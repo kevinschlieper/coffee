@@ -6,20 +6,12 @@ use crate::{
     storage::admission::Stage,
 };
 
-unsafe extern "C" {
-    fn coffee_sqlite_vfs_error_scope_begin();
-    fn coffee_sqlite_vfs_error_scope_end();
-}
-
 impl Store {
     pub(in crate::storage) fn error_scope<T>(&mut self, call: impl FnOnce(&mut Self) -> T) -> T {
-        unsafe {
-            coffee_sqlite_vfs_error_scope_begin();
-        }
+        use crate::storage::sqlite_adapter::vfs;
+        vfs::begin();
         let value = call(self);
-        unsafe {
-            coffee_sqlite_vfs_error_scope_end();
-        }
+        vfs::end();
         value
     }
 }

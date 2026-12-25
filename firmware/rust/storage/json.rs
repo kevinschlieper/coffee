@@ -49,21 +49,8 @@ impl<'a> Writer<'a> {
     }
 
     #[inline(never)]
-    fn unsigned(&mut self, mut value: u64) {
-        let mut digits = [0; 20];
-        let mut n = 0;
-        for digit in digits.iter_mut().rev() {
-            let q = value / 10;
-            *digit = b'0' + (value - q * 10) as u8;
-            n += 1;
-            value = q;
-            if value == 0 {
-                break;
-            }
-        }
-        if let Some(bytes) = digits.get(20 - n..) {
-            self.raw(bytes);
-        }
+    fn unsigned(&mut self, value: u64) {
+        self.raw(super::digits(&mut [0; 20], value));
     }
 
     #[inline(never)]

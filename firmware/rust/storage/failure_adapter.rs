@@ -93,9 +93,7 @@ pub(super) fn sample() -> Context {
     all(feature = "logs-host", feature = "sqlite-host")
 ))]
 pub(super) fn vfs_error(out: &mut [u8; 48]) -> bool {
-    unsafe extern "C" {
-        fn coffee_sqlite_vfs_copy_last_error(destination: *mut u8, capacity: usize) -> i32;
-    }
+    use super::sqlite_adapter::vfs::coffee_sqlite_vfs_copy_last_error;
     // SAFETY: the VFS copies at most capacity bytes during this call.
     unsafe { coffee_sqlite_vfs_copy_last_error(out.as_mut_ptr(), out.len()) > 0 }
 }
