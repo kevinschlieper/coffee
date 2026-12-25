@@ -45,12 +45,9 @@ static int esp_ota_set_boot_partition(const esp_partition_t *) { abort(); }
 static int esp_partition_read(const esp_partition_t *, uint32_t, void *, size_t) { abort(); }
 static int esp_image_verify(int, const esp_partition_pos_t *, esp_image_metadata_t *) { abort(); }
 static void esp_restart() { abort(); }
-extern "C" int nvs_commit(uint32_t) { abort(); }
-extern "C" int nvs_set_blob(uint32_t, const char *, const void *, size_t) { abort(); }
 extern "C" int nvs_set_u64(uint32_t, const char *, uint64_t) { abort(); }
 static void coffee_panic_record_set_candidate(const char *, const char *) { abort(); }
 static uint64_t coffee_usb_ota_poc_main_boot_elapsed_us() { abort(); }
-static const char coffee_release_payload_id[] = "";
 struct InternalHeapSample { uint32_t free_bytes, largest_block; };
 static InternalHeapSample internal_heap_sample() { abort(); }
 #include "data_plane_ota_state.inc.hpp"

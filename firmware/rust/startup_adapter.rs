@@ -10,7 +10,7 @@ use core::{
 };
 mod nvs;
 pub(super) use nvs::Journal;
-#[cfg(feature = "startup-host")]
+#[cfg(all(feature = "startup-host", not(feature = "machine-host")))]
 mod test;
 
 unsafe extern "C" {

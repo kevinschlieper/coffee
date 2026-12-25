@@ -61,7 +61,7 @@ static bool replay_machine_shot(const char *dir) {
     replay_client_begin();
     drain_telemetry();
     assert(coffee_data_plane_started() && s_shot_event_queue == &queue);
-    assert(boot_calls == 3 && published_workers == 1 && launches == 3);
+    assert(launches == 3);
     const auto initial_status = storage_status();
     panel_replay::start();
     assert(initial_status.touch_input_available);
@@ -194,6 +194,10 @@ static bool replay_machine_shot(const char *dir) {
     issue(COFFEE_SHOT_REQUEST_RECIPE_SELECT, "\"pump_strength_percent\":65");
     assert(storage_status().shot_live.recipe_revision == 1 && replay_recipe().revision == 2);
     panel_replay::rotate_during_shot(edit.id);
+    // The workspace confirms health while its shot is still live.
+    // Subsequent reattachment and storage errors cannot reopen this boot.
+    coffee_data_plane_startup_confirmed();
+    const auto confirmed_at = boot_nvs::writes.size();
     replay_delayed_ack(id);
 
     // A client cursor is independent of the recorder and the brew owner.
@@ -213,7 +217,7 @@ static bool replay_machine_shot(const char *dir) {
     assert(coffee_uart_copy_current_stop_input(&prior));
     assert(replay_client_handoff() == 0);
     assert(!coffee_uart_copy_current_stop_input(&renewed));
-    assert(boot_calls == 3 && published_workers == 1 && launches == 3);
+    assert(launches == 3);
     uint64_t deadline;
     assert(coffee_identity_matches_locked("b") && !coffee_wake_take_locked(&deadline));
     panel_replay::after_attach();
@@ -409,8 +413,7 @@ static bool replay_machine_shot(const char *dir) {
     assert(!initialize_shot_store(storage, true));
     assert(!db.ready && storage.retry_at_us == now_us() + 5000000ULL &&
            storage_status().shot_store_state == 2 && strstr(storage_status().shot_store_error, "selected recipe read failed"));
-    assert(stage_count == 5 && stages[4].failed &&
-           !strcmp(stages[4].name, "sqlite_selected_recipe_returned"));
+    assert(!stage_count && boot_nvs::writes.size() == confirmed_at);
     const auto retained = replay_recipe();
     assert(retained.revision == 2 && retained.pump_strength_percent == 65);
     return true;

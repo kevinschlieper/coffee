@@ -12,7 +12,7 @@ using coffee_display_timing::Operation;
 using coffee_display_timing::Exchange;
 static replay_task_t panel, touch;
 enum { DELAY = 1, PAUSE };
-static unsigned signals, frames, blanks, fills;
+static unsigned signals, frames, blanks, fills, samples;
 static coffee_touch_event_t input;
 static coffee_display_projection_t projection;
 static coffee_display_layout_t layout;
@@ -33,7 +33,7 @@ extern "C" void coffee_touch_signal(void *task) {
     assert(task == &touch_started);
     ++signals;
 }
-extern "C" void coffee_touch_sample(coffee_touch_event_t *event) { *event = input; }
+extern "C" void coffee_touch_sample(coffee_touch_event_t *event) { ++samples; *event = input; }
 extern "C" int64_t coffee_display_wall() { return 1735689600; }
 extern "C" bool coffee_display_wifi(void *network) {
     assert(network == &wifi);
@@ -108,12 +108,11 @@ static coffee_touch_event_batch_t read(uint32_t after) {
     return batch;
 }
 static void start() {
-    assert(display_started && touch_started && !touch_milestones);
+    assert(display_started && touch_started && !samples);
     replay_start(&touch, touch_entry, DELAY);
     replay_step(&touch, DELAY);
-    assert(touch_milestones == 1); // No M5 sample until the panel opens.
+    assert(!samples); // No M5 sample until the panel opens.
     replay_start(&panel, display_entry, DELAY);
-    assert(panel_milestones == 3);
 }
 static void rotate_during_shot(const char *id) {
     const auto before = read(0);
@@ -126,7 +125,7 @@ static void rotate_during_shot(const char *id) {
     input.was_pressed = input.pressed = input.touch_count = 1;
     replay_step(&touch, DELAY);
     auto pressed = read(0);
-    assert(touch_milestones == 2 && pressed.count == 1 && pressed.events[0].x == 57 &&
+    assert(samples == 1 && pressed.count == 1 && pressed.events[0].x == 57 &&
            pressed.events[0].at_us == now_us() && pressed.events[0].display_rotation == 1);
     assert(coffee_data_plane_display_rotation_request(0));
     // The panel has no pause acknowledgement yet.

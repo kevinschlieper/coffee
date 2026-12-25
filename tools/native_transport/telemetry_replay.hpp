@@ -17,7 +17,7 @@ static TelemetryQueue inputs;
 static TelemetryQueue *s_telemetry_queue;
 static void *telemetry_worker;
 static void run_reader() { coffee_telemetry_task(telemetry_worker); }
-static uint32_t s_telemetry_startup, milestones, telemetry_waits, last_wait;
+static uint32_t s_telemetry_startup, telemetry_waits, last_wait;
 
 static int xQueueSend(TelemetryQueue *q, const void *item, int wait) {
     assert(!wait && q == &inputs);
@@ -36,34 +36,8 @@ static int xQueueReceive(TelemetryQueue *q, void *item, TickType_t wait) {
     --q->count;
     return pdTRUE;
 }
-static unsigned touch_milestones, panel_milestones;
-extern "C" void coffee_startup_diagnostics_worker(const char *stage, const char *task,
-        const char *status, const char *error) {
-    if (!strcmp(task, "display")) {
-        const char *names[] = {"display_task_enter", "display_canvas_ready", "shot_sound_ready"};
-        assert(panel_milestones < 3 && !strcmp(stage, names[panel_milestones]));
-        if (panel_milestones == 2) {
-            assert(!strcmp(status, "degraded") && error && !strcmp(error, "speaker unavailable"));
-        } else {
-            assert(!error && !strcmp(status, panel_milestones ? "ok" : "enter"));
-        }
-        ++panel_milestones;
-        return;
-    }
-    if (!strcmp(task, "touch")) {
-        assert(!error && touch_milestones < 2);
-        assert(!strcmp(stage, touch_milestones ? "touch_first_sample_returned" : "touch_task_enter"));
-        assert(!strcmp(status, touch_milestones ? "ok" : "enter"));
-        ++touch_milestones;
-        return;
-    }
-    assert(!strcmp(task, "telemetry") && !error && milestones == s_telemetry_startup);
-    assert(!strcmp(stage, milestones ? "telemetry_worker_ready" : "telemetry_task_enter"));
-    assert(!strcmp(status, milestones ? "ok" : "enter"));
-    ++milestones;
-}
 static void xSemaphoreGive(uint32_t &signals) {
-    assert(signals < 2 && milestones == signals + 1);
+    assert(signals < 2);
     ++signals;
 }
 #include "data_plane_telemetry_wait.inc.hpp"

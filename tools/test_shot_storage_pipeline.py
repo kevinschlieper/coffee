@@ -2027,15 +2027,7 @@ static uint64_t now_us() { return g_now_us; }
 #include <errno.h>
 static const char *kShotDataDirectory;
 static const char *kShotDatabasePath;
-struct Stage { const char *name; const char *status; bool failed; };
-static Stage stages[16];
-static size_t stage_count;
-extern "C" void coffee_startup_diagnostics_checkpoint(const char *stage, const char *task,
-        const char *status, const char *error) {
-    if (!strcmp(task, "main")) return;
-    assert(!strcmp(task,"storage") && stage_count < 16);
-    stages[stage_count++] = {stage, status, error && error[0]};
-}
+#include "startup_replay.hpp"
 #include "uart_history.h"
 #include "storage_replay.hpp"
 static const char *repaired_directory;
@@ -6038,6 +6030,7 @@ static void run_telemetry() {
 }
 
 int main(int argc, char **argv) {
+    coffee_startup_diagnostics_begin_early();
     if (argc == 2 && !strcmp(argv[1], "--telemetry")) {
         run_telemetry();
         replay_brew_end();
@@ -6049,6 +6042,7 @@ int main(int argc, char **argv) {
         observe_detach = !strcmp(argv[1], "--observe-detach");
         assert(coffee_target_profile(96.0f, false));
         assert(replay_machine_shot(argv[2]));
+        boot_nvs::output();
         replay_brew_end();
         replay_stop(&telemetry);
         replay_supervisor_end();
@@ -6195,7 +6189,7 @@ int main(int argc, char **argv) {
                 str(NATIVE / "coffee_sqlite_vfs.cpp"), str(sqlite_object),
                 str(NATIVE / "resource_history.cpp"),
                 *replay_objects(work), "-pthread", str(network), *openssl,
-                *rust_link_args(feature="machine-host", discard_unused=True),
+                *rust_link_args(feature="machine-host,startup-host,watch-host", discard_unused=True),
                 "-o", str(executable),
             ]
             built = subprocess.run(command, cwd=ROOT, text=True,
@@ -6216,6 +6210,37 @@ int main(int argc, char **argv) {
                     replay = subprocess.run([executable, schedule, work / schedule[2:]],
                                             cwd=ROOT, text=True, capture_output=True, timeout=30)
                     self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
+                    journal = [json.loads(line[5:]) for line in replay.stdout.splitlines()
+                               if line.startswith("BOOT ")]
+                    self.assertTrue(journal)
+                    self.assertEqual(journal[0]["stage"], "mp_init_complete")
+                    self.assertEqual([row["sequence"] for row in journal],
+                                     list(range(1, len(journal) + 1)))
+                    failures = [row for row in journal
+                                if row["stage"] == "data_plane_start_allocation_failed"]
+                    self.assertEqual(len(failures), 2)
+                    for failure in failures:
+                        self.assertEqual(failure["status"], "failed")
+                        self.assertIn("internal free", failure["error"])
+                        self.assertIn("largest", failure["error"])
+                    self.assertEqual(sum(row["stage"] == "data_plane_start_returned"
+                                         for row in journal), 1)
+                    workers = [(row["stage"], row["stage_status"]) for row in journal
+                               if row["task"] in ("telemetry", "display", "touch")]
+                    self.assertEqual(workers, [
+                        ("telemetry_task_enter", "enter"), ("telemetry_worker_ready", "ok"),
+                        ("touch_task_enter", "enter"), ("display_task_enter", "enter"),
+                        ("display_canvas_ready", "ok"), ("shot_sound_ready", "degraded"),
+                        ("touch_first_sample_returned", "ok"),
+                    ])
+                    confirmed = journal[-1]
+                    self.assertEqual(confirmed["status"], "confirmed")
+                    self.assertEqual(confirmed["error"], "speaker unavailable")
+                    self.assertEqual(confirmed["error_task"], "display")
+                    self.assertEqual(confirmed["error_stage"], "shot_sound_ready")
+                    participants = {row[0]: row[2:4] for row in confirmed["participants"]}
+                    self.assertEqual(participants["touch"], ["touch_first_sample_returned", "ok"])
+                    self.assertEqual(participants["display"], ["shot_sound_ready", "degraded"])
             store = subprocess.run([executable, "--storage"], cwd=ROOT, text=True,
                                    capture_output=True, timeout=30)
             self.assertEqual(store.returncode, 0, store.stdout + store.stderr)

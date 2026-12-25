@@ -93,7 +93,6 @@ extern "C" int coffee_kv_open(const char *, bool write, uint32_t *) {
     return 1; // No NVS namespace on first boot.
 }
 extern "C" int coffee_kv_blob(uint32_t, const char *, void *, size_t *) { abort(); }
-extern "C" void nvs_close(uint32_t) { abort(); }
 extern "C" int nvs_get_u64(uint32_t, const char *, uint64_t *) { abort(); }
 extern "C" const char *coffee_host_journal_path(const char *, bool write) {
     assert(!write);

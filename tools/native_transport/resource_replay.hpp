@@ -133,17 +133,10 @@ extern "C" int coffee_host_fsync(int fd) {return fsync(fd);}
 extern "C" bool replay_storage_available();
 extern BrewPumpDecisionScratch *s_brew_pump_decision;
 static FakeQueue startup_events;
-static unsigned boot_calls, published_workers, launches;
+static unsigned launches;
 static bool reserved[COFFEE_BOOT_TELEMETRY + 1];
 struct BootHeap { uint32_t free, largest; };
 extern "C" void coffee_start_heap(BootHeap *out) { *out = {}; }
-extern "C" void coffee_startup_diagnostics_fail(const char *stage, const char *task, const char *detail) {
-    assert(!strcmp(stage,"data_plane_start_allocation_failed") && !strcmp(task,"main"));
-    assert(strstr(detail, "internal free") && strstr(detail,"largest"));
-}
-extern "C" bool coffee_startup_diagnostics_begin() { ++boot_calls; return true; }
-extern "C" void coffee_startup_diagnostics_started() { assert(!published_workers++); }
-extern "C" void coffee_startup_diagnostics_flush() {}
 extern "C" void coffee_start_initialize() {
     portENTER_CRITICAL(&s_lock);
     coffee_drive_start_locked();
@@ -194,7 +187,7 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *owner) {
     return &reserved[kind];
 }
 extern "C" void coffee_start_release(uint8_t kind, void *handle) {
-    assert(handle && reserved[kind] && !published_workers);
+    assert(handle && reserved[kind] && !coffee_data_plane_started());
     if (kind == COFFEE_BOOT_TELEMETRY) free(handle);
     if (kind == COFFEE_BOOT_SHOTS) storage.json = nullptr;
     reserved[kind] = false;
