@@ -22,7 +22,7 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
 | Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
-| Telemetry | 4,096 | 3,536 | 1,648 | 1,648 | 1,888 |
+| Telemetry | 4,096 | 3,536 | 1,664 | 1,664 | 1,872 |
 | Scale manager | 4,096 | 3,536 | 2,608 | 2,640 | 896 |
 | Touch | 3,072 | 2,512 | 1,536 | 1,536 | 976 |
 | Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
@@ -119,7 +119,7 @@ check for the recipe that selected it.
 The [database entry](../firmware/rust/storage/restore.rs) uses
 704 bytes in Rust. Including known platform frames from that entry gives
 2,656 bytes. The selected SQL compilation paths reach
-2,480 bytes at startup, 2,544 on remount and 2,464 on database retry.
+2,496 bytes at startup, 2,560 on remount and 2,464 on database retry.
 These paths still need the whole-call bounds below.
 
 ## Storage obligations
@@ -256,7 +256,7 @@ questions.
    The verifier follows the call from the Rust storage cycle to the update
    worker and through its queue receive operation.
    The guarded update path uses 4,400 bytes and journal loading at mount
-   uses 3,808. Resource history reaches 3,840 bytes, including tail recovery,
+   uses 3,824. Resource history reaches 3,840 bytes, including tail recovery,
    file rotation, sync and catalog refresh. The log paths use at most
    4,000 bytes with the same I/O ceiling. This check covers the writer,
    directory scan, active read barrier and file reopening. Encoding one
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 221 | 1,049 | 84 | 137 | 3,494 | 179 |
-| Bluetooth diagnostics | 242 | 1,079 | 95 | 147 | 3,523 | 189 |
+| Standard | 225 | 1,077 | 84 | 141 | 3,504 | 183 |
+| Bluetooth diagnostics | 246 | 1,107 | 95 | 151 | 3,533 | 193 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -878,14 +878,27 @@ caller's frames.
 | Fingerprint service | 48 | 1,248 |
 
 [Workspace attachment](../firmware/rust/client/workspace.rs)
-uses 416 bytes in Rust and 2,560 including platform calls.
+uses 880 bytes in Rust and 2,704 including platform calls.
 Detach uses 672 and 1,072 bytes respectively. The verifier follows
 startup, failed installation cleanup, control revocation and receipt
 drain. The [startup transaction](../firmware/rust/boot.rs) alone uses
-368 Rust bytes. The [task check](../tools/check_telemetry_stack.py)
+832 Rust bytes. The [task check](../tools/check_telemetry_stack.py)
 verifies the worker address, stack size and priority for each of the
 five launchers separately. It also checks that the storage task receives
 the descriptor with the verified buffer sizes.
+
+The [startup journal](../firmware/rust/startup.rs) holds the fixed
+record and 1,536-byte encoding buffer in static storage. The checks
+follow the writer lease, heap and stack samples, NVS writes and commit
+from each hook. The caller must supply 3,072 bytes at native entry.
+The interpreter's live frames remain outside those figures.
+
+| Startup hook | Rust peak | Peak with drivers |
+| --- | ---: | ---: |
+| Early initialization | 464 | 2,288 |
+| Compile entry | 576 | 2,400 |
+| Compile return | 576 | 2,400 |
+| Application health confirmation | 544 | 2,368 |
 
 If brew task creation fails, the binding logs the diagnostic
 after the native entry returns. The logging call and its formatter
@@ -899,7 +912,7 @@ offline verifier checks the frame against the linked unwind information.
 
 | Workspace operation | Binding | Native with drivers | Total bytes | Remaining |
 | --- | ---: | ---: | ---: | ---: |
-| Workspace attachment | 320 | 2,560 | 2,880 | 192 |
+| Workspace attachment | 320 | 2,704 | 3,024 | 48 |
 | Workspace detachment | 32 | 1,072 | 1,104 | 1,968 |
 | Workspace command submission | 96 | 800 | 896 | 2,176 |
 | Workspace UART stop | 32 | 1,088 | 1,120 | 1,952 |
@@ -1078,7 +1091,7 @@ loss reporting and the thermal sample path from the same task.
 
 | Telemetry operation | Rust peak | Peak including platform calls |
 | --- | ---: | ---: |
-| Complete telemetry task | 1,168 | 1,648 |
+| Complete telemetry task | 1,184 | 1,664 |
 | Process a message or timeout | 1,136 | 1,616 |
 | Publish machine state | 848 | 1,328 |
 | Publish live shot and stop input | 672 | 960 |
@@ -1213,22 +1226,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225160610` was built from `811c497e90cae294cb16e529b803dc131c72cf11`.
+Firmware `20261225162935` was built from `f1b2110dd4b59ec94c13717dca4e32ea9974a283`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `90e1f959950239a00fa12ff5ea7d0fe9716b345f33481af952bf0d91173b62ea` |
-| `stack-checks/result.json` | `b6cefe43bdd1318f1e41a4e3a2faff474d45d72601fdbae0909759e1bb550a78` |
-| `recovery.elf` | `8ab9fae8ce58dbea9355387188720d04b4f4e1caec1f45a6d853bb9c236ac5a3` |
-| `stack-checks/recovery/result.json` | `9c98647f9d88ebf6e7ac9b17532a2a7040c0f03b20fddb50f8a480b16e7550c4` |
+| `micropython.elf` | `200610c56e456d578989d0df07c615223f299b93fd71b4eb5f538c17975b63c6` |
+| `stack-checks/result.json` | `dbb89cf43c89e8b827463bb4933bdf938c8672b8333fcb227d3c775f76695c21` |
+| `recovery.elf` | `317923f21b5dcd15989de12824d63611df387386ff2f435df35468035fae92f7` |
+| `stack-checks/recovery/result.json` | `1afb705df2392d64b0831c770d037d3a689515f6def88027a1490b40373a633b` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225160547` was built from `ad0d10e97d32c963f03401cf95bef8f3de7b5491`.
+Firmware `20261225162927` was built from `ddd0a86c6133e9076e27c3116ef709c1f512e7e8`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `ec43fd4e8962d3e70a61773e413c5d199825e2ed681e2248442617df5cd86318` |
-| `stack-checks/result.json` | `4abdf84b9dc7cc122efd5e891ed4c998b03178cb05f7e7b4a8ff8d6a320e5a35` |
-| `recovery.elf` | `21d7ff9ca0ff3237a5e1846d11a66edcf3eb3122e1c07d540b5fadf44428ea95` |
-| `stack-checks/recovery/result.json` | `fce8fd11d137bdf68c5b266b13f1303b61c42e0693590c8cf9cbac35cdd9b114` |
+| `micropython.elf` | `0e2490422f651349f9f21f269972302b95528c68d41cf7170ce676dfc33812b4` |
+| `stack-checks/result.json` | `de255b0aaf6b20260b484d869b50284689df98fbc282adb50f5e573755f0954b` |
+| `recovery.elf` | `0bfab1576f6416fb95f2f7fb0bbd44bfcef0eea062f5c54e2924c6c04c501dac` |
+| `stack-checks/recovery/result.json` | `353548d65ba129b32660120a8f53699bac5e50682f59f1d0379e3ddfb19e39c1` |

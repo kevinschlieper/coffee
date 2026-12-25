@@ -300,7 +300,7 @@ The log writer takes a separate copy before encoding each record.
 | [Brew](../firmware/rust/brew/runtime.rs) | Command order, cycle, thermal prediction, recipes, [heater and valve ownership](../firmware/rust/control/brew.rs), duty, stop and [pump decisions](../firmware/rust/pump/state/decision.rs) | Lock and clock operations, shared observations, queue delivery and wakeups |
 | [Pump](../firmware/rust/pump/port.rs) | Bus and device lifetime, startup, interface choice, calibration, retries, pressure, dimmer transfers and [flow capture](../firmware/rust/pump/state/capture.rs) | [IDF operations](../firmware/native_transport/pump_port_idf.hpp), UART handoff, PSRAM allocation and NVS reads and writes |
 | [Scale](../firmware/rust/scale/manager.rs) | [Startup and reconnects](../firmware/rust/scale/lifecycle.rs), [device selection](../firmware/rust/scale/lifecycle/discovery.rs), notification ring, loss accounting, request and callback batches, [GATT](../firmware/rust/scale/gatt.rs), sampling, timer, tare, deadlines and [live publication](../firmware/rust/scale/publication.rs) | NimBLE host and callbacks, diagnostic probes and event delivery |
-| [Telemetry](../firmware/rust/recorder/worker.rs) | [Frame assembly](../firmware/rust/ingress.rs), [cleaning](../firmware/rust/recorder/cleaning.rs), [shot timer](../firmware/rust/recorder/cycle.rs), [sensor handoffs](../firmware/rust/recorder/handoff.rs), [snapshot generation](../firmware/rust/recorder/projection.rs), [heater history](../firmware/rust/meter.rs), [queue admission and loss tracking](../firmware/rust/recorder/queue.rs), [shot records](../firmware/rust/recorder.rs) and summaries | Queue operations, lock acquisition, clock reads and startup diagnostics |
+| [Telemetry](../firmware/rust/recorder/worker.rs) | [Frame assembly](../firmware/rust/ingress.rs), [cleaning](../firmware/rust/recorder/cleaning.rs), [shot timer](../firmware/rust/recorder/cycle.rs), [sensor handoffs](../firmware/rust/recorder/handoff.rs), [snapshot generation](../firmware/rust/recorder/projection.rs), [heater history](../firmware/rust/meter.rs), [queue admission and loss tracking](../firmware/rust/recorder/queue.rs), [shot records](../firmware/rust/recorder.rs) and summaries | Queue operations, lock acquisition, clock reads and stack sampling |
 | [Storage](../firmware/rust/storage/task.rs) | [SD card lifetime](../firmware/rust/storage/media.rs), [health](../firmware/rust/storage/health.rs), [capture logs](../firmware/rust/storage/logs.rs), [resource history](../firmware/rust/storage/resources.rs), database scheduling, [SQLite lifetime and transactions](../firmware/rust/storage/database.rs), [schema upgrades](../firmware/rust/storage/schema.rs), bounded batches, [delivery and recovery](../firmware/rust/storage/delivery.rs), [event admission](../firmware/rust/storage/admission.rs), [staged writes and finalization](../firmware/rust/storage/admission/execution.rs), [workspace queries](../firmware/rust/storage/query.rs), [job receipts](../firmware/rust/jobs.rs), retries and deferred flush | SQLite and VFS calls, file I/O, network upload and OTA operations |
 | [Upload receiver](../firmware/rust/ota/stream.rs) | Queue and buffer lifetime, receiver start and join, block leases, prefix, byte count, deadline, cancellation and terminal receipt | Socket I/O, PSRAM, task and queue operations |
 | [Boot watchdog](../firmware/rust/ota/watch.rs) | Trial latch, candidate state checks, elapsed time and timeout action | Partition state, clock, panic record and restart |
@@ -879,8 +879,23 @@ event batch in PSRAM and reserves the mutex before starting the task.
 Failed creation releases the mutex and the batch. A successful launch
 gives one worker the batch for its lifetime. Each event read borrows
 that batch through processing. The [supervisor replay](../tools/native_transport/uart_scheduler.h)
-faults and restarts an actual port pair. Startup diagnostics and the
-remaining VM transfers are under review.
+faults and restarts an actual port pair.
+
+The [startup journal](../firmware/rust/startup.rs) owns the boot sequence,
+trial identity, resource samples, [schema 2 encoding](../firmware/rust/startup/json.rs)
+and previous failure record. A private writer lease serializes the
+compile hooks with storage and main checkpoints. The VM filename is
+borrowed only while comparing it with the installed release. If a
+compile hook cannot obtain the lease, it leaves the payload path intact.
+Only the [NVS adapter](../firmware/rust/startup_adapter/nvs.rs) handles
+raw blobs and it closes the journal on every exit.
+
+Telemetry and touch each publish two milestones. Display publishes up
+to three, including early exits. The [worker slots](../firmware/rust/startup_adapter.rs)
+hold only a stack sample and static strings. Each slot is claimed once
+and published with release ordering. Flushing stops at the first
+unpublished slot. Workers never wait for the journal or write flash.
+The status of the remaining VM transfers is under review.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan
@@ -972,6 +987,11 @@ telemetry and storage tasks across two workspace lifetimes. It lets
 telemetry observe detachment separately or after reattachment. Both
 schedules check public snapshots, collected job results and durable data.
 The capture file must show both clients in order on the same profile.
+The [startup replay](../tools/native_transport/startup_replay.hpp) observes
+committed blobs. It checks both failed launches and one successful
+startup, then checks all seven worker messages in order. The speaker
+failure remains visible when the client confirms health during the
+shot. Subsequent attachment and storage faults leave that record intact.
 The [radio harness](../tools/native_transport/scale_machine.c) substitutes
 NimBLE operations and feeds packets through the subscription. The Rust
 manager handles discovery, connection, descriptor writes, verification
