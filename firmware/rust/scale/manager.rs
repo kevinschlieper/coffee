@@ -121,7 +121,7 @@ fn wait_ms(now: u64, wake: u64) -> u32 {
 
 impl Manager<'_> {
     fn io(&mut self, op: u8) -> i32 {
-        self.driver.service(op, self.turn, None)
+        self.driver.service(op, self.turn)
     }
 
     fn startup(&mut self, op: u8) -> i32 {
@@ -199,7 +199,7 @@ impl Manager<'_> {
     }
 
     fn record(&mut self, event: &Event) {
-        self.driver.service(RECORD, self.turn, Some(event));
+        crate::inbox::submit::scale(event);
     }
 
     fn report_loss(&mut self, reason: u8, first: u64, last: u64, count: u32) {

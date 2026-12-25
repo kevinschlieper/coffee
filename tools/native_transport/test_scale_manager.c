@@ -62,8 +62,78 @@ bool coffee_scale_send_request_locked(const coffee_radio_request_t *item) {
     return false;
 }
 
-static int service(uint8_t command, coffee_radio_turn_t *turn,
-                   const coffee_shot_scale_event_t *event) {
+static uint64_t turn_time_us;
+bool coffee_sensor_send_scale(const coffee_shot_scale_event_t *event, uint32_t *depth) {
+    assert(!owner_mux && !pipeline_mux && !sensor_lock);
+    *depth = 1;
+    if (expire == 4) {
+        assert(!records && wakes == 2);
+        assert(event->reason == COFFEE_SHOT_SCALE_REASON_CALLBACK_LOSS);
+        assert(event->loss_first_us == 70 && event->loss_last_us == 72);
+        assert(event->count == 3 && event->quality_flags == COFFEE_SHOT_SCALE_QUALITY_CALLBACK_LOSS);
+        ++records;
+        return true;
+    }
+    if (wakes == 6) {
+        assert(event && event->generation == 2 && event->scale_sequence == 1);
+        assert(event->kind == COFFEE_SHOT_SCALE_QUALITY && event->count == 1);
+        assert(event->detail_status == 89);
+        if (records == 12) {
+            assert(event->reason == COFFEE_SHOT_SCALE_REASON_HOST_FAILURE);
+            assert(event->address_type == 1 && !memcmp(event->address, address, 6));
+            assert(event->quality_flags == COFFEE_SHOT_SCALE_QUALITY_HOST_FAILURE);
+            assert(event->received_us == 2700002 && !event->request_id);
+        } else {
+            assert(records == 13 && event->reason == COFFEE_SHOT_SCALE_REASON_TARE_UNKNOWN);
+            assert(event->received_us == 2700003 && event->request_id == 3);
+            assert(event->address_type == 1 && !memcmp(event->address, address, 6));
+        }
+        ++records;
+        return true;
+    }
+    assert(event && event->address_type == 1);
+    assert(!memcmp(event->address, address, 6));
+    if (wakes >= 4) {
+        assert(event->generation == 2);
+        if (records == 9) {
+            assert(wakes == 4 && event->kind == COFFEE_SHOT_SCALE_SAMPLE);
+            assert(event->weight_cg == 0 && event->scale_sequence == 1);
+        } else {
+            assert(event->kind == COFFEE_SHOT_SCALE_QUALITY && event->count == 1);
+            assert(event->quality_flags == COFFEE_SHOT_SCALE_QUALITY_TARE);
+            if (wakes == 4) {
+                assert(event->reason == COFFEE_SHOT_SCALE_REASON_TARE_VERIFIED);
+                assert(event->request_id == 1 && event->received_us == 130);
+                assert(!event->detail_status && event->scale_sequence == 0);
+            } else {
+                assert(event->reason == COFFEE_SHOT_SCALE_REASON_TARE_UNKNOWN);
+                assert(event->request_id == 2 && event->received_us == turn_time_us);
+                assert(event->detail_status == BLE_HS_ETIMEOUT && event->scale_sequence == 1);
+            }
+        }
+        ++records;
+        return true;
+    }
+    assert(wakes == 2); /* No duplicate losses on the empty second turn. */
+    if (records == 0) {
+        assert(event->reason == COFFEE_SHOT_SCALE_REASON_HANDOFF_LOSS);
+        assert(event->loss_first_us == 109 && event->loss_last_us == 110);
+        assert(event->count == 2 && event->generation == 1);
+        assert(event->quality_flags == COFFEE_SHOT_SCALE_QUALITY_HANDOFF_LOSS);
+    } else if (records == 1) {
+        assert(event->reason == COFFEE_SHOT_SCALE_REASON_STALE_GENERATION);
+    } else if (records == 2) {
+        assert(event->reason == COFFEE_SHOT_SCALE_REASON_MALFORMED);
+    } else {
+        assert(event->kind == COFFEE_SHOT_SCALE_SAMPLE && event->weight_cg == 75);
+        assert(event->scale_sequence == records - 2);
+        assert(event->received_us == 100 + records);
+    }
+    ++records;
+    return true;
+}
+
+static int service(uint8_t command, coffee_radio_turn_t *turn) {
     assert(!owner_mux && !pipeline_mux);
     // Complete after CONNECT returns so the production manager has
     // published the dialing peer before the asynchronous reply arrives.
@@ -145,73 +215,8 @@ static int service(uint8_t command, coffee_radio_turn_t *turn,
         turn->now_us = wakes == 0 ? 100000 : wakes == 1 ? 102002 :
             wakes == 2 ? 103002 : wakes == 3 ? 103003 :
             wakes == 6 ? 2700003 : 2700000;
+        turn_time_us = turn->now_us;
         return 0;
-    case COFFEE_RADIO_RECORD:
-        if (expire == 4) {
-            assert(!records && wakes == 2);
-            assert(event->reason == COFFEE_SHOT_SCALE_REASON_CALLBACK_LOSS);
-            assert(event->loss_first_us == 70 && event->loss_last_us == 72);
-            assert(event->count == 3 && event->quality_flags == COFFEE_SHOT_SCALE_QUALITY_CALLBACK_LOSS);
-            ++records;
-            return 1;
-        }
-        if (wakes == 6) {
-            assert(event && event->generation == 2 && event->scale_sequence == 1);
-            assert(event->kind == COFFEE_SHOT_SCALE_QUALITY && event->count == 1);
-            assert(event->detail_status == 89);
-            if (records == 12) {
-                assert(event->reason == COFFEE_SHOT_SCALE_REASON_HOST_FAILURE);
-                assert(event->address_type == 1 && !memcmp(event->address, address, 6));
-                assert(event->quality_flags == COFFEE_SHOT_SCALE_QUALITY_HOST_FAILURE);
-                assert(event->received_us == 2700002 && !event->request_id);
-            } else {
-                assert(records == 13 && event->reason == COFFEE_SHOT_SCALE_REASON_TARE_UNKNOWN);
-                assert(event->received_us == 2700003 && event->request_id == 3);
-                assert(event->address_type == 1 && !memcmp(event->address, address, 6));
-            }
-            ++records;
-            return 1;
-        }
-        assert(event && event->address_type == 1);
-        assert(!memcmp(event->address, address, 6));
-        if (wakes >= 4) {
-            assert(event->generation == 2);
-            if (records == 9) {
-                assert(wakes == 4 && event->kind == COFFEE_SHOT_SCALE_SAMPLE);
-                assert(event->weight_cg == 0 && event->scale_sequence == 1);
-            } else {
-                assert(event->kind == COFFEE_SHOT_SCALE_QUALITY && event->count == 1);
-                assert(event->quality_flags == COFFEE_SHOT_SCALE_QUALITY_TARE);
-                if (wakes == 4) {
-                    assert(event->reason == COFFEE_SHOT_SCALE_REASON_TARE_VERIFIED);
-                    assert(event->request_id == 1 && event->received_us == 130);
-                    assert(!event->detail_status && event->scale_sequence == 0);
-                } else {
-                    assert(event->reason == COFFEE_SHOT_SCALE_REASON_TARE_UNKNOWN);
-                    assert(event->request_id == 2 && event->received_us == turn->now_us);
-                    assert(event->detail_status == BLE_HS_ETIMEOUT && event->scale_sequence == 1);
-                }
-            }
-            ++records;
-            return 1;
-        }
-        assert(wakes == 2); /* No duplicate losses on the empty second turn. */
-        if (records == 0) {
-            assert(event->reason == COFFEE_SHOT_SCALE_REASON_HANDOFF_LOSS);
-            assert(event->loss_first_us == 109 && event->loss_last_us == 110);
-            assert(event->count == 2 && event->generation == 1);
-            assert(event->quality_flags == COFFEE_SHOT_SCALE_QUALITY_HANDOFF_LOSS);
-        } else if (records == 1) {
-            assert(event->reason == COFFEE_SHOT_SCALE_REASON_STALE_GENERATION);
-        } else if (records == 2) {
-            assert(event->reason == COFFEE_SHOT_SCALE_REASON_MALFORMED);
-        } else {
-            assert(event->kind == COFFEE_SHOT_SCALE_SAMPLE && event->weight_cg == 75);
-            assert(event->scale_sequence == records - 2);
-            assert(event->received_us == 100 + records);
-        }
-        ++records;
-        return 1;
     case COFFEE_RADIO_REARM: {
         coffee_scale_snapshot_t detached;
         coffee_scale_sample_locked(&detached);
@@ -220,7 +225,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn,
             assert(records == 1 && !sample->valid);
             return 0;
         }
-        assert(!event && records == (wakes < 4 ? 9U : wakes == 4 ? 11U : wakes == 5 ? 12U : 14U));
+        assert(records == (wakes < 4 ? 9U : wakes == 4 ? 11U : wakes == 5 ? 12U : 14U));
         assert(sample->generation == connections && sample->lost_frames == 2);
         assert(sample->stale_generation_frames == 1 && sample->invalid_frames == 1);
         ++publications;
@@ -235,7 +240,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn,
         } else {
             assert(sample->valid && sample->sequence == 1 && sample->decoded.weight_cg == 0);
         }
-        assert(signals == (wakes < 5 ? wakes - 1 : 3));
+        assert(signals == records + (wakes < 5 ? wakes - 1 : 3));
         ++rearms;
         assert(requests == rearms * COFFEE_RADIO_REQUESTS);
         assert(callbacks == rearms * COFFEE_RADIO_CALLBACKS);
@@ -253,7 +258,7 @@ int main(void) {
         // Restart the host replay after testing the terminal overrun.
         // Begin the healthy run at the already-due deadline.
         wakes = expire == 5 ? 1 : 0;
-        records = 0;
+        records = signals = 0;
         static coffee_scale_att_trace_record_t packets[2];
         coffee_scale_att_trace_init();
         assert(coffee_scale_att_trace_set_storage(packets, 2));

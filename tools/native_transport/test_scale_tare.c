@@ -65,11 +65,9 @@ static int startup(uint8_t command, coffee_radio_turn_t *turn) {
     assert(false);
     return -1;
 }
-static int service(uint8_t command, coffee_radio_turn_t *turn,
-                   const coffee_shot_scale_event_t *event) {
+static int service(uint8_t command, coffee_radio_turn_t *turn) {
     assert(!locked);
     if (command == COFFEE_RADIO_CLOCK) return 0;
-    if (command == COFFEE_RADIO_RECORD) return coffee_data_plane_scale_event(event);
     assert(command == COFFEE_RADIO_WRITE_TARE && count &&
            reasons[count-1] == COFFEE_SHOT_SCALE_REASON_TARE_SUBMITTED);
     assert(turn->link.value == 9 && turn->link.connection == 7 && turn->link.generation == 3);

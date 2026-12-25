@@ -1,24 +1,23 @@
 //! Platform entry point, exclusive task storage and synchronous radio calls.
 use super::gatt::Ops;
 use super::manager::{self, Batch};
-use super::{CAPACITY, Event, RawFrame};
+use super::{CAPACITY, RawFrame};
 use crate::snapshots::RadioTurn;
 use core::{
     cell::UnsafeCell,
     sync::atomic::{AtomicBool, Ordering},
 };
 
-// The device uses separate linked adapters. Only the recurring path
-// may borrow a scale event. The notification batch stays in Rust.
+// The notification batch and recorder events never enter the driver.
 #[cfg(target_arch = "xtensa")]
 unsafe extern "C" {
     safe fn coffee_slot_clock() -> u64;
     fn coffee_scale_startup(op: u8, turn: &mut RadioTurn) -> i32;
-    fn coffee_scale_service(op: u8, turn: &mut RadioTurn, event: Option<&Event>) -> i32;
+    fn coffee_scale_service(op: u8, turn: &mut RadioTurn) -> i32;
 }
 
 #[cfg(not(target_arch = "xtensa"))]
-type Service = extern "C" fn(u8, &mut RadioTurn, Option<&Event>) -> i32;
+type Service = extern "C" fn(u8, &mut RadioTurn) -> i32;
 
 #[repr(C)]
 pub(super) struct Driver {
@@ -48,16 +47,15 @@ impl Driver {
         }
     }
     #[inline(always)]
-    pub(super) fn service(&self, op: u8, turn: &mut RadioTurn, event: Option<&Event>) -> i32 {
+    pub(super) fn service(&self, op: u8, turn: &mut RadioTurn) -> i32 {
         #[cfg(not(target_arch = "xtensa"))]
         {
-            (self.service)(op, turn, event)
+            (self.service)(op, turn)
         }
         #[cfg(target_arch = "xtensa")]
-        // SAFETY: the owner lends these disjoint buffers for a single
-        // synchronous operation. The adapter copies any queued value.
+        // SAFETY: the owner lends the turn for one synchronous operation.
         unsafe {
-            coffee_scale_service(op, turn, event)
+            coffee_scale_service(op, turn)
         }
     }
 }

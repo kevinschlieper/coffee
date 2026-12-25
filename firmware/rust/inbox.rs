@@ -206,6 +206,7 @@ pub(super) mod submit {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn scale(event: &ScaleEvent) -> bool {
         if event.received_us == 0 || !matches!(event.kind, SCALE_SAMPLE | SCALE_QUALITY) {
             return false;
@@ -232,6 +233,7 @@ pub(super) mod submit {
         sent
     }
 
+    #[inline(never)]
     pub(crate) fn pressure(event: &PressureEvent) -> bool {
         if event.received_us == 0 {
             return false;

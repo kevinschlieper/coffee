@@ -110,6 +110,7 @@ pub(crate) mod uart {
 
 #[cfg(any(target_arch = "xtensa", feature = "sensor-host"))]
 pub(crate) mod queue {
+    #[cfg(not(target_arch = "xtensa"))]
     use crate::{
         inbox::submit,
         snapshots::{PressureEvent, ScaleEvent},
@@ -127,16 +128,15 @@ pub(crate) mod queue {
 
     pub(crate) use super::locked;
 
+    #[cfg(not(target_arch = "xtensa"))]
     #[unsafe(no_mangle)]
     extern "C" fn coffee_data_plane_scale_event(event: Option<&ScaleEvent>) -> bool {
         event.is_some_and(submit::scale)
     }
 
-    #[inline(never)]
+    #[cfg(not(target_arch = "xtensa"))]
     #[unsafe(no_mangle)]
-    pub(crate) extern "C" fn coffee_data_plane_pressure_event(
-        event: Option<&PressureEvent>,
-    ) -> bool {
+    extern "C" fn coffee_data_plane_pressure_event(event: Option<&PressureEvent>) -> bool {
         event.is_some_and(submit::pressure)
     }
 }

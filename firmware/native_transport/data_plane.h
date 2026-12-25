@@ -903,8 +903,10 @@ bool coffee_data_plane_stop_input_snapshot(uint32_t run_generation,
 bool coffee_uart_copy_current_stop_input(coffee_stop_input_snapshot_t *snapshot);
 bool coffee_data_plane_stop_learning_completion(uint32_t expected_sequence,
     coffee_shot_completed_summary_t *summary);
+#ifndef ESP_PLATFORM
 bool coffee_data_plane_scale_event(const coffee_shot_scale_event_t *event);
 bool coffee_data_plane_pressure_event(const coffee_pressure_event_t *event);
+#endif
 void coffee_pressure_read_locked(coffee_pressure_status_t *out);
 #ifndef ESP_PLATFORM
 void coffee_test_pressure(const coffee_pressure_status_t *status);

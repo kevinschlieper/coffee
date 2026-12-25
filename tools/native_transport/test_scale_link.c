@@ -157,9 +157,45 @@ static int startup(uint8_t command, coffee_radio_turn_t *turn) {
     }
 }
 
-static int service(uint8_t command, coffee_radio_turn_t *turn,
-                   const coffee_shot_scale_event_t *event) {
-    (void)event;
+static uint64_t turn_time_us;
+bool coffee_sensor_send_scale(const coffee_shot_scale_event_t *event, uint32_t *depth) {
+    assert(!owner_mux && !pipeline_mux && !sensor_lock);
+    *depth = 1;
+    if (event->reason == COFFEE_SHOT_SCALE_REASON_STREAM_READY) {
+        assert(!owner_mux && !streams && !ready && event->generation == 42);
+        assert(event->address_type == 1 && event->address[5] == 6);
+        assert(scale_view().status.state == COFFEE_SCALE_READY);
+        ++streams;
+        return true;
+    }
+    if (scenario == DISCONNECTED) {
+        assert(!owner_mux && event->generation == 42 && event->detail_status == BROKEN);
+        if (!disconnects++) {
+            assert(event->reason == COFFEE_SHOT_SCALE_REASON_DISCONNECT);
+            assert(event->received_us == 10101);
+        } else {
+            assert(event->reason == COFFEE_SHOT_SCALE_REASON_TARE_UNKNOWN);
+            assert(event->request_id == 2 && event->received_us == turn_time_us);
+        }
+        return true;
+    }
+    assert(!owner_mux && scenario == LOCAL && event->request_id == 1 && event->generation == 42);
+    if (event->reason == COFFEE_SHOT_SCALE_REASON_TARE_REQUEST) {
+        assert(!requests++ && !submitted && event->detail_status == 0);
+        return true;
+    }
+    if (event->reason == COFFEE_SHOT_SCALE_REASON_TARE_SUBMITTED) {
+        assert(requests == 1 && !submitted++ && event->detail_status == COFFEE_SHOT_SCALE_TARE_AT_SHOT_START);
+        return true;
+    }
+    assert(writes == 1 && event->received_us == 12005);
+    assert(event->reason == COFFEE_SHOT_SCALE_REASON_TARE_TRANSPORT_COMPLETE);
+    assert(event->request_id == 1 && event->generation == 42);
+    ++tares;
+    return true;
+}
+
+static int service(uint8_t command, coffee_radio_turn_t *turn) {
     switch (command) {
     case COFFEE_RADIO_WAIT: {
         uint32_t expected = UINT32_MAX;
@@ -187,39 +223,6 @@ static int service(uint8_t command, coffee_radio_turn_t *turn,
         assert(!owner_mux && turn->link.connection == 8 && turn->link.generation == 42);
         assert(coffee_scale_fence_locked(8, 42));
         assert(turn->config.terminate_reason == 0x13);
-        return 0;
-    case COFFEE_RADIO_RECORD:
-        if (event->reason == COFFEE_SHOT_SCALE_REASON_STREAM_READY) {
-            assert(!owner_mux && !streams && !ready && event->generation == 42);
-            assert(event->address_type == 1 && event->address[5] == 6);
-            assert(scale_view().status.state == COFFEE_SCALE_READY);
-            ++streams;
-            return 0;
-        }
-        if (scenario == DISCONNECTED) {
-            assert(!owner_mux && event->generation == 42 && event->detail_status == BROKEN);
-            if (!disconnects++) {
-                assert(event->reason == COFFEE_SHOT_SCALE_REASON_DISCONNECT);
-                assert(event->received_us == 10101);
-            } else {
-                assert(event->reason == COFFEE_SHOT_SCALE_REASON_TARE_UNKNOWN);
-                assert(event->request_id == 2 && event->received_us == turn->now_us);
-            }
-            return 0;
-        }
-        assert(!owner_mux && scenario == LOCAL && event->request_id == 1 && event->generation == 42);
-        if (event->reason == COFFEE_SHOT_SCALE_REASON_TARE_REQUEST) {
-            assert(!requests++ && !submitted && event->detail_status == 0);
-            return 0;
-        }
-        if (event->reason == COFFEE_SHOT_SCALE_REASON_TARE_SUBMITTED) {
-            assert(requests == 1 && !submitted++ && event->detail_status == COFFEE_SHOT_SCALE_TARE_AT_SHOT_START);
-            return 0;
-        }
-        assert(writes == 1 && event->received_us == 12005);
-        assert(event->reason == COFFEE_SHOT_SCALE_REASON_TARE_TRANSPORT_COMPLETE);
-        assert(event->request_id == 1 && event->generation == 42);
-        ++tares;
         return 0;
     case COFFEE_RADIO_TIMER_WRITE:
         assert(!owner_mux && scenario == TIMER_EXPIRED && attempts == 1 && !timer_writes++);
@@ -425,6 +428,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn,
         if (!waits) turn->now_us = 10000;
         if (waits == 2) turn->now_us = scenario == TIMER_EXPIRED ? 17000 : 15000;
         else if (ready && scenario == TIMER_EXPIRED) turn->now_us = 11001;
+        turn_time_us = turn->now_us;
         return 0;
     case COFFEE_RADIO_READBACK: {
         uint64_t since;

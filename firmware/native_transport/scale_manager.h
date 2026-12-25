@@ -18,7 +18,6 @@
 #define COFFEE_RADIO_REQUEST 14U
 #define COFFEE_RADIO_CALLBACK 15U
 #define COFFEE_RADIO_CONNECT 16U
-#define COFFEE_RADIO_RECORD 19U
 #define COFFEE_RADIO_REARM 21U
 
 #define COFFEE_RADIO_TERMINATE 22U
@@ -202,8 +201,7 @@ void coffee_scale_heap(uint8_t kind, coffee_radio_heap_t *out);
 void coffee_scale_start(int32_t no_memory);
 void coffee_scale_timeout(int32_t error);
 int coffee_scale_startup(uint8_t command, coffee_radio_turn_t *turn);
-int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn,
-    const coffee_shot_scale_event_t *event);
+int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn);
 void coffee_scale_lifecycle_enter(void);
 void coffee_scale_pipeline_enter(void);
 void coffee_scale_pipeline_leave(void);
@@ -217,8 +215,7 @@ void coffee_scale_leave(void);
 typedef struct {
 #ifndef ESP_PLATFORM
     int (*startup)(uint8_t, coffee_radio_turn_t *);
-    int (*service)(uint8_t, coffee_radio_turn_t *,
-                   const coffee_shot_scale_event_t *);
+    int (*service)(uint8_t, coffee_radio_turn_t *);
 #endif
     coffee_scale_gatt_ops_t gatt;
 } coffee_radio_driver_t;

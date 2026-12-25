@@ -42,8 +42,7 @@ int coffee_scale_startup(uint8_t command, coffee_radio_turn_t *turn) {
     return 0;
 }
 
-int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn,
-                         const coffee_shot_scale_event_t *event) {
+int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn) {
     switch (command) {
     case COFFEE_RADIO_WAIT: {
         TickType_t wait = turn->wait_ms == UINT32_MAX ?
@@ -94,7 +93,6 @@ int coffee_scale_service(uint8_t command, coffee_radio_turn_t *turn,
         return ble_gattc_exchange_mtu(turn->link.connection, diagnostic_mtu_callback,
             (void *)(uintptr_t)turn->link.request_id);
 #endif
-    case COFFEE_RADIO_RECORD: return coffee_data_plane_scale_event(event);
     case COFFEE_RADIO_REARM:
         return (int)(uxQueueMessagesWaiting(callback_queue) + uxQueueMessagesWaiting(request_queue));
     case COFFEE_RADIO_REARM_CALLBACKS:

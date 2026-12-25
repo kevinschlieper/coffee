@@ -49,7 +49,7 @@ pub(super) fn sample(status: &Status, event: Option<&Event>) {
     update(|state| state.pressure = *status);
     if let Some(event) = event {
         #[cfg(any(target_arch = "xtensa", feature = "sensor-host"))]
-        crate::inbox_adapter::queue::coffee_data_plane_pressure_event(Some(event));
+        crate::inbox::submit::pressure(event);
         #[cfg(not(any(target_arch = "xtensa", feature = "sensor-host")))]
         {
             // The standalone pump replay records the queue submissions.
