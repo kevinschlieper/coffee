@@ -222,7 +222,7 @@ mod barrier;
 #[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
 pub(crate) mod brew;
 mod frame;
-#[cfg(target_arch = "xtensa")]
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use owners::update_preinfusion;
 mod owners;
 mod prime;

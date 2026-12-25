@@ -77,7 +77,20 @@ static void observe_byte(void) {
     coffee_uart_record(0, COFFEE_ORIGIN_MIRRORED, &byte, 1, 1, 100, 120, 0,
                        true, true, COFFEE_CAPTURE_COMPLETE);
 }
-static int xSemaphoreTake(void *lock, int delay) { (void)delay; return lock != NULL; }
+#ifdef COFFEE_SHOT_REPLAY
+extern bool replay_lose_next_control_lock(void);
+void replay_control_storage(coffee_control_core_t *storage) {
+    coffee_uart.control_lock = storage;
+    coffee_test_control_install(storage);
+}
+#endif
+static int xSemaphoreTake(void *lock, int delay) {
+    (void)delay;
+#ifdef COFFEE_SHOT_REPLAY
+    if (lock && lock == coffee_uart.control_lock && replay_lose_next_control_lock()) return 0;
+#endif
+    return lock != NULL;
+}
 static int xSemaphoreGive(void *lock) { assert(lock); return pdTRUE; }
 #define pdMS_TO_TICKS(t) (t)
 #define COFFEE_OWNER_API_TIMEOUT_MS 8000
@@ -209,8 +222,7 @@ static const char first[65] = "a", second[65] = "b", profile[65] = "profile", ot
 // This isolated cleaning test and the complete boot run in different
 // processes. Open a real control owner for the cleaning transition.
 void replay_begin_cleaning_session(void) {
-    coffee_uart.control_lock = &core;
-    coffee_test_control_install(&core);
+    replay_control_storage(&core);
     coffee_control_core_init(&core);
     const char id[64] = "clean";
     bool wake = false;
@@ -237,8 +249,7 @@ void replay_end_cleaning_session(void) {
     assert(!(event.output[button->offset] & button->mask));
     assert(coffee_control_close(&core, "clean") == COFFEE_CONTROL_OK);
     assert(coffee_test_control_sync());
-    coffee_uart.control_lock = NULL;
-    coffee_test_control_install(NULL);
+    replay_control_storage(NULL);
 }
 
 void replay_client_begin(void) {

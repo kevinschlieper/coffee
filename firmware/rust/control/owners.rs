@@ -300,7 +300,7 @@ pub extern "C" fn coffee_control_steam_water_mode_update(
     true
 }
 
-#[cfg(target_arch = "xtensa")]
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) fn update_preinfusion(id: &[u8; 33], generation: u32, active: bool, pump: bool) -> bool {
     let Some(n) = id.iter().position(|&b| b == 0) else {
         return false;
