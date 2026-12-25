@@ -1,4 +1,6 @@
-use super::{Descriptor, MaybeUninit, PATCH, Plan, REPLACE, ServiceRequest};
+//! Decode untrusted control documents directly into the caller's native bank.
+#![forbid(unsafe_code)]
+use super::{Descriptor, MaybeUninit, PATCH, Plan, REPLACE, Reset, ServiceRequest};
 
 struct Reader<'a>(&'a [u8]);
 
@@ -139,46 +141,18 @@ impl Reader<'_> {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_control_decode_plan(
-    bytes: *const u8,
-    len: usize,
-    out: Option<&mut MaybeUninit<Plan>>,
-) -> bool {
-    let Some(out) = out else { return false };
-    if bytes.is_null() || !(4..=4608).contains(&len) {
-        return false;
-    }
-    let input = unsafe { core::slice::from_raw_parts(bytes, len) };
+pub(super) fn plan(input: &[u8], out: &mut MaybeUninit<Plan>) -> bool {
     let Some(payload) = input.strip_prefix(b"CCP1") else {
         return false;
     };
-    // All-zero is a valid, empty plan. Never place the 5.5 kB bank on this stack.
-    let plan = unsafe {
-        out.as_mut_ptr().write_bytes(0, 1);
-        out.assume_init_mut()
-    };
-    Reader(payload).plan(plan).is_some()
+    Reader(payload).plan(Plan::empty(out)).is_some()
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_control_decode_service_request(
-    bytes: *const u8,
-    len: usize,
-    out: Option<&mut MaybeUninit<ServiceRequest>>,
-) -> bool {
-    let Some(out) = out else { return false };
-    if bytes.is_null() || !(9..=1024).contains(&len) {
-        return false;
-    }
-    let input = unsafe { core::slice::from_raw_parts(bytes, len) };
+pub(super) fn service(input: &[u8], out: &mut MaybeUninit<ServiceRequest>) -> bool {
     let Some(payload) = input.strip_prefix(b"CSG1") else {
         return false;
     };
-    // The operation is stored as the C integer value, including the initial zero.
-    let request = unsafe {
-        out.as_mut_ptr().write_bytes(0, 1);
-        out.assume_init_mut()
-    };
-    Reader(payload).service(request).is_some()
+    Reader(payload)
+        .service(ServiceRequest::empty(out))
+        .is_some()
 }

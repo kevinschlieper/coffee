@@ -282,11 +282,7 @@ pub extern "C" fn coffee_control_poll(
     if limit > 16 {
         return INVALID;
     }
-    // Zeroing the caller's batch also initializes unused slots and padding.
-    let poll = unsafe {
-        out.as_mut_ptr().write_bytes(0, 1);
-        out.assume_init_mut()
-    };
+    let poll = Poll::empty(out);
     poll.lost = c.observation_lost;
     for slot in poll.records.iter_mut().take(limit as usize) {
         if c.observation_count == 0 {

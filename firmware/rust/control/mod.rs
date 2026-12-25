@@ -2,6 +2,8 @@
 //! bank per candidate, and authorize output again under the transport lock.
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use requests::cancel_stop;
+mod buffer_adapter;
+use buffer_adapter::{Reset, name};
 mod layout;
 pub(crate) mod storage_adapter;
 pub(crate) use authority::{
@@ -195,28 +197,6 @@ impl Plan {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_control_validate_descriptor(desc: Option<&Descriptor>) -> bool {
-    desc.is_some_and(Descriptor::valid)
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_control_validate_frame(
-    desc: Option<&Descriptor>,
-    bytes: *const u8,
-    len: usize,
-) -> bool {
-    let Some(desc) = desc else {
-        return false;
-    };
-    !bytes.is_null()
-        && desc.valid()
-        && len == desc.length as usize
-        && desc.accepts(unsafe { core::slice::from_raw_parts(bytes, len) })
-}
-
 mod admission;
 mod authority;
 #[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
@@ -273,20 +253,6 @@ fn lease(ms: u32) -> bool {
     (10..=60000).contains(&ms)
 }
 
-// Bounded C string view. The C caller supplies readable storage up to a
-// terminator or capacity. Never borrow or retain one beyond the entry point.
-unsafe fn name<'a>(p: *const u8, cap: usize) -> Option<&'a [u8]> {
-    if p.is_null() {
-        return None;
-    }
-    for n in 0..cap {
-        if unsafe { *p.add(n) } == 0 {
-            return Some(unsafe { core::slice::from_raw_parts(p, n) });
-        }
-    }
-    None
-}
-
 fn matches_id(stored: &[u8], id: &[u8]) -> bool {
     stored.get(id.len()) == Some(&0) && stored.starts_with(id)
 }
@@ -334,36 +300,6 @@ impl Core {
                 && (d == LCC && self.preinfusion.active
                     || d == GICAR && self.preinfusion.needs_stop()))
             || (self.session.active && self.plan().enabled[d])
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_control_core_init(core: Output<Core>) {
-    if let Some(c) = core {
-        unsafe { c.as_mut_ptr().write_bytes(0, 1) };
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_control_direction_enabled(c: Option<&Core>, d: u32) -> bool {
-    c.is_some_and(|c| c.direction_enabled(d as usize))
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-impl Core {
-    unsafe fn matches(&self, id: *const u8) -> bool {
-        unsafe { name(id, 64) }.is_some_and(|id| matches_id(&self.session.session_id, id))
-    }
-}
-impl Event {
-    fn empty(out: &mut MaybeUninit<Event>) -> &mut Event {
-        // All event fields admit zero, including the C booleans.
-        unsafe {
-            out.as_mut_ptr().write_bytes(0, 1);
-            out.assume_init_mut()
-        }
     }
 }
 

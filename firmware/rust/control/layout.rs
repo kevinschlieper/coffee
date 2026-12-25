@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Descriptor {
@@ -380,42 +381,3 @@ const _: () = {
     assert!(size_of::<Core>() <= 33176);
     assert!(align_of::<Core>() <= align_of::<u64>());
 };
-
-// These types contain only integers, booleans, arrays and the zero-tag
-// Idle variant. Clear in place, never materialize a Core on a task stack.
-pub trait Reset: Sized {
-    fn clear(&mut self);
-}
-macro_rules! reset {
-    ($($ty:ty),+) => {$(
-        impl Reset for $ty {
-            fn clear(&mut self) {
-                unsafe { core::ptr::write_bytes(self, 0, 1) }
-            }
-        }
-    )+};
-}
-reset!(
-    RequestLedger,
-    RequestReceipt,
-    Core,
-    Session,
-    Injection,
-    SteamWater,
-    Preinfusion,
-    StartupPrime,
-    Owner,
-    Program,
-    Event,
-    Candidate,
-    Rescan,
-    PendingService,
-    Contribution,
-    Observation,
-    [Owner; 8],
-    [Descriptor; 2],
-    [PlanBank; 2],
-    [ConsumedId; 64],
-    [Injection; 2],
-    [Observation; 32]
-);
