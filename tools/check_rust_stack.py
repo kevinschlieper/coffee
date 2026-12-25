@@ -120,19 +120,20 @@ PRODUCERS = {"coffee_usb_receive_open", "coffee_usb_receive_next"} | {"coffee_da
 UART_BOOT_IO = {"coffee_uart_" + op for op in (
     "core_storage", "events", "control_lock", "tx_lock", "claim", "release", "spawn",
 )}
+DISPLAY_GEOMETRY = "coffee::display::rotation_adapter::geometry"
 DISPLAY_CAPTURE_IO = {"coffee_display_capture_" + op for op in (
-    "runtime", "lock", "unlock", "alloc", "rgb", "clock",
-)} | {"coffee_display_geometry_snapshot"}
+    "lock", "unlock", "alloc", "rgb",
+)} | {"coffee_slot_lock", "coffee_slot_clock"}
 DISPLAY_LAYOUT_IO = {"coffee_layout_" + op for op in (
     "allocate", "lock", "unlock",
-)} | {"coffee_display_geometry_snapshot", "coffee_slot_lock", "coffee_slot_clock"}
+)} | {"coffee_slot_lock", "coffee_slot_clock"}
 DISPLAY_LAYOUT = {
     "coffee_data_plane_display_ui_error": {"coffee_slot_lock"},
     "coffee_layout_open": {"coffee_layout_allocate", "coffee_slot_lock"},
-    "coffee_data_plane_display_ui_validate_for_geometry": {"coffee_display_geometry_snapshot"},
+    "coffee_data_plane_display_ui_validate_for_geometry": {DISPLAY_GEOMETRY, "coffee_slot_lock"},
     "coffee_data_plane_display_ui_submit_for_geometry": {
         "coffee_layout_lock", "coffee_layout_unlock", "coffee_slot_clock", "coffee_slot_lock",
-        "coffee_display_geometry_snapshot"},
+        DISPLAY_GEOMETRY},
 }
 DISPLAY_CAPTURE = {"coffee_data_plane_display_capture_" + op for op in (
     "request", "status", "read", "release",
@@ -314,13 +315,13 @@ ROOTS = OTA_COMMON | {
     "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
     "coffee_touch_task", "coffee_touch_store_locked", "coffee_touch_read_locked",
     "coffee_data_plane_sound_settings_set", "coffee_data_plane_display_sleep_settings_set",
-    "coffee_rotation_read_locked", "coffee_rotation_request_locked", "coffee_rotation_init_locked",
+    "coffee_rotation_request_locked", "coffee_data_plane_display_rotation_initialize",
     "coffee_rotation_complete_locked", "coffee_rotation_begin_locked",
     "coffee_rotation_poll_locked",
-    "coffee_panel_profile_locked",
+    "coffee_data_plane_display_profile",
     *DISPLAY_CAPTURE, "coffee_display_capture_service",
     "coffee_display_model_init", "coffee_display_graph_clear",
-    "coffee_display_read_locked", "coffee_display_context_locked",
+    "coffee_data_plane_display_model", "coffee_data_plane_display_context",
     "coffee_display_refresh",
     "coffee_display_task", "coffee_display_utc",
     "coffee_brew_task",
@@ -337,8 +338,7 @@ ROOTS = OTA_COMMON | {
     "coffee_panel_sound_locked",
     "coffee_data_plane_snapshot", "coffee_data_plane_stop_learning_completion",
     "coffee_drive_start_locked", "coffee_drive_ready_locked",
-    "coffee_identity_matches_locked",
-    "coffee_wake_request_locked",
+    "coffee_data_plane_display_ui_wake",
     "coffee_profile_program_valid", "coffee_profile_yield_target",
     "coffee_pump_flow_learning_state_valid",
     "coffee_pump_flow_settings_valid",

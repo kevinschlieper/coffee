@@ -547,6 +547,11 @@ def verify(rust):
             *CONTROL.items(),
             *PUMP_CLIENTS.items(),
             ("coffee_data_plane_stop_learning_status", {"coffee_slot_lock"}),
+            ("coffee_data_plane_display_model", {"coffee_slot_lock"}),
+            ("coffee_data_plane_display_context", {"coffee_slot_lock"}),
+            ("coffee_data_plane_display_profile", {"coffee_slot_lock", "coffee_slot_clock"}),
+            ("coffee_data_plane_display_ui_wake", {"coffee_slot_lock", "coffee_slot_clock"}),
+            ("coffee_data_plane_display_rotation_initialize", {"coffee_slot_lock"}),
             ("coffee_data_plane_snapshot", {"coffee_brew_enter", "coffee_brew_leave", "coffee_brew_tick"}),
             ("coffee_data_plane_stop_learning_completion", {"coffee_brew_enter", "coffee_brew_leave"}),
             ("coffee_data_plane_machine_events", {"coffee_slot_lock"}),
@@ -1018,15 +1023,15 @@ def verify(rust):
         raise ValueError(f"missing Bluetooth paths to {sorted(missing)}")
     for entry, required in xt.DISPLAY_LAYOUT.items():
         calls = reachable([roots[entry]["address"]])
-        if {graph[pc]["name"] for pc in calls} & xt.DISPLAY_LAYOUT_IO != required:
+        if {graph[pc]["name"] for pc in calls} & (xt.DISPLAY_LAYOUT_IO | {xt.DISPLAY_GEOMETRY}) != required:
             raise ValueError(f"unverified display layout operations for {entry}")
     for entry in xt.DISPLAY_CAPTURE:
         calls = reachable([roots[entry]["address"]])
-        required = {"coffee_display_capture_runtime", "coffee_display_capture_lock",
+        required = {"coffee_slot_lock", "coffee_display_capture_lock",
                     "coffee_display_capture_unlock"}
         if entry.endswith("_request"):
-            required.add("coffee_display_geometry_snapshot")
-        if {graph[pc]["name"] for pc in calls} & xt.DISPLAY_CAPTURE_IO != required:
+            required.add(xt.DISPLAY_GEOMETRY)
+        if {graph[pc]["name"] for pc in calls} & (xt.DISPLAY_CAPTURE_IO | {xt.DISPLAY_GEOMETRY}) != required:
             raise ValueError(f"unverified display capture operations for {entry}")
     display = reachable([roots["coffee_display_task"]["address"]])
     destinations = {target for pc in display for target in graph[pc]["callees"]}
@@ -1036,12 +1041,12 @@ def verify(rust):
                 "coffee::display::capture_adapter::activate", "coffee::display::capture_adapter::present",
                 "coffee::display::capture_adapter::rotate", "coffee_display_capture_service",
                 "coffee_data_plane_control_owner_wake_ui",
-                "coffee_display_capture_clock", "coffee_display_capture_alloc",
-                "coffee_display_capture_rgb", "coffee_display_geometry_snapshot",
+                "coffee_display_capture_alloc",
+                "coffee_display_capture_rgb", xt.DISPLAY_GEOMETRY,
                 panel.OPEN, "coffee_panel_abort", "coffee_panel_service", "coffee_display_wifi", "esp_wifi_sta_get_ap_info",
                 "coffee_panel_sound_locked", "coffee_slot_lock", "coffee_slot_clock",
                 "coffee_display_capture_lock", "coffee_display_capture_unlock",
-                "coffee::display::rotation_adapter::open", "coffee_rotation_read_locked",
+                "coffee::display::rotation_adapter::open",
                 "coffee_touch_signal",
                 "coffee_rotation_begin_locked", "coffee_rotation_complete_locked",
                 "coffee_display_querying_here", "coffee_display_utc", "coffee_display_next",
