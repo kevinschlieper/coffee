@@ -343,7 +343,7 @@ static coffee_control_result_t control_apply_service_request_locked(
 static coffee_uart_control_native_error_t coffee_uart_control_service_native(
     const char *session_id, uint32_t request_id,
     const coffee_control_service_request_t *request,
-    const uint8_t *payload, size_t payload_length,
+    const uint8_t fingerprint[32],
     coffee_control_request_receipt_t *receipt_snapshot) {
     if (xSemaphoreTake(coffee_uart.control_lock, portMAX_DELAY) != pdTRUE)
         return COFFEE_UART_CONTROL_NATIVE_BUSY;
@@ -379,13 +379,6 @@ static coffee_uart_control_native_error_t coffee_uart_control_service_native(
         xSemaphoreGive(coffee_uart.control_lock);
         if (pending_mask_set) (void)control_claim_pending_end(claim_mask);
         return COFFEE_UART_CONTROL_NATIVE_STALE_SESSION;
-    }
-    uint8_t fingerprint[32];
-    if (!control_request_fingerprint(5, NULL, 0, payload, payload_length,
-                                     fingerprint)) {
-        xSemaphoreGive(coffee_uart.control_lock);
-        if (pending_mask_set) (void)control_claim_pending_end(claim_mask);
-        return COFFEE_UART_CONTROL_NATIVE_DIGEST;
     }
     coffee_control_request_receipt_t *receipt_entry = NULL;
     coffee_control_request_result_t request_result = control_receipt_begin(

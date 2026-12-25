@@ -1961,6 +1961,7 @@ int main() {
             "\nstatic coffee_uart_control_native_error_t "
             "coffee_uart_control_inject_native(", end)
         handler = source[end:handler_end]
+        service = extract_function(source, "static mp_obj_t coffee_uart_control_service(")
         cancel_start = source.index(
             "bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id) {")
         cancel_end = source.index("\nbool coffee_uart_preinfusion_update(", cancel_start)
@@ -2022,10 +2023,11 @@ static bool control_claim_pending_end(uint8_t mask) { return mask != 0; }
 static bool control_commands_settled(uint8_t mask) { return mask != 0 && !s_control_lock_held; }
 static bool control_request_fingerprint(uint8_t op, const uint8_t *meta, size_t meta_len,
         const uint8_t *payload, size_t bytes, uint8_t digest[32]) {
-    assert(meta == NULL && meta_len == 0 && bytes == 1);
+    assert(meta == NULL && meta_len == 0 && bytes == 9 && !s_control_lock_held);
+    assert(op == 5 && !memcmp(payload, "CSG1", 4));
     memset(digest, 0, 32);
     digest[0] = op;
-    digest[1] = payload[0];
+    digest[1] = payload[4];
     return true;
 }
 static void coffee_data_plane_pump_strength_startup_notify(void) {}
@@ -2053,6 +2055,18 @@ static void fill_control_descriptor(coffee_control_descriptor_t *out) {
     out->checksum_mask = frame->checksum_mask;
     out->hold_us = frame->hold_us;
     memcpy(out->editable_mask, frame->editable_mask, frame->length);
+}
+
+#include "vm_service.h"
+''' + service + r'''
+
+static void submit_vm_cancel(void) {
+    const uint8_t cancel[] = {'C', 'S', 'G', '1', 3, 3, 0, 0, 0};
+    uint8_t *bytes = vm_page(cancel, sizeof(cancel));
+    const mp_obj_t args[] = {(mp_obj_t)"service-session", 2, (mp_obj_t)bytes};
+    assert(coffee_uart_control_service(3, args) == COFFEE_CONTROL_OK);
+    assert(!s_control_lock_held && vm_held && !vm_scratch);
+    assert(!munmap(bytes, vm_page_bytes));
 }
 
 static void make_request(coffee_control_service_request_t *request) {
@@ -2126,10 +2140,10 @@ static void init_core(void) {
 }
 
 static coffee_control_request_receipt_t submit(const coffee_control_service_request_t *request) {
-    const uint8_t payload[] = {7};
+    const uint8_t digest[32] = {5, COFFEE_CONTROL_SERVICE_PROGRAM};
     coffee_control_request_receipt_t receipt = {};
-    assert(coffee_uart_control_service_native("service-session", 1, request, payload,
-        sizeof(payload), &receipt) == COFFEE_UART_CONTROL_NATIVE_OK);
+    assert(coffee_uart_control_service_native("service-session", 1, request,
+        digest, &receipt) == COFFEE_UART_CONTROL_NATIVE_OK);
     assert(!s_control_lock_held);
     return receipt;
 }
@@ -2176,6 +2190,10 @@ int main(void) {
     const coffee_control_request_receipt_t duplicate = submit(&request);
     assert(first.control_result == COFFEE_CONTROL_OK && duplicate.duplicate);
     assert(s_admit_calls == 1 && duplicate.generation == first.generation);
+    // Cancel via the actual VM binding. The owner's control lock can
+    // block here, and the VM buffer must already be out of reach.
+    submit_vm_cancel();
+    assert(feed_gicar(&COFFEE_CONTROL_CORE, &clock, false, 0));
     puts("PASS native auto-stop admission, rejection cancellation, and duplicate receipt");
     return 0;
 }
@@ -2186,8 +2204,9 @@ int main(void) {
             executable = work / "auto-stop-admission"
             harness_path.write_text(harness, encoding="utf-8")
             built = subprocess.run([
-                c_compiler, "-std=c99", "-Wall", "-Wextra", "-Werror",
+                c_compiler, "-std=gnu99", "-Wall", "-Wextra", "-Werror",
                 "-I", str(ROOT / "firmware/native_transport"),
+                "-I", str(ROOT / "tools/native_transport"),
                 str(harness_path),
                 *rust_link_args(),
                 "-o", str(executable)], cwd=ROOT, text=True,
