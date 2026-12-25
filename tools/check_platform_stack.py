@@ -136,7 +136,8 @@ CONTROL = {
     "coffee_uart_control_receipt_native": _CONTROL_LOCK,
     "coffee_uart_control_poll_native": _CONTROL_LOCK,
 }
-CLIENTS = {*PUMP_CLIENTS, "coffee_data_plane_stop_learning_status", "coffee_data_plane_machine_events", "coffee_data_plane_pressure_status", "coffee_data_plane_start_error", "coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
+CLIENTS = {*PUMP_CLIENTS, "coffee_brew_runtime_stack_min_free_bytes",
+            "coffee_data_plane_stop_learning_status", "coffee_data_plane_machine_events", "coffee_data_plane_pressure_status", "coffee_data_plane_start_error", "coffee_uart_storage_queue_snapshot", "coffee_data_plane_status",
            "coffee_clock_synchronized",
            "coffee_data_plane_snapshot", "coffee_data_plane_stop_learning_completion",
            "coffee_data_plane_display_model", "coffee_data_plane_display_context",
