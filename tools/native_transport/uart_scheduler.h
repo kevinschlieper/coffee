@@ -1,33 +1,8 @@
-// The production Rust supervisor runs to its normal event wait. Only
-// one thread at a time can advance between rendezvous. An injected owner
-// event makes the supervisor join both leases and rebuild the pair.
-enum owner_phase { OWNER_ADVANCE, OWNER_RUNNING, OWNER_RETRY, OWNER_EXIT };
-static pthread_t supervisor_thread;
-static pthread_cond_t ready = PTHREAD_COND_INITIALIZER;
-static pthread_mutex_t schedule = PTHREAD_MUTEX_INITIALIZER;
-static enum owner_phase owner_phase;
-
-static void owner_wait(enum owner_phase target) {
-    assert(!pthread_mutex_lock(&schedule));
-    owner_phase = target == OWNER_EXIT ? OWNER_EXIT : OWNER_ADVANCE;
-    assert(!pthread_cond_signal(&ready));
-    while (owner_phase != target)
-        assert(!pthread_cond_wait(&ready, &schedule));
-    assert(!pthread_mutex_unlock(&schedule));
-}
-
-static bool suspend_owner(enum owner_phase state) {
-    assert(!pthread_mutex_lock(&schedule));
-    if (owner_phase != OWNER_EXIT) {
-        owner_phase = state;
-        assert(!pthread_cond_signal(&ready));
-        while (owner_phase == state)
-            assert(!pthread_cond_wait(&ready, &schedule));
-    }
-    const bool resume = owner_phase != OWNER_EXIT;
-    assert(!pthread_mutex_unlock(&schedule));
-    return resume;
-}
+// An injected owner event makes the supervisor join both leases and
+// rebuild the pair. Park only at the two normal supervisor waits.
+#include "replay_task.h"
+enum owner_phase { OWNER_RUNNING = 1, OWNER_RETRY };
+static replay_task_t supervisor;
 
 int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
     assert(port < 2 && !locked);
@@ -57,7 +32,7 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
         assert(coffee_uart_commit_run());
         break;
     case COFFEE_PAIR_WAIT_OWNER:
-        return suspend_owner(OWNER_RUNNING);
+        return replay_park(&supervisor, OWNER_RUNNING);
     case COFFEE_PAIR_FAULT_CODE: {
         state_lock();
         const int fault = coffee_uart_run_fault_locked();
@@ -69,7 +44,7 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
         break;
     case COFFEE_PAIR_WAIT_RETRY:
         assert(ms && !coffee_uart.command_queues[0] && !coffee_uart.command_queues[1]);
-        return suspend_owner(OWNER_RETRY);
+        return replay_park(&supervisor, OWNER_RETRY);
     case COFFEE_PAIR_RETRY_CLEANUP:
         abort();
     default:
@@ -79,22 +54,12 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
     return 0;
 }
 
-static void *run_supervisor(void *arg) {
-    coffee_uart_supervisor_task(arg);
-    return NULL;
-}
-
-static void start_supervisor(void) {
-    assert(!pthread_mutex_lock(&schedule));
-    assert(!pthread_create(&supervisor_thread, NULL, run_supervisor, NULL));
-    while (owner_phase != OWNER_RUNNING)
-        assert(!pthread_cond_wait(&ready, &schedule));
-    assert(!pthread_mutex_unlock(&schedule));
+static void run_supervisor(void) {
+    coffee_uart_supervisor_task(NULL);
 }
 
 void replay_supervisor_end(void) {
-    owner_wait(OWNER_EXIT);
-    assert(!pthread_join(supervisor_thread, NULL));
+    replay_stop(&supervisor);
     coffee_lifecycle_t last;
     state_lock();
     coffee_uart_lifecycle_locked(&last);

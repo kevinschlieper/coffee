@@ -306,9 +306,9 @@ void replay_end_cleaning_session(void) {
 void replay_retry_pair(void) {
     const uint32_t previous = active_run();
     assert(previous);
-    owner_wait(OWNER_RETRY);
+    replay_step(&supervisor, OWNER_RETRY);
     assert(!active_run() && coffee_uart_retry(first, profile));
-    owner_wait(OWNER_RUNNING);
+    replay_step(&supervisor, OWNER_RUNNING);
     assert(active_run() == previous + 1 && generated_command_running());
 }
 
@@ -328,7 +328,7 @@ static void replay_client_begin(void) {
     assert(coffee_uart_run_stop_locked(0) == 5);
     state_unlock();
     assert(!coffee_uart_commit_run() && !active_run() && !generated_command_running());
-    start_supervisor();
+    replay_start(&supervisor, run_supervisor, OWNER_RUNNING);
     assert(!active_run() && !generated_command_running());
     for (unsigned i = 0; i < 50; ++i) observe_byte();
     assert(coffee_machine_attach(first, other) == MACHINE_PROFILE_MISMATCH);
@@ -346,11 +346,11 @@ static void replay_client_begin(void) {
     assert(coffee_identity_matches_locked(first));
     assert(!coffee_uart_retry(first, profile));
     // A real owner fault revokes the first pair before a client can retry.
-    owner_wait(OWNER_RETRY);
+    replay_step(&supervisor, OWNER_RETRY);
     assert(!active_run() && !generated_command_running());
     assert(!coffee_uart_retry(second, profile) && !coffee_uart_retry(first, other));
     assert(coffee_uart_retry(first, profile) && retries == 1);
-    owner_wait(OWNER_RUNNING);
+    replay_step(&supervisor, OWNER_RUNNING);
     assert(active_run() == 7 && generated_command_running());
 }
 
