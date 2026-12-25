@@ -20,7 +20,7 @@ static bool grants[12], cancel, granted;
 static int flags, waits, samples;
 static int finishes, reads, errors;
 static struct {
-    SemaphoreHandle_t worker_start[2], worker_done[2], tx_locks[2];
+    SemaphoreHandle_t worker_start[2], worker_done[2];
 } coffee_uart;
 
 static int pdMS_TO_TICKS(unsigned ms) { return ms; }
@@ -238,7 +238,7 @@ int main() {
     no_events = true;
     fail_mutex = 2;
     coffee_machine_boot();
-    assert(boot_mutexes == 2 && !coffee_uart.tx_locks[0] && coffee_uart.tx_locks[1]);
+    assert(boot_mutexes == 2 && !fail_mutex);
     assert(!restored && !boot_claims);
     no_events = false;
     occupied = 1;

@@ -70,7 +70,6 @@ extern bool coffee_data_plane_job(uint32_t job_id, coffee_data_job_t *job);
 #define COFFEE_PORT_MASK ((1U << 0) | (1U << 1))
 #define COFFEE_WORKER_STACK_BYTES 5120
 #define COFFEE_SUPERVISOR_STACK_BYTES 4096
-#define COFFEE_OWNER_API_TIMEOUT_MS 8000
 #define COFFEE_TRANSPORT_REVISION "coffee-uart-native-v5"
 #define COFFEE_PORT_REVISION "esp32"
 #define COFFEE_FIRMWARE_REVISION \
@@ -98,7 +97,6 @@ typedef struct {
     QueueHandle_t command_queues[COFFEE_TRANSPORT_PORTS];
     QueueSetHandle_t worker_queue_sets[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t worker_done[COFFEE_TRANSPORT_PORTS];
-    SemaphoreHandle_t tx_locks[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t worker_start[COFFEE_TRANSPORT_PORTS];
     portMUX_TYPE state_mux;
     portMUX_TYPE capture_mux;

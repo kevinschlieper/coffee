@@ -25,7 +25,8 @@ typedef int portMUX_TYPE;
 
 static coffee_uart_state_t coffee_uart;
 static coffee_control_core_t core;
-static bool control_held, fail_control;
+static bool control_held, fail_control, tx_held[2];
+static void *tx_mutex[2];
 static void *control_mutex;
 static bool locked, data_available = true;
 extern const void *coffee_test_observations(void);
@@ -162,6 +163,10 @@ static int xSemaphoreTake(void *lock, int delay) {
         if (replay_lose_next_control_lock()) return 0;
 #endif
         control_held = true;
+    } else {
+        const unsigned port = lock == tx_mutex[1];
+        assert(lock == tx_mutex[port] && delay > 0 && !locked && !tx_held[port]);
+        tx_held[port] = true;
     }
     return lock != NULL;
 }
@@ -170,11 +175,27 @@ static int xSemaphoreGive(void *lock) {
     if (lock == control_mutex) {
         assert(!locked && control_held);
         control_held = false;
+    } else {
+        const unsigned port = lock == tx_mutex[1];
+        assert(lock == tx_mutex[port] && tx_held[port]);
+        tx_held[port] = false;
     }
     return pdTRUE;
 }
 #define pdMS_TO_TICKS(t) (t)
-#define COFFEE_OWNER_API_TIMEOUT_MS 8000
+#ifdef COFFEE_SHOT_REPLAY
+// The first wait crosses tick wrap. The second exhausts its budget.
+static unsigned tick_read;
+uint32_t coffee_uart_tick_count(void) {
+    static const uint32_t samples[] = {UINT32_MAX - 16, 8, 10, 527};
+    return samples[tick_read++ % 4];
+}
+bool coffee_uart_wait_tx(unsigned port, uint32_t ticks) {
+    assert(!locked && port < 2 && tx_held[port]);
+    assert(ticks == (port == 0 ? 475 : 0));
+    return true;
+}
+#endif
 extern bool coffee_test_prime_claim(uint32_t, uint32_t *);
 static void vTaskDelay(int ticks) { assert(ticks == 1); }
 #ifdef COFFEE_SHOT_REPLAY
@@ -350,6 +371,8 @@ static void replay_client_begin(void) {
     assert(reserved == COFFEE_PORT_MASK && launches == 2);
     assert(coffee_test_control_ledger(&core) && boot_mutexes == 3);
     control_mutex = &boot_locks[0];
+    tx_mutex[0] = &boot_locks[1];
+    tx_mutex[1] = &boot_locks[2];
     assert(coffee_control_reset());
     state_lock();
     for (unsigned i = 1; i <= 4; ++i)
@@ -377,6 +400,9 @@ static void replay_client_begin(void) {
     cancel_grant = true;
     replay_step(&supervisor, OWNER_RETRY);
     assert(granted == 2 && !started && !active_run());
+#ifdef COFFEE_SHOT_REPLAY
+    assert(tick_read == 4 && !tx_held[0] && !tx_held[1]);
+#endif
     replay_step(&supervisor, OWNER_RUNNING);
     assert(granted == 4 && started == 1);
     assert(!active_run() && !generated_command_running());

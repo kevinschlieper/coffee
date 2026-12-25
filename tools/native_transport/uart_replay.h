@@ -4,7 +4,7 @@
 static struct {
     const uint8_t *bytes;
     size_t count, read, sent;
-    bool started, done, transmitting;
+    bool started, done;
     uint64_t clock;
     void (*interrupt)(void);
 } wire;
@@ -40,16 +40,14 @@ static int wire_tx(unsigned direction, uint8_t op, const coffee_uart_tx_t *tx,
         state_unlock();
         return flags;
     }
+#ifndef COFFEE_SHOT_REPLAY
     case COFFEE_WORKER_IO_TX_LOCK:
-        assert(!wire.transmitting && !control_held && !locked);
-        wire.transmitting = true;
-        return 1;
+        return xSemaphoreTake(tx_mutex[tx->target], tx->ticks);
     case COFFEE_WORKER_IO_TX_UNLOCK:
-        assert(wire.transmitting);
-        wire.transmitting = false;
-        return 1;
+        return xSemaphoreGive(tx_mutex[tx->target]);
+#endif
     case COFFEE_WORKER_IO_TX_WRITE:
-        assert(!locked && !control_held && wire.transmitting && tx->target == 1 - direction);
+        assert(!locked && !control_held && tx->target == 1 - direction && tx_held[tx->target]);
         assert(tx->length && wire.sent + tx->length <= wire.count);
         assert(!memcmp(tx->bytes,wire.bytes+wire.sent,tx->length));
         wire.sent += tx->length;
@@ -107,7 +105,7 @@ static void transfer_frame(unsigned dir, const uint8_t *bytes, size_t count, uin
     wire.clock = at;
     wire.interrupt = interrupt;
     coffee_test_uart_worker(dir,wire_queue,wire_frame,wire_tx);
-    assert(wire.done && wire.sent == count && !wire.transmitting && !control_held && !locked);
+    assert(wire.done && wire.sent == count && !tx_held[0] && !tx_held[1] && !control_held && !locked);
     wire.bytes = NULL;
 }
 #ifdef COFFEE_SHOT_REPLAY

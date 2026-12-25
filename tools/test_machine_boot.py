@@ -41,6 +41,7 @@ def session_object(path, *, replay=False):
         "bool coffee_signal_take(",
         "void coffee_signal_give(",
         "void coffee_control_wait_tick(",
+        "uint32_t coffee_uart_ticks(",
         "bool coffee_control_transmit(",
     )
     (path / "state.h").write_text(types)

@@ -14,8 +14,6 @@ unsafe extern "C" {
         n: usize,
         out: &mut [u8; 32],
     ) -> bool;
-    #[link_name = "coffee_control_transmit"]
-    pub(super) safe fn transmit(port: u8, acquire: bool) -> bool;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     fn coffee_data_plane_pump_strength_auto_stop_admit(
         shot: &[u8; 33],
@@ -27,6 +25,7 @@ unsafe extern "C" {
 }
 
 pub(super) use crate::transport::receipt_adapter::{owned, settled};
+pub(super) use crate::transport::tx_adapter::transmit;
 
 pub(super) fn hash(prefix: &[u8; 9], meta: &[u8], payload: &[u8], out: &mut [u8; 32]) -> bool {
     // SAFETY: the digest driver reads these exact lengths synchronously.

@@ -10,8 +10,6 @@ int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
     case COFFEE_PAIR_GRANT_WORKER:
     case COFFEE_PAIR_JOIN_WORKER:
         return uart_lease_io(operation, port, timeout_ms);
-    case COFFEE_PAIR_DRAIN_PORT:
-        return idf_drain_tx(NULL, port, timeout_ms);
     case COFFEE_PAIR_RETRY_CLEANUP:
         vTaskDelay(pdMS_TO_TICKS(timeout_ms));
         break;

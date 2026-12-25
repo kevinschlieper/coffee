@@ -23,6 +23,8 @@ pub(crate) mod submit;
 mod submit_adapter;
 mod traffic;
 mod traffic_adapter;
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+pub(crate) mod tx_adapter;
 mod worker;
 mod worker_adapter;
 

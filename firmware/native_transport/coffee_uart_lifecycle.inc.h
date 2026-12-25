@@ -31,20 +31,10 @@ uint32_t coffee_uart_wait_bits(void *events, uint32_t bits, bool clear) {
 
 #include "coffee_uart_lease.inc.h"
 
-static int idf_drain_tx(void *context, unsigned port, uint32_t timeout_ms) {
-    (void)context;
-    if (port >= COFFEE_TRANSPORT_PORTS ||
-        coffee_uart.tx_locks[port] == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    TickType_t started = xTaskGetTickCount();
-    TickType_t budget = pdMS_TO_TICKS(timeout_ms);
-    if (xSemaphoreTake(coffee_uart.tx_locks[port], budget) != pdTRUE) {
-        return ESP_ERR_TIMEOUT;
-    }
-    TickType_t elapsed = xTaskGetTickCount() - started;
-    TickType_t remaining = elapsed < budget ? budget - elapsed : 0;
-    esp_err_t result = uart_wait_tx_done((uart_port_t)port, remaining);
-    xSemaphoreGive(coffee_uart.tx_locks[port]);
-    return result;
+uint32_t coffee_uart_tick_count(void) {
+    return xTaskGetTickCount();
+}
+
+bool coffee_uart_wait_tx(unsigned port, uint32_t ticks) {
+    return uart_wait_tx_done((uart_port_t)port, ticks) == ESP_OK;
 }

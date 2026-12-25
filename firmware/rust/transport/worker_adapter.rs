@@ -214,6 +214,11 @@ impl Endpoint {
     pub(super) fn driver(&self, op: u8, tx: &Metrics) -> i32 {
         #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
         match op {
+            TX_TICKS => return super::tx_adapter::ticks(tx.ticks) as i32,
+            TX_LOCK | TX_UNLOCK => {
+                return super::tx_adapter::mutex(tx.target, op == TX_LOCK, tx.ticks)
+                    .map_or(-1, i32::from);
+            }
             TX_STATE => return i32::from(run_flags()),
             RUNNING => return i32::from(crate::client_adapter::workspace::running()),
             _ => {}

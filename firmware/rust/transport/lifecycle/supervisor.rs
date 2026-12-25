@@ -3,6 +3,25 @@
 #![forbid(unsafe_code)]
 use super::{supervisor_adapter::Board, *};
 
+// A slow lock acquisition spends part of the same deadline as the
+// hardware drain. Keep the final zero-tick probe at an expired deadline.
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+fn drain(port: u32, ms: u32) -> i32 {
+    use crate::transport::tx_adapter as tx;
+    let start = tx::coffee_uart_tick_count();
+    let budget = tx::ticks(ms);
+    if tx::mutex(port, true, budget) != Some(true) {
+        return TX_DRAIN;
+    }
+    let elapsed = tx::coffee_uart_tick_count().wrapping_sub(start);
+    let drained = tx::coffee_uart_wait_tx(port, budget.saturating_sub(elapsed));
+    if tx::mutex(port, false, 0) == Some(true) && drained {
+        OK
+    } else {
+        TX_DRAIN
+    }
+}
+
 impl Board<'_> {
     fn perform(&self, op: u8) -> i32 {
         self.command(op, 0, 0)
@@ -35,6 +54,7 @@ impl Driver for Board<'_> {
                 events::commit();
                 return OK;
             }
+            DRAIN_PORT => return drain(port, ms),
             WAIT_OWNER => return i32::from(events::wait_owner()),
             FAULT_CODE => {
                 return crate::client_adapter::workspace::with_run(|_, run| i32::from(run.fault()));

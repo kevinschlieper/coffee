@@ -1954,7 +1954,8 @@ int main() {
         source = read_native_source((ROOT / "firmware/native_transport/coffee_uart.c"))
         # Exercise the actual Rust owner with only platform I/O replaced.
         handlers = ("void coffee_uart_lock_state(", "bool coffee_signal_take(",
-                    "void coffee_signal_give(", "void coffee_control_wait_tick(", "bool coffee_control_transmit(")
+                    "void coffee_signal_give(", "void coffee_control_wait_tick(",
+                    "uint32_t coffee_uart_ticks(", "bool coffee_control_transmit(")
         ports = "\n".join(extract_function(source, signature) for signature in handlers)
         service = extract_function(source, "static mp_obj_t coffee_uart_control_service(")
         harness = r'''
@@ -1978,7 +1979,7 @@ static bool s_control_lock_held, state_held, tx_held[2];
 static unsigned acquisitions;
 static enum { NORMAL, PENDING, CONTROL_BUSY, REATTACHED, SECOND_TX_BUSY } fault;
 #define pdMS_TO_TICKS(t) (t)
-#define COFFEE_OWNER_API_TIMEOUT_MS 8000
+extern void coffee_test_tx_install(void *, void *);
 static void state_lock(void) { assert(!state_held); state_held=true; }
 static void state_unlock(void) { assert(state_held); state_held=false; }
 static void vTaskDelay(unsigned ticks) {
@@ -1990,6 +1991,7 @@ struct FakeCoffeeUart {
 BaseType_t xSemaphoreTake(SemaphoreHandle_t lock, uint32_t timeout) {
     if (lock != coffee_uart.control_lock) {
         const unsigned port = lock == coffee_uart.tx_locks[1];
+        assert(timeout == 8000);
         assert(lock == coffee_uart.tx_locks[port] && !tx_held[port] && !state_held);
         if (fault == SECOND_TX_BUSY && tx_held[1-port]) return 0;
         tx_held[port] = true;
@@ -2153,6 +2155,7 @@ static void reset_core(bool service) {
     assert(coffee_control_request_ledger_reset(coffee_test_control_ledger(&s_core), "service-session"));
     coffee_uart.tx_locks[0] = &tx_held[0];
     coffee_uart.tx_locks[1] = &tx_held[1];
+    coffee_test_tx_install(&tx_held[0], &tx_held[1]);
     acquisitions = 0;
     assert(coffee_control_open_with_role(&s_core,
         "service-session", "runtime-a", "profile-a", 1, 1000, 60000,

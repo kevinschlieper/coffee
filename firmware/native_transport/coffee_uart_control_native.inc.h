@@ -22,13 +22,11 @@ bool coffee_control_hash(const uint8_t prefix[9], const uint8_t *metadata,
     return ok;
 }
 
-bool coffee_control_transmit(uint8_t port, bool acquire) {
-    if (port >= COFFEE_TRANSPORT_PORTS || !coffee_uart.tx_locks[port])
-        return false;
-    return acquire ?
-        xSemaphoreTake(coffee_uart.tx_locks[port],
-                       pdMS_TO_TICKS(COFFEE_OWNER_API_TIMEOUT_MS)) == pdTRUE :
-        xSemaphoreGive(coffee_uart.tx_locks[port]) == pdTRUE;
+uint32_t coffee_uart_ticks(uint32_t ms) { return pdMS_TO_TICKS(ms); }
+
+bool coffee_control_transmit(void *mutex, bool acquire, uint32_t ticks) {
+    return acquire ? xSemaphoreTake(mutex, ticks) == pdTRUE :
+        xSemaphoreGive(mutex) == pdTRUE;
 }
 
 void coffee_control_wait_tick(void) { vTaskDelay(1); }

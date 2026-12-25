@@ -122,7 +122,7 @@ PRODUCERS = {"coffee_usb_receive_open", "coffee_usb_receive_next"} | {"coffee_da
     "http_receive_abort", "provision", "activate", "activate_expected",
 )}
 UART_BOOT_IO = {"coffee_uart_" + op for op in (
-    "core_storage", "events", "control_lock", "tx_lock", "claim", "release", "spawn",
+    "core_storage", "events", "mutex", "claim", "release", "spawn",
 )}
 DISPLAY_GEOMETRY = "coffee::display::rotation_adapter::geometry"
 DISPLAY_CAPTURE_IO = {"coffee_display_capture_" + op for op in (
@@ -238,7 +238,8 @@ DIRECT_IMPORTS = {
     "coffee_scale_send_callback", "coffee_scale_packet_copy", "coffee_scale_received_us", "coffee_scale_signal_manager",
     "coffee_capture_allocate", "coffee_capture_free",
     "coffee_brew_enter",
-    "coffee_control_transmit", "coffee_control_hash",
+    "coffee_control_transmit", "coffee_control_hash", "coffee_uart_ticks",
+    "coffee_uart_tick_count", "coffee_uart_wait_tx",
     "coffee_brew_leave",
     "coffee_mail_enter", "coffee_mail_leave",
     "coffee_brew_take",

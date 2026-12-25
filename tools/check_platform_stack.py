@@ -126,7 +126,7 @@ CONTROL = {
     "coffee_uart_control_service_fingerprint": _CONTROL_HASH,
     "coffee_uart_control_open_native": _CONTROL_NOW | _CONTROL_WAKE | {
         "coffee_uart_lock_state"},
-    "coffee_uart_control_publish_native": _CONTROL_WRITE | {"coffee_control_transmit"},
+    "coffee_uart_control_publish_native": _CONTROL_WRITE | {"coffee_control_transmit", "coffee_uart_ticks"},
     "coffee_uart_control_service_native": _CONTROL_WRITE | _CONTROL_WAKE | _PUMP_LOCK | {"coffee_slot_clock"},
     "coffee_uart_control_inject_native": _CONTROL_NOW | _CONTROL_HASH,
     "coffee_uart_control_renew_native": _CONTROL_NOW | _CONTROL_HASH,
@@ -1210,6 +1210,8 @@ def verify(rust):
                    for child in graph[pc]["callees"]):
             raise ValueError(f"unverified UART port call {caller} -> {entry}")
     required = {RING_CONSTRUCTOR, "coffee_uart_supervisor_io", "uart_port_io",
+                "coffee_uart_ticks", "coffee_control_transmit", "coffee_uart_tick_count",
+                "coffee_uart_wait_tx", "uart_wait_tx_done",
                 "coffee_uart_clear_bits", "coffee_uart_wait_bits", "coffee_uart_set_bits",
                 "coffee::transport::run_adapter::publish", "coffee_uart_lock_state",
                 "coffee_uart_pending_rx", "coffee_uart_pop_command", "uart_flush_input",
@@ -1224,6 +1226,7 @@ def verify(rust):
     worker = reachable([roots["coffee_uart_worker_task"]["address"]])
     destinations = {target for pc in worker for target in graph[pc]["callees"]}
     required = {*_CONTROL_LOCK, "coffee::client::workspace::stop_workers", "coffee::brew::runtime::mail::revoke", "coffee_uart_set_bits",
+                "coffee_uart_ticks", "coffee_control_transmit",
                 "coffee::brew::stop::invalidate", "coffee_uart_tx_io", "coffee_uart_wait_bits", "uart_tx_chars", "uart_read_bytes", "coffee_uart_worker_io", "coffee_uart_frame_io",
                 "coffee_control_complete_event", "coffee_control_authorize_event",
                 "<coffee::transport::worker_adapter::Endpoint>::transmit",

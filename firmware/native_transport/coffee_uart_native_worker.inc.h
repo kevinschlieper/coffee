@@ -1,14 +1,6 @@
 int coffee_uart_tx_io(uint8_t operation, uint32_t target, uint32_t ticks,
                       const uint8_t *bytes, uint32_t length) {
     switch (operation) {
-    case COFFEE_WORKER_IO_TX_TICKS:
-        return (int)pdMS_TO_TICKS(ticks);
-    case COFFEE_WORKER_IO_TX_LOCK:
-        if (!coffee_uart.tx_locks[target]) return -1;
-        return xSemaphoreTake(coffee_uart.tx_locks[target], ticks) == pdTRUE;
-    case COFFEE_WORKER_IO_TX_UNLOCK:
-        xSemaphoreGive(coffee_uart.tx_locks[target]);
-        return 1;
     case COFFEE_WORKER_IO_TX_ENTER:
         state_lock(); return 1;
     case COFFEE_WORKER_IO_TX_LEAVE:

@@ -11,25 +11,46 @@ use core::{
 static CORE: AtomicPtr<Core> = AtomicPtr::new(null_mut());
 // Boot publishes one permanent mutex for control admission, generated
 // commands and both forwarding workers. A failed boot may reuse it.
-static MUTEX: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
+static MUTEX: BootMutex = BootMutex::new();
+
+pub(crate) struct BootMutex(AtomicPtr<core::ffi::c_void>);
+impl BootMutex {
+    pub(crate) const fn new() -> Self {
+        Self(AtomicPtr::new(null_mut()))
+    }
+    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    #[inline(always)]
+    pub(crate) fn install(&self) -> bool {
+        unsafe extern "C" {
+            fn coffee_uart_mutex() -> *mut core::ffi::c_void;
+        }
+        if self.handle().is_some() {
+            return true;
+        }
+        // SAFETY: the boot reservation allows only one installer.
+        let mutex = unsafe { coffee_uart_mutex() };
+        self.0.store(mutex, Ordering::Release);
+        !mutex.is_null()
+    }
+    #[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
+    pub(crate) fn handle(&self) -> Option<core::ptr::NonNull<core::ffi::c_void>> {
+        core::ptr::NonNull::new(self.0.load(Ordering::Acquire))
+    }
+    #[cfg(not(target_arch = "xtensa"))]
+    pub(crate) unsafe fn fixture(&self, handle: *mut core::ffi::c_void) {
+        self.0.store(handle, Ordering::Release);
+    }
+}
 
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+#[inline(always)]
 pub(crate) fn install_mutex() -> bool {
-    unsafe extern "C" {
-        fn coffee_uart_control_lock() -> *mut core::ffi::c_void;
-    }
-    if !MUTEX.load(Ordering::Acquire).is_null() {
-        return true;
-    }
-    // SAFETY: the boot reservation allows only one installer.
-    let mutex = unsafe { coffee_uart_control_lock() };
-    MUTEX.store(mutex, Ordering::Release);
-    !mutex.is_null()
+    MUTEX.install()
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
 pub(super) fn mutex() -> Option<core::ptr::NonNull<core::ffi::c_void>> {
-    core::ptr::NonNull::new(MUTEX.load(Ordering::Acquire))
+    MUTEX.handle()
 }
 
 struct Ledger(UnsafeCell<RequestLedger>);
