@@ -1027,28 +1027,6 @@ int main() {
                                        timeout=5)
             self.assertEqual(completed.returncode, 0, completed.stderr)
 
-    def test_all_settlement_callers_release_their_barrier_reference(self):
-        source = read_native_source((CORE_DIR / "coffee_uart.c"))
-
-        def function_body(start_marker, end_marker):
-            start = source.index(start_marker)
-            end = source.index(end_marker, start)
-            return source[start:end]
-
-        publish = function_body(
-            "static coffee_uart_control_native_error_t coffee_uart_control_publish_native(",
-            "\nstatic bool control_auto_stop_program_valid(")
-        service = function_body(
-            "static coffee_uart_control_native_error_t coffee_uart_control_service_native(",
-            "\nstatic coffee_uart_control_native_error_t coffee_uart_control_inject_native(")
-        self.assertEqual(publish.count("control_claim_pending_begin("), 1)
-        self.assertEqual(publish.count("control_claim_pending_end("), 2,
-                         "success and cleanup paths each release one owned reference")
-        self.assertIn("pending_mask_set && !control_claim_pending_end", publish)
-        self.assertEqual(service.count("control_claim_pending_begin("), 1)
-        self.assertEqual(service.count("control_claim_pending_end("), 5,
-                         "settle, lock, identity, digest, and success paths release")
-
     def test_owned_mask_sync_cannot_publish_a_stale_snapshot_after_unlock(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)

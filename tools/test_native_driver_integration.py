@@ -1946,6 +1946,12 @@ int main() {
                              for name, _args in coffee_uart.calls))
 
     def test_auto_stop_admission_precedes_frame_selection_and_rejection_cancels(self):
+        self._control_requests("auto-stop")
+
+    def test_plan_and_service_release_only_their_own_uart_claims(self):
+        self._control_requests("claims")
+
+    def _control_requests(self, scenario):
         c_compiler = shutil.which("cc") or shutil.which("clang") or \
             shutil.which("gcc")
         self.assertIsNotNone(c_compiler)
@@ -1955,6 +1961,9 @@ int main() {
             "static coffee_uart_control_native_error_t "
             "coffee_uart_control_service_native(", start)
         admission_helpers = source[start:end]
+        publish = extract_function(source, "static coffee_uart_control_native_error_t coffee_uart_control_publish_native(")
+        settlement = source[source.index("static bool generated_commands_settled_locked("):
+                            source.index("static coffee_uart_control_native_error_t coffee_uart_control_publish_fingerprint(")]
         handler_end = source.index(
             "\nstatic coffee_uart_control_native_error_t "
             "coffee_uart_control_inject_native(", end)
@@ -1971,6 +1980,7 @@ int main() {
         receipt = source[receipt_start:source.index("\n}", receipt_start) + 2]
         harness = r'''
 #include "control_core.h"
+#include "generated_commands.h"
 #include "builtin_protocol.h"
 #include "brew_runtime.h"
 #include <assert.h>
@@ -1985,20 +1995,43 @@ typedef void *SemaphoreHandle_t;
 typedef int BaseType_t;
 static const BaseType_t pdTRUE = 1;
 static const uint32_t portMAX_DELAY = UINT32_MAX;
-static bool s_control_lock_held;
+static bool s_control_lock_held, state_held, tx_held[2];
+static unsigned acquisitions;
+static enum { NORMAL, PENDING, CONTROL_BUSY, REATTACHED, SECOND_TX_BUSY } fault;
+#define pdMS_TO_TICKS(t) (t)
+#define COFFEE_OWNER_API_TIMEOUT_MS 8000
+static void state_lock(void) { assert(!state_held); state_held=true; }
+static void state_unlock(void) { assert(state_held); state_held=false; }
+static void vTaskDelay(unsigned ticks) {
+    assert(ticks == 1 && !s_control_lock_held && !state_held);
+}
 struct FakeCoffeeUart {
-    SemaphoreHandle_t control_lock;
+    SemaphoreHandle_t control_lock, tx_locks[2];
     coffee_control_core_t *control_core;
     coffee_control_request_ledger_t control_ledger;
 } coffee_uart = {};
 BaseType_t xSemaphoreTake(SemaphoreHandle_t lock, uint32_t timeout) {
-    assert(lock == coffee_uart.control_lock && timeout == portMAX_DELAY);
+    if (lock != coffee_uart.control_lock) {
+        const unsigned port = lock == coffee_uart.tx_locks[1];
+        assert(lock == coffee_uart.tx_locks[port] && !tx_held[port] && !state_held);
+        if (fault == SECOND_TX_BUSY && tx_held[1-port]) return 0;
+        tx_held[port] = true;
+        return 1;
+    }
+    assert(timeout == portMAX_DELAY);
+    if (++acquisitions == 2 && fault == CONTROL_BUSY) return 0;
     assert(!s_control_lock_held);
     s_control_lock_held = true;
     return 1;
 }
 BaseType_t xSemaphoreGive(SemaphoreHandle_t lock) {
-    assert(lock == coffee_uart.control_lock && s_control_lock_held);
+    if (lock != coffee_uart.control_lock) {
+        const unsigned port = lock == coffee_uart.tx_locks[1];
+        assert(lock == coffee_uart.tx_locks[port] && tx_held[port]);
+        tx_held[port] = false;
+        return 1;
+    }
+    assert(s_control_lock_held);
     s_control_lock_held = false;
     return 1;
 }
@@ -2014,11 +2047,9 @@ bool coffee_data_plane_pump_strength_auto_stop_admit(
     uint32_t lifecycle_epoch, uint64_t admitted_us);
 static bool control_session_matches_locked(const char *id) {
     assert(s_control_lock_held);
-    return strcmp(id, "service-session") == 0;
+    return !(fault == REATTACHED && acquisitions > 1) &&
+        strcmp(id, "service-session") == 0;
 }
-static bool control_claim_pending_begin(uint8_t mask) { return mask != 0; }
-static bool control_claim_pending_end(uint8_t mask) { return mask != 0; }
-static bool control_commands_settled(uint8_t mask) { return mask != 0 && !s_control_lock_held; }
 static bool control_request_fingerprint(uint8_t op, const uint8_t *meta, size_t meta_len,
         const uint8_t *payload, size_t bytes, uint8_t digest[32]) {
     assert(meta == NULL && meta_len == 0 && bytes == 9 && !s_control_lock_held);
@@ -2029,7 +2060,7 @@ static bool control_request_fingerprint(uint8_t op, const uint8_t *meta, size_t 
     return true;
 }
 static void coffee_data_plane_pump_strength_startup_notify(void) {}
-''' + "\n".join((handler_types, receipt, admission_helpers, cancel, handler)) + r'''
+''' + "\n".join((handler_types, receipt, settlement, publish, admission_helpers, cancel, handler)) + r'''
 
 bool coffee_data_plane_pump_strength_auto_stop_admit(
     const char *shot_id, uint32_t owner_id, uint32_t run_generation,
@@ -2132,6 +2163,9 @@ static void init_core(void) {
     assert(coffee_control_request_ledger_reset(&coffee_uart.control_ledger, "service-session"));
     coffee_uart.control_lock = (SemaphoreHandle_t)(uintptr_t)1;
     coffee_uart.control_core = &s_core;
+    coffee_uart.tx_locks[0] = &tx_held[0];
+    coffee_uart.tx_locks[1] = &tx_held[1];
+    acquisitions = 0;
     assert(coffee_control_open_with_role(&COFFEE_CONTROL_CORE,
         "service-session", "runtime-a", "profile-a", 1, 1000, 60000,
         true) == COFFEE_CONTROL_OK);
@@ -2146,7 +2180,10 @@ static coffee_control_request_receipt_t submit(const coffee_control_service_requ
     return receipt;
 }
 
-int main(void) {
+#include "control_claim_replay.h"
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    if (!strcmp(argv[1], "claims")) return check_claims();
     coffee_control_service_request_t request = {};
     uint64_t clock = 1500;
     init_core();
@@ -2211,11 +2248,11 @@ int main(void) {
                 capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0,
                              built.stdout + built.stderr)
-            completed = subprocess.run([str(executable)], cwd=ROOT,
+            completed = subprocess.run([str(executable), scenario], cwd=ROOT,
                 text=True, capture_output=True, timeout=30)
             self.assertEqual(completed.returncode, 0,
                              completed.stdout + completed.stderr)
-            self.assertIn("PASS native auto-stop admission", completed.stdout)
+            self.assertIn("PASS native " + scenario, completed.stdout)
 
     def test_not_ready_diagnostic_waits_for_a_current_observation(self):
         coffee_uart = CoffeeUartStub()

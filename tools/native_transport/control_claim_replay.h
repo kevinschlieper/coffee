@@ -1,0 +1,49 @@
+// Exercise the actual publication and service entry points against the
+// command ledger. A second owner is already waiting on the same direction.
+static int check_claims(void) {
+    static const coffee_uart_control_native_error_t expected[] = {
+        COFFEE_UART_CONTROL_NATIVE_OK,
+        COFFEE_UART_CONTROL_NATIVE_UNSETTLED,
+        COFFEE_UART_CONTROL_NATIVE_BUSY,
+        COFFEE_UART_CONTROL_NATIVE_STALE_SESSION,
+        COFFEE_UART_CONTROL_NATIVE_TX_LOCK,
+    };
+    for (unsigned service = 0; service < 2; ++service) {
+        for (fault = NORMAL; fault <= (service ? REATTACHED : SECOND_TX_BUSY); ++fault) {
+            init_core();
+            coffee_control_service_request_t request = {};
+            coffee_control_plan_t plan = {};
+            if (service) {
+                make_request(&request);
+            } else {
+                plan.enabled[1] = true;
+                fill_control_descriptor(&plan.descriptors[1]);
+                if (fault == SECOND_TX_BUSY) plan.enabled[0] = true;
+            }
+            uint32_t id = 0;
+            if (fault == PENDING) {
+                coffee_command_receipt_t command = {};
+                assert(coffee_command_begin(1, 1, 100, true, false, &id, &command) ==
+                       COFFEE_ISSUE_ACCEPTED && id);
+                coffee_command_submitted(id, true, &command);
+            }
+            const uint8_t mask = fault == SECOND_TX_BUSY ? 3 : 2;
+            assert(control_claim_pending_begin(mask));
+            const uint8_t digest[32] = {1};
+            coffee_control_request_receipt_t receipt = {};
+            const coffee_uart_control_native_error_t result = service ?
+                coffee_uart_control_service_native("service-session", 1, &request, digest, &receipt) :
+                coffee_uart_control_publish_native("service-session", 0, 1, &plan, digest, &receipt);
+            assert(result == expected[fault]);
+            assert(!state_held && !s_control_lock_held && !tx_held[0] && !tx_held[1]);
+            // Releasing too much steals our reference. Releasing too little
+            // leaves a barrier which blocks the next generated command.
+            assert(control_claim_pending_end(mask));
+            assert(!control_claim_pending_end(1) && !control_claim_pending_end(2));
+            if (id) coffee_command_cancel(1, id);
+            assert(coffee_commands_settled(3));
+        }
+    }
+    puts("PASS native claims after settlement, lock and session races");
+    return 0;
+}
