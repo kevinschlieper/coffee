@@ -2,16 +2,11 @@
 //! identity is the caller's status record. Driver pointers stay in Session.
 use super::{CStr, DB, Handle, MISUSE, Raw, Store, c_char, null_mut};
 use crate::storage::{
+    database::Status,
     schema::startup::{Cache, File},
     sqlite_adapter,
 };
 use core::ptr::NonNull;
-
-#[repr(C)]
-struct Status {
-    ready: u8,
-    error: [u8; 128],
-}
 
 unsafe extern "C" {
     fn coffee_sql_file(path: *const c_char) -> i32;

@@ -168,13 +168,12 @@ extern "C" void coffee_display_capture_unlock(void *mutex) {
 }
 extern "C" void *coffee_start_reserve(uint8_t kind, void *owner, size_t bytes) {
     assert(kind < sizeof(reserved) && !reserved[kind]);
+    reserved[kind] = true;
     if (kind == COFFEE_BOOT_JSON) {
-        assert(owner == &storage);
         static char json[COFFEE_SHOT_JOB_RESULT_MAX];
-        storage.json = json;
+        assert(!owner && bytes == sizeof(json));
         return json;
     }
-    reserved[kind] = true;
     if (kind == COFFEE_BOOT_EVENTS) {
         startup_events.capacity = 16;
         return &startup_events;
@@ -184,7 +183,10 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *owner, size_t bytes) {
     if (kind == COFFEE_BOOT_JOBS) return sd_requests;
     if (kind == COFFEE_BOOT_CAPTURES) return &inputs;
     if (kind == COFFEE_BOOT_TELEMETRY) return calloc(1, bytes);
-    if (kind == COFFEE_BOOT_SHOTS) return &storage;
+    if (kind == COFFEE_BOOT_SHOTS) {
+        assert(!owner && bytes == sizeof(storage));
+        return &storage;
+    }
     if (kind == COFFEE_BOOT_BREW) {
         assert(bytes == sizeof(*s_brew_pump_decision));
         return s_brew_pump_decision;
@@ -194,7 +196,7 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *owner, size_t bytes) {
 extern "C" void coffee_start_release(uint8_t kind, void *handle) {
     assert(handle && reserved[kind] && !coffee_data_plane_started());
     if (kind == COFFEE_BOOT_TELEMETRY) free(handle);
-    if (kind == COFFEE_BOOT_SHOTS) storage.json = nullptr;
+    if (kind == COFFEE_BOOT_JSON) storage.json = nullptr;
     if (kind == COFFEE_BOOT_OTA) {
         assert(!pool_blocks && !coffee_test_storage_pending());
         assert(!coffee_test_bound_events() && !coffee_test_bound_jobs());

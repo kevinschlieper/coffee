@@ -106,6 +106,8 @@ mod task;
 mod vfs;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 mod worker_adapter;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) use worker_adapter::{BLOCK_BYTES, bind_json};
 
 // Both JSON replies and VFS diagnostics write decimal values into bounded
 // storage. This also handles the unsigned magnitude of i64::MIN.

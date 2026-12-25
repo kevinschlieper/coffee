@@ -8,19 +8,9 @@ use crate::{
     Context,
     snapshots::{ShotEvent, ShotLoss},
 };
-use core::{ffi::CStr, mem::MaybeUninit, ptr::null_mut};
+use core::{ffi::CStr, mem::MaybeUninit, ptr::NonNull};
 
 unsafe extern "C" {
-    fn coffee_storage_parts(
-        context: Context,
-        db: &mut Handle,
-        retry: &mut *mut u64,
-        query: &mut Context,
-        json: &mut Context,
-        buffer: &mut Context,
-        writer: &mut Context,
-        update: &mut Context,
-    );
     #[cfg(not(target_arch = "xtensa"))]
     fn coffee_sd_test_database() -> *const core::ffi::c_char;
     #[link_name = "coffee_storage_wait"]
@@ -28,6 +18,34 @@ unsafe extern "C" {
 }
 pub(super) fn depth() -> Option<u32> {
     super::ports_adapter::Events::get().map(|queue| queue.depth())
+}
+
+// One PSRAM block holds the long-lived consumers, a transient I/O area
+// and a separate query/fit arena. Only the host fixtures inspect this layout.
+// Keep JSON separate so startup does not need a single contiguous 70 KiB.
+#[repr(C, align(8))]
+struct Slot<const N: usize>([MaybeUninit<u8>; N]);
+
+#[repr(C)]
+struct Block {
+    update: Slot<{ crate::ota::WORKSPACE_BYTES }>,
+    writer: Slot<96>,
+    buffer: Slot<2048>,
+    db: super::database::Status,
+    retry: u64,
+    json: Context,
+    query: Slot<{ super::fit::QUERY_BYTES }>,
+}
+
+pub(crate) const BLOCK_BYTES: usize = size_of::<Block>();
+
+// SAFETY: both reservations are disjoint, unpublished and exclusively
+// owned by startup. Neither one can be released after a successful launch.
+pub(crate) unsafe fn bind_json(
+    context: NonNull<core::ffi::c_void>,
+    json: NonNull<core::ffi::c_void>,
+) {
+    unsafe { (*context.cast::<Block>().as_ptr()).json = json.as_ptr() }
 }
 
 pub(super) struct Workspace {
@@ -42,37 +60,33 @@ pub(super) struct Workspace {
 
 const LOSS_OFFSET: usize = size_of::<ShotEvent>().next_multiple_of(align_of::<ShotLoss>());
 const _: () = {
+    assert!(align_of::<Block>() <= 8);
+    assert!(align_of::<ShotEvent>() <= 8 && align_of::<ShotLoss>() <= 8);
+    assert!(align_of::<super::request_adapter::Request>() <= 8);
     assert!(LOSS_OFFSET + size_of::<ShotLoss>() <= 2048);
     assert!(size_of::<super::request_adapter::Request>() <= 2048);
 };
 
 impl Workspace {
-    // SAFETY: context belongs to the unique consumer. Its I/O buffer is
-    // aligned for each of the three views and disjoint from the query slot.
+    // SAFETY: the boot transaction granted a single worker this block.
+    // Split it without borrowing the I/O bytes as an initialized record
+    // or aliasing a live database status, capture, or partially fitted query.
+    #[inline(never)]
     unsafe fn take(context: Context) -> Self {
-        let mut io = Self {
-            update: null_mut(),
-            db: None,
-            retry: null_mut(),
-            query: null_mut(),
-            json: null_mut(),
-            buffer: null_mut(),
-            writer: null_mut(),
-        };
+        let block = context.cast::<Block>();
         unsafe {
-            coffee_storage_parts(
-                context,
-                &mut io.db,
-                &mut io.retry,
-                &mut io.query,
-                &mut io.json,
-                &mut io.buffer,
-                &mut io.writer,
-                &mut io.update,
-            )
-        };
-        io
+            Self {
+                update: (&raw mut (*block).update).cast(),
+                db: NonNull::new((&raw mut (*block).db).cast()),
+                retry: &raw mut (*block).retry,
+                query: (&raw mut (*block).query).cast(),
+                json: (*block).json,
+                buffer: (&raw mut (*block).buffer).cast(),
+                writer: (&raw mut (*block).writer).cast(),
+            }
+        }
     }
+
     #[cfg(not(target_arch = "xtensa"))]
     pub(super) fn finish(self) {
         // The replay models shutdown only after the final storage turn.
@@ -228,19 +242,10 @@ impl Job<'_> {
     }
 }
 
-#[repr(C)]
-struct Layout {
-    bytes: u32,
-    query: u32,
-}
-
-// The RTOS argument is immutable. Check its capacities before taking
-// exclusive ownership of the boot allocation, even on an early launch.
+// All capacities come from the Rust allocation. The RTOS entry receives
+// no pointer to a second layout or to the task's private database.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_storage_task(layout: &Layout) {
-    if layout.bytes != 2048 || layout.query as usize != super::fit::QUERY_BYTES {
-        return;
-    }
+unsafe extern "C" fn coffee_storage_task(_unused: Context) {
     let context = crate::boot_adapter::take_storage();
     if context.is_null() {
         return;

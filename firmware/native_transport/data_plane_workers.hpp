@@ -9,12 +9,7 @@ extern "C" size_t coffee_telemetry_bytes();
 #endif
 extern "C" void coffee_telemetry_task(void *context);
 
-// Only the two immutable buffer sizes cross the task entry boundary.
-// Rust transfers the allocated workspace separately.
-struct StorageLayout {
-    uint32_t bytes, query;
-};
-extern "C" void coffee_storage_task(void *layout);
+extern "C" void coffee_storage_task(void *unused);
 #ifndef ESP_PLATFORM
 extern "C" void *coffee_test_storage_pending();
 extern "C" bool coffee_storage_test_drain(void *, bool);

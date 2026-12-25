@@ -3,19 +3,6 @@ extern "C" bool coffee_storage_read(QueueHandle_t queue, coffee_shot_event_t *ou
                    xQueueReceive(queue, out, 0)) == pdTRUE;
 }
 
-extern "C" void coffee_storage_parts(ShotStorage *storage, void **db,
-        uint64_t **retry, void **query, void **json, void **buffer, void **writer,
-        void **update) {
-    static_assert(kShotJobJsonBytes == COFFEE_SHOT_JOB_RESULT_MAX, "query output");
-    *db = &storage->db;
-    *retry = &storage->retry_at_us;
-    *query = &storage->query;
-    *json = storage->json;
-    *buffer = storage->files.bytes;
-    *writer = storage->files.capture;
-    *update = storage->files.update;
-}
-
 extern "C" bool coffee_queue_take(UpdateQueue queue, OtaCommand *command) {
     return xQueueReceive(queue, command, 0) == pdTRUE;
 }

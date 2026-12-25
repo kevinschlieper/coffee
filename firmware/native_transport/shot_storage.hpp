@@ -10,6 +10,8 @@
 using OtaCommand = coffee_update_request_t;
 static_assert(sizeof(OtaCommand) <= 256, "OTA queue descriptors must stay off large stack frames");
 
+#ifndef ESP_PLATFORM
+// The replay can inspect Rust storage after the task is parked.
 // Activation, candidate scanning and capture JSONL writes are serialized.
 // A temperature fit can span several turns, so it cannot share this workspace.
 constexpr size_t kStorageIoBufferBytes = 2048;
@@ -55,3 +57,4 @@ struct ShotStorage {
     // Only the Rust worker can borrow a typed view of this arena.
     alignas(uint64_t) uint8_t query[COFFEE_SHOT_QUERY_BYTES];
 };
+#endif

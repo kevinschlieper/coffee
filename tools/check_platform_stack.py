@@ -815,7 +815,7 @@ def verify(rust):
                 "coffee_net_delete_task", "coffee_net_alloc", "coffee_net_free",
                 "coffee_net_queue", "coffee_net_delete_queue",
                 io.CYCLE, "coffee_storage_take", "coffee_storage_deliver",
-                "coffee_storage_parts", "coffee_storage_receive", "coffee_status_shots",
+                "<coffee::storage::worker_adapter::Workspace>::take", "coffee_storage_receive", "coffee_status_shots",
                 io.HEALTH + "operation", io.LOG_WRITER + "flush", io.HEALTH + "sample",
                 "coffee_storage_wait", "coffee_brew_enter", "coffee_brew_leave",
                 "coffee::recorder::queue_adapter::history", io.HEALTH + "database",

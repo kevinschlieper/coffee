@@ -261,6 +261,9 @@ impl<const KIND: u8> Reservation<KIND> {
         // SAFETY: callers pair the static control block with its own item
         // array. Other constructors take no input and return a fresh token.
         let bytes = match KIND {
+            SHOTS => crate::storage::BLOCK_BYTES,
+            JSON => crate::snapshots::SHOT_JOB_RESULT_MAX,
+            OTA => size_of::<crate::snapshots::UpdateRequest>(),
             BREW => size_of::<crate::pump::state::decision::Workspace>(),
             TELEMETRY => crate::recorder::mail_adapter::coffee_telemetry_bytes(),
             CAPTURE_ITEMS | CAPTURES => {
@@ -367,25 +370,25 @@ impl Bound {
     }
 }
 
-pub(super) struct Storage(Reservation<SHOTS>);
+pub(super) struct Storage {
+    block: Reservation<SHOTS>,
+    _json: Reservation<JSON>,
+}
 impl Storage {
     pub(super) fn allocate() -> Option<Self> {
         let name = c"shot query PSRAM buffers";
-        let storage = Reservation::new(name, None)?;
-        let before = sample();
-        // SAFETY: JSON is an owned suballocation of this exact storage
-        // block. Its destructor releases both allocations on rollback.
-        if unsafe { coffee_start_reserve(JSON, Some(storage.0), 0) }.is_none() {
-            failure(name, before);
-            return None;
-        }
-        Some(Self(storage))
+        let block = Reservation::new(name, None)?;
+        let json = Reservation::new(name, None)?;
+        // SAFETY: both reservations remain owned by this transaction.
+        // On failed creation both drop. On success the worker keeps both.
+        unsafe { crate::storage::bind_json(block.0, json.0) };
+        Some(Self { block, _json: json })
     }
 
     pub(super) fn launch(self) -> Result<(), Self> {
         // The worker can preempt creation. It consumes this pointer
         // exactly once, and only a failed launch can return the lease.
-        STORAGE_WORKSPACE.store(self.0.0.as_ptr(), Ordering::Release);
+        STORAGE_WORKSPACE.store(self.block.0.as_ptr(), Ordering::Release);
         if coffee_start_storage() {
             mem::forget(self);
             Ok(())

@@ -6,6 +6,13 @@
 use core::{ffi::c_void, ptr::NonNull};
 include!(concat!(env!("OUT_DIR"), "/database_commands.rs"));
 
+// The status cell is also the identity used to claim the SQLite session.
+#[repr(C)]
+pub(super) struct Status {
+    pub(super) ready: u8,
+    pub(super) error: [u8; 128],
+}
+
 pub(super) type Handle = Option<NonNull<c_void>>;
 use super::queries::{self, Query};
 const EMPTY: u8 = 0;

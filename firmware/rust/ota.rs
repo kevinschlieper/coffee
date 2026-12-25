@@ -69,6 +69,8 @@ mod stream_adapter;
 mod update;
 mod update_adapter;
 #[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
+pub(crate) const WORKSPACE_BYTES: usize = update::WORK_BYTES;
+#[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
 pub(crate) use update_adapter::slot::{Consumer, coffee_receive_execute, coffee_update_mount};
 #[cfg(any(feature = "screen-host", target_arch = "xtensa"))]
 pub(crate) use update_adapter::view::display_present;

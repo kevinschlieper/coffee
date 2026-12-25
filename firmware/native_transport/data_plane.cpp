@@ -89,7 +89,6 @@ constexpr size_t kCaptureQueueDepth = COFFEE_TELEMETRY_CAPACITY;
 // This buffer is in PSRAM; keep room for start, machine stop and tail close.
 constexpr size_t kShotEventQueueDepth = 128;
 constexpr size_t kShotJobQueueDepth = 8;
-constexpr size_t kShotJobJsonBytes = COFFEE_SHOT_JOB_RESULT_MAX;
 constexpr size_t kLogRequestQueueDepth = 4;
 constexpr size_t kOtaQueueDepth = 2;
 // The measured SQLite retry path needs 2 KiB more internal stack; see the
@@ -193,9 +192,8 @@ extern "C" int32_t coffee_start_target() {
 }
 
 extern "C" bool coffee_start_storage() {
-    static constexpr StorageLayout layout = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES};
     return xTaskCreate(coffee_storage_task, "coffee_storage", kStorageTaskStackBytes,
-                       const_cast<StorageLayout *>(&layout), tskIDLE_PRIORITY + 1, nullptr) == pdPASS;
+                       nullptr, tskIDLE_PRIORITY + 1, nullptr) == pdPASS;
 }
 
 extern "C" SemaphoreHandle_t coffee_start_gate() {

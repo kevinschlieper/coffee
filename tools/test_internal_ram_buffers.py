@@ -228,7 +228,7 @@ def run_startup(test, *, milestones=False):
     source = read_native_source("data_plane.cpp")
     constants = "\n".join(line for line in source.splitlines()
                           if line.startswith("constexpr size_t k") and
-                          ("QueueDepth =" in line or "kShotJobJsonBytes =" in line))
+                          "QueueDepth =" in line)
     raise_error = extract_function(read_native_source(NATIVE / "coffee_uart.c"),
                                    "static void coffee_uart_raise_data_plane_start_error(")
     mode = "#define EXERCISE_MILESTONES 1\n" if milestones else ""
@@ -548,7 +548,7 @@ int main() {
         assert(!static_cast<uint8_t *>(reader)[i]);
     assert(brew->flow_model_revision_seen == UINT32_MAX && brew->flow_debug_slot_index == -1);
     assert(allocations.at(storage) == sizeof(ShotStorage));
-    assert(allocations.at(storage->json) == kShotJobJsonBytes);
+    assert(allocations.at(storage->json) == COFFEE_SHOT_JOB_RESULT_MAX);
     assert(!storage->db.ready && !storage->db.error[0]);
     for (auto *q : queues) {
         auto *items = q->items;
@@ -557,8 +557,8 @@ int main() {
     }
     coffee_start_release(COFFEE_BOOT_TELEMETRY, reader);
     coffee_start_release(COFFEE_BOOT_BREW, brew);
-    heap_caps_free(storage->json);
-    boot_release<ShotStorage>(storage);
+    coffee_start_release(COFFEE_BOOT_JSON, storage->json);
+    coffee_start_release(COFFEE_BOOT_SHOTS, storage);
     assert(allocations.empty() && live_queues == 0);
 }
 '''

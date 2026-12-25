@@ -1686,7 +1686,6 @@ int main() {
         production_helpers = "\n".join((
             '#include "data_plane_ota_api.inc.hpp"',
             '#include "data_plane_record_clock.inc.hpp"',
-            extract(source, "constexpr size_t kShotJobJsonBytes =", "\n"),
             '#include "coffee_text.h"',
             extract_function(source, 'extern "C" void *coffee_query_allocate('),
             extract_function(source, 'extern "C" bool coffee_query_send('),
@@ -2455,8 +2454,7 @@ static bool shot_query_owner_notification_case() {
     assert(coffee_history_set(true, &history_error) && !history_error);
     resource_test::start(directory);
     kShotDataDirectory = missing;
-    StorageLayout layout = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES};
-    coffee_storage_task(&layout);
+    coffee_storage_task(nullptr);
     coffee_data_plane_status_t snapshot={};
     assert(coffee_data_plane_status(&snapshot) && snapshot.active_path[0]);
     assert(!unlink((resource_test::root+"/"+snapshot.active_path).c_str()));
@@ -2464,7 +2462,7 @@ static bool shot_query_owner_notification_case() {
            !coffee_test_bound_jobs() && job_status(pending_job).state == 2);
     assert(stage_count == 4 && !strcmp(stages[3].name,"storage_initialization_returned") &&
            stages[3].failed && !storage.retry_at_us && storage.db.ready);
-    coffee_storage_task(&layout);
+    coffee_storage_task(nullptr);
     assert(storage_turns == 12);
     learning_receipt_case();
     reset_job_slots();
@@ -6145,8 +6143,7 @@ int main(int argc, char **argv) {
         assert(coffee_target_profile(96.0f, false));
         replay_client_begin();
         assert(coffee_test_storage_pending() == &storage && storage.json);
-        StorageLayout layout = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES};
-        coffee_storage_task(&layout);
+        coffee_storage_task(nullptr);
         const char *expected[] = {
             "storage_task_enter", "storage_mount_enter", "storage_mount_returned",
             "capture_log_open_enter", "capture_log_open_returned", "sqlite_directory_enter",
