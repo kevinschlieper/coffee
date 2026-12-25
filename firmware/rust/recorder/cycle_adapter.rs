@@ -128,16 +128,6 @@ use crate::{
 };
 
 #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
-unsafe extern "C" {
-    safe fn coffee_record_waiting() -> bool;
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
-pub(super) fn waiting() -> bool {
-    coffee_record_waiting()
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_cycle_event(
     c: &mut Cycle,

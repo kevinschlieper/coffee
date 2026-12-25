@@ -35,7 +35,7 @@ pub(crate) fn brew_lifecycle(
         }
     };
     let mut depth = 0;
-    let queued = io::coffee_record_send(&event, reason, trace.as_ref(), &mut depth);
+    let queued = io::lifecycle(&event, reason, trace.as_ref(), &mut depth);
     {
         let mut access = Access::enter();
         if terminal {

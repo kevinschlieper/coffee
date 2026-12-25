@@ -104,3 +104,42 @@ unsafe extern "C" {
 extern "C" fn coffee_test_publish(state: &mut State, at: u64) {
     state.publish(at)
 }
+
+#[cfg(any(feature = "telemetry-host", feature = "lifecycle-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_dispatch(state: &mut State, item: &super::mail::Item) {
+    state.dispatch(item);
+}
+#[cfg(feature = "telemetry-host")]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_scale_loss(state: &mut State) {
+    state.scale_loss();
+}
+#[cfg(feature = "telemetry-host")]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_pressure_loss(state: &mut State) {
+    state.pressure_loss();
+}
+#[cfg(feature = "telemetry-host")]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_idle(state: &mut State, at: u64) {
+    state.advance_if_idle(|| at)
+}
+#[cfg(feature = "telemetry-host")]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_quality(item: &super::mail::Item) -> u32 {
+    if let super::mail::Item::Scale(scale) = item {
+        u32::from(scale.quality_flags)
+    } else {
+        u32::MAX
+    }
+}
+#[cfg(feature = "lifecycle-host")]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_recipe_event(item: &super::mail::Item) -> Option<&super::RecipeEvent> {
+    match item {
+        super::mail::Item::Lifecycle(event, _) => Some(event),
+        #[cfg(any(feature = "machine-host", feature = "telemetry-host"))]
+        _ => None,
+    }
+}

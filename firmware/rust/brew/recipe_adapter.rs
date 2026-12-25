@@ -37,9 +37,6 @@ extern "C" fn coffee_recipes_seed_status(owner: &mut Recipes) -> &mut RecipeStat
     owner.seed_status()
 }
 
-#[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
-use crate::snapshots::TraceEntry;
-
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_recipes_publish(
@@ -52,14 +49,7 @@ extern "C" fn coffee_recipes_publish(
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
-unsafe extern "C" {
-    pub(super) safe fn coffee_record_send(
-        event: &RecipeEvent,
-        reason: &[u8; 64],
-        trace: Option<&TraceEntry>,
-        depth: &mut u32,
-    ) -> bool;
-}
+pub(super) use crate::recorder::mail::lifecycle;
 
 // The standalone replay supplies a bounded C string. The production brew
 // worker passes its own zero-padded stop reason directly.

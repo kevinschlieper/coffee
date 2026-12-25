@@ -13,6 +13,18 @@ mod handoff_adapter;
 mod history;
 mod interval;
 mod lifecycle;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "telemetry-host",
+    feature = "lifecycle-host"
+))]
+pub(crate) mod mail;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "telemetry-host",
+    feature = "lifecycle-host"
+))]
+mod mail_adapter;
 mod output;
 mod projection;
 #[cfg(any(target_arch = "xtensa", feature = "event-host"))]

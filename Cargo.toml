@@ -16,7 +16,7 @@ requests-host = ["signal-host"]
 # Exercise control revocation and stop input without the storage worker.
 workspace-host = ["requests-host", "history-host", "pump-host"]
 # Run the production brew worker with its real signal, pump and storage owners.
-machine-host = ["pump-api-host", "machine-events-host", "screen-host", "scale-host", "sensor-host", "workspace-host", "logs-host", "update-host", "lifecycle-host", "delivery-host", "jobs-host"]
+machine-host = ["pump-api-host", "machine-events-host", "screen-host", "scale-host", "telemetry-host", "workspace-host", "logs-host", "update-host", "lifecycle-host", "delivery-host", "jobs-host"]
 # Drive the workspace pump commands through production admission and effects.
 pump-api-host = ["pump-host", "record-host", "signal-host"]
 # Replay frame and gap publication with a platform lock and PSRAM.
@@ -35,6 +35,8 @@ lifecycle-host = ["record-host"]
 record-host = []
 # Run the pump task with instrumented platform operations and queue delivery.
 dimmer-host = ["record-host"]
+# Drive the telemetry queue with real producer and consumer code.
+telemetry-host = ["sensor-host"]
 # Exercise sensor admission with the native nonblocking queue adapter.
 sensor-host = []
 # Inspect the events produced by the real shot observer without a radio.

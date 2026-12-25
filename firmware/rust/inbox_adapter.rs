@@ -78,14 +78,19 @@ pub(crate) fn locked(f: impl FnOnce(&mut Totals)) {
 #[cfg(any(target_arch = "xtensa", feature = "capture-host"))]
 pub(crate) mod uart {
     pub(crate) use super::locked;
+    #[cfg(not(target_arch = "xtensa"))]
     use crate::transport::capture::Record;
 
     unsafe extern "C" {
         #[link_name = "coffee_slot_clock"]
         pub(crate) safe fn clock() -> u64;
+        #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
         safe fn coffee_capture_send(record: &Record, sent: &mut bool, depth: &mut u32) -> bool;
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    pub(crate) use crate::recorder::mail::capture as send;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     pub(crate) fn send(record: &Record) -> Option<(bool, u32)> {
         let mut sent = false;
         let mut depth = 0;
@@ -108,6 +113,9 @@ pub(crate) mod queue {
         snapshots::{PressureEvent, ScaleEvent},
     };
 
+    #[cfg(any(target_arch = "xtensa", feature = "telemetry-host"))]
+    pub(crate) use crate::recorder::mail::{send_pressure, send_scale};
+    #[cfg(not(any(target_arch = "xtensa", feature = "telemetry-host")))]
     unsafe extern "C" {
         #[link_name = "coffee_sensor_send_scale"]
         pub(crate) safe fn send_scale(event: &ScaleEvent, depth: &mut u32) -> bool;

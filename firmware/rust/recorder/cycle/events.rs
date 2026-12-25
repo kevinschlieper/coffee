@@ -13,7 +13,7 @@ use crate::{
     recorder::{
         Recording,
         constants::{COMPLETE, INTERRUPTED},
-        cycle_adapter::waiting,
+        mail::waiting,
         same_id,
     },
     snapshots::{RecipeEvent, Start, TraceEntry},

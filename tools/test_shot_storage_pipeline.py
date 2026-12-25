@@ -942,22 +942,6 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++") or \
             shutil.which("g++")
         self.assertIsNotNone(compiler)
-        source = read_native_source("data_plane.cpp")
-        input_start = source.index("enum TelemetryInputKind : uint8_t {")
-        input_end = source.index("\nQueueHandle_t s_telemetry_queue", input_start)
-        input_types = source[input_start:input_end]
-        submit = '#include "sensor_ingress.hpp"'
-        dispatch = extract_function(source, "void process_telemetry_input(")
-        loss = extract(source, "void telemetry_apply_scale_drops(",
-                       "void telemetry_advance_scale_watermark_if_drained(")
-        watermark = extract(source,
-            "void telemetry_advance_scale_watermark_if_drained(",
-            "void publish_shot_live_status(")
-        sync_readiness = extract(source,
-            "static void telemetry_sync_scale_readiness(",
-            "\nvoid telemetry_stop_input_boundary(")
-        boundary = extract(source, "void telemetry_stop_input_boundary(",
-                           "void telemetry_sync_stop_input_run(")
         witness = r'''
 #include "recipe_book.h"
 #include "coffee_ble.h"
@@ -966,11 +950,7 @@ int main() {
 #include <stdint.h>
 #include <string.h>
 typedef int BaseType_t;
-typedef int portMUX_TYPE;
 static const BaseType_t pdTRUE = 1;
-static portMUX_TYPE s_lock = 0;
-#define portENTER_CRITICAL(lock) ((void)(lock))
-#define portEXIT_CRITICAL(lock) ((void)(lock))
 static uint64_t g_now_us = 400;
 static uint64_t now_us() { return g_now_us; }
 static coffee_ble_output_stop_snapshot_t g_ble_scale_snapshot = {};
@@ -995,7 +975,7 @@ static coffee_data_plane_status_t counters() {
     coffee_telemetry_snapshot_locked(&out);
     return out;
 }
-''' + input_types + r'''
+#include "../../tools/native_transport/telemetry_queue.hpp"
 struct FakeTelemetryQueue {
     TelemetryInput items[128];
     uint32_t count;
@@ -1007,22 +987,24 @@ static void (*on_send)(FakeTelemetryQueue &);
 static BaseType_t xQueueSend(QueueHandle_t queue, const void *item, uint32_t) {
     assert(!sensor_locked);
     if (queue == nullptr || queue->count >= queue->capacity) return 0;
-    queue->items[queue->count++] = *static_cast<const TelemetryInput *>(item);
+    queue->items[queue->count++].copy(item);
     if (on_send) on_send(*queue);
     return pdTRUE;
 }
 static uint32_t uxQueueMessagesWaiting(QueueHandle_t queue) {
     return queue == nullptr ? 0 : queue->count;
 }
-struct TelemetryState {
-    CoffeeMeter meter;
-    CoffeeFrames frames;
-    CoffeeShotRecorder shot_recorder{};
-    coffee_brew_input_t brew_input;
-    CoffeeCycle cycle{};
-};
-static void process_telemetry_record(TelemetryState *, const coffee_capture_record_t &) {}
-static void reset_steam_mode_after_gap(TelemetryState *, uint64_t) {}
+#include "data_plane_telemetry_queue.inc.hpp"
+#include "../../tools/native_transport/telemetry_frames.hpp"
+static void telemetry_sync_scale_readiness(TelemetryState *s, uint64_t at) {
+    coffee_cycle_readiness(&s->shot_recorder, &g_ble_scale_snapshot, at);
+}
+static void telemetry_stop_input_boundary(TelemetryState *s, bool active, uint32_t run,
+                                         uint32_t epoch, uint64_t at, uint32_t cutoff) {
+    const coffee_observation_run_t value = {run, epoch, cutoff, at, static_cast<uint8_t>(active)};
+    coffee_test_boundary(s, now_us(), &value);
+    telemetry_sync_scale_readiness(s, now_us());
+}
 static coffee_shot_event_t emitted[16];
 static uint8_t emitted_count;
 static bool emit(void *, coffee_shot_event_t *event, uint32_t *loss) {
@@ -1042,10 +1024,6 @@ static bool make_start(void *, uint64_t at, coffee_shot_start_t *start) {
     start->start_monotonic_us = at;
     return true;
 }
-''' + submit + ("\nvoid process_brew_lifecycle_input("
-    "TelemetryState *, const TelemetryBrewLifecycleInput &) {}\n" +
-    sync_readiness + "\n" + boundary + "\n" + dispatch +
-    "\n" + loss + "\n" + watermark) + r'''
 int main() {
     FakeTelemetryQueue queue = {};
     queue.capacity = 128;
@@ -1112,9 +1090,9 @@ int main() {
         assert(coffee_data_plane_scale_event(&baseline));
         TelemetryInput baseline_input = queue.items[0];
         queue.count = 0;
-        process_telemetry_input(&recovered, baseline_input);
+        coffee_test_dispatch(&recovered, baseline_input);
         g_now_us = baseline.received_us;
-        telemetry_advance_scale_watermark_if_drained(&recovered);
+        coffee_test_idle(&recovered, now_us());
     }
     recovered.shot_recorder.qualified_cycle(800000, 90.0f, 10.0f, true);
     coffee_shot_live_summary_t recovered_live = {};
@@ -1133,7 +1111,7 @@ int main() {
     assert(coffee_data_plane_scale_event(&recovered_sample));
     TelemetryInput recovered_input = queue.items[0];
     queue.count = 0;
-    process_telemetry_input(&recovered, recovered_input);
+    coffee_test_dispatch(&recovered, recovered_input);
     recovered.shot_recorder.qualified_cycle(950000, 91.0f, 10.0f, true);
     recovered.shot_recorder.live_summary(&recovered_live);
     bool recovered_scale_row = false;
@@ -1168,8 +1146,8 @@ int main() {
     TelemetryInput stale_selection = queue.items[0];
     TelemetryInput stale_ready = queue.items[1];
     queue.count = 0;
-    process_telemetry_input(&admitted, stale_selection);
-    process_telemetry_input(&admitted, stale_ready);
+    coffee_test_dispatch(&admitted, stale_selection);
+    coffee_test_dispatch(&admitted, stale_ready);
     admitted.shot_recorder.qualified_cycle(1100000, 90.0f, 10.0f, false);
     for (uint32_t i = 0; i < 5; ++i) {
         coffee_shot_scale_event_t baseline = {};
@@ -1184,9 +1162,9 @@ int main() {
         assert(coffee_data_plane_scale_event(&baseline));
         TelemetryInput admission_input = queue.items[0];
         queue.count = 0;
-        process_telemetry_input(&admitted, admission_input);
+        coffee_test_dispatch(&admitted, admission_input);
         g_now_us = baseline.received_us;
-        telemetry_advance_scale_watermark_if_drained(&admitted);
+        coffee_test_idle(&admitted, now_us());
     }
     admitted.shot_recorder.qualified_cycle(1800000, 90.0f, 10.0f, true);
     recovered_sample.received_us = 1900000;
@@ -1196,7 +1174,7 @@ int main() {
     assert(coffee_data_plane_scale_event(&recovered_sample));
     TelemetryInput admission_input = queue.items[0];
     queue.count = 0;
-    process_telemetry_input(&admitted, admission_input);
+    coffee_test_dispatch(&admitted, admission_input);
     admitted.shot_recorder.qualified_cycle(1950000, 91.0f, 10.0f, true);
     admitted.shot_recorder.live_summary(&recovered_live);
     recovered_scale_row = false;
@@ -1224,7 +1202,7 @@ int main() {
     assert(coffee_data_plane_scale_event(&ready));
     TelemetryInput ready_input = queue.items[0];
     queue.count = 0;
-    process_telemetry_input(&state, ready_input);
+    coffee_test_dispatch(&state, ready_input);
     coffee_shot_scale_event_t prestart_sample = {};
     prestart_sample.kind = COFFEE_SHOT_SCALE_SAMPLE;
     prestart_sample.received_us = 180;
@@ -1235,9 +1213,9 @@ int main() {
     assert(coffee_data_plane_scale_event(&prestart_sample));
     TelemetryInput prestart_input = queue.items[0];
     queue.count = 0;
-    process_telemetry_input(&state, prestart_input);
+    coffee_test_dispatch(&state, prestart_input);
     g_now_us = prestart_sample.received_us;
-    telemetry_advance_scale_watermark_if_drained(&state);
+    coffee_test_idle(&state, now_us());
     state.shot_recorder.qualified_cycle(200, 90.0f, 10.0f, true);
     coffee_shot_scale_event_t sample = {};
     sample.kind = COFFEE_SHOT_SCALE_SAMPLE;
@@ -1254,7 +1232,7 @@ int main() {
            counters().scale_input_high_water == 2 && counters().scale_input_dropped == 2);
     TelemetryInput input = queue.items[0];
     queue.count = 0;
-    process_telemetry_input(&state, input);
+    coffee_test_dispatch(&state, input);
     assert(counters().scale_input_depth == 0);
     state.shot_recorder.qualified_cycle(300, 91.0f, 10.0f, true);
     assert(emitted_count == 3 &&
@@ -1273,7 +1251,7 @@ int main() {
     dropped.received_us = 370;
     assert(!coffee_data_plane_scale_event(&dropped));
     assert(counters().scale_input_dropped == 4 && counters().scale_input_depth == 0);
-    telemetry_apply_scale_drops(&state);
+    coffee_test_scale_loss(&state);
     state.shot_recorder.qualified_cycle(400, 92.0f, 10.0f, true);
     assert(emitted_count == 5 && emitted[3].type == COFFEE_SHOT_EVENT_SCALE &&
            emitted[3].scale.kind == COFFEE_SHOT_SCALE_QUALITY &&
@@ -1294,11 +1272,11 @@ int main() {
     g_now_us = 1050;
     assert(coffee_submit_scale_quality(COFFEE_SHOT_SCALE_REASON_STREAM_READY,
         g_now_us, 0, 0, 1, device_a, 0, 0));
-    assert(queue.count == 1 && queue.items[0].value.scale.quality_flags == 0);
+    assert(queue.count == 1 && coffee_test_quality(queue.items[0]) == 0);
     TelemetryInput idle_input = queue.items[0];
     queue.count = 0;
-    process_telemetry_input(&idle, idle_input);
-    telemetry_advance_scale_watermark_if_drained(&idle);
+    coffee_test_dispatch(&idle, idle_input);
+    coffee_test_idle(&idle, now_us());
     for (uint32_t i = 0; i < 70; ++i) {
         coffee_shot_scale_event_t idle_sample = {};
         idle_sample.kind = COFFEE_SHOT_SCALE_SAMPLE;
@@ -1310,7 +1288,7 @@ int main() {
         assert(coffee_data_plane_scale_event(&idle_sample));
         idle_input = queue.items[0];
         queue.count = 0;
-        process_telemetry_input(&idle, idle_input);
+        coffee_test_dispatch(&idle, idle_input);
         g_now_us = idle_sample.received_us;
         if (i == 0) {
             // The first observation cannot leave the reorder ring while
@@ -1320,13 +1298,13 @@ int main() {
             ++i;
             assert(coffee_data_plane_scale_event(&idle_sample));
             g_now_us = idle_sample.received_us;
-            telemetry_advance_scale_watermark_if_drained(&idle);
+            coffee_test_idle(&idle, now_us());
             assert(idle.shot_recorder.backlog().scale_depth == 1);
             idle_input = queue.items[0];
             queue.count = 0;
-            process_telemetry_input(&idle, idle_input);
+            coffee_test_dispatch(&idle, idle_input);
         }
-        telemetry_advance_scale_watermark_if_drained(&idle);
+        coffee_test_idle(&idle, now_us());
         assert(idle.shot_recorder.backlog().scale_depth == 0);
     }
     assert(idle.shot_recorder.backlog().scale_depth == 0 &&
@@ -1335,24 +1313,24 @@ int main() {
     g_now_us = 7500;
     assert(coffee_submit_scale_quality(COFFEE_SHOT_SCALE_REASON_DISCONNECT,
         g_now_us, 0, 0, 1, device_a, 0, 0));
-    assert(queue.count == 1 && queue.items[0].value.scale.quality_flags == COFFEE_SHOT_SCALE_QUALITY_DISCONNECT);
+    assert(queue.count == 1 && coffee_test_quality(queue.items[0]) == COFFEE_SHOT_SCALE_QUALITY_DISCONNECT);
     idle_input = queue.items[0]; queue.count = 0;
-    process_telemetry_input(&idle, idle_input);
-    telemetry_advance_scale_watermark_if_drained(&idle);
+    coffee_test_dispatch(&idle, idle_input);
+    coffee_test_idle(&idle, now_us());
     g_now_us = 7600;
     assert(coffee_submit_scale_quality(COFFEE_SHOT_SCALE_REASON_DEVICE_SELECTION,
         g_now_us, 0, 0, 1, device_b, 0, 0));
-    assert(queue.count == 1 && queue.items[0].value.scale.quality_flags == COFFEE_SHOT_SCALE_QUALITY_DEVICE_SELECTION);
+    assert(queue.count == 1 && coffee_test_quality(queue.items[0]) == COFFEE_SHOT_SCALE_QUALITY_DEVICE_SELECTION);
     idle_input = queue.items[0]; queue.count = 0;
-    process_telemetry_input(&idle, idle_input);
-    telemetry_advance_scale_watermark_if_drained(&idle);
+    coffee_test_dispatch(&idle, idle_input);
+    coffee_test_idle(&idle, now_us());
     g_now_us = 7700;
     assert(coffee_submit_scale_quality(COFFEE_SHOT_SCALE_REASON_STREAM_READY,
         g_now_us, 0, 0, 1, device_b, 0, 0));
-    assert(queue.count == 1 && queue.items[0].value.scale.quality_flags == 0);
+    assert(queue.count == 1 && coffee_test_quality(queue.items[0]) == 0);
     idle_input = queue.items[0]; queue.count = 0;
-    process_telemetry_input(&idle, idle_input);
-    telemetry_advance_scale_watermark_if_drained(&idle);
+    coffee_test_dispatch(&idle, idle_input);
+    coffee_test_idle(&idle, now_us());
     coffee_shot_scale_event_t selected_prestart = {};
     selected_prestart.kind = COFFEE_SHOT_SCALE_SAMPLE;
     selected_prestart.received_us = 7900;
@@ -1362,9 +1340,9 @@ int main() {
     memcpy(selected_prestart.address, device_b, sizeof(device_b));
     assert(coffee_data_plane_scale_event(&selected_prestart));
     idle_input = queue.items[0]; queue.count = 0;
-    process_telemetry_input(&idle, idle_input);
+    coffee_test_dispatch(&idle, idle_input);
     g_now_us = selected_prestart.received_us;
-    telemetry_advance_scale_watermark_if_drained(&idle);
+    coffee_test_idle(&idle, now_us());
     idle.shot_recorder.qualified_cycle(8000, 90.0f, 0.0f, false);
     idle.shot_recorder.qualified_cycle(8100, 91.0f, 0.0f, true);
     coffee_shot_scale_event_t after_idle = {};
@@ -1376,9 +1354,9 @@ int main() {
     memcpy(after_idle.address, device_b, sizeof(device_b));
     assert(coffee_data_plane_scale_event(&after_idle));
     idle_input = queue.items[0]; queue.count = 0;
-    process_telemetry_input(&idle, idle_input);
+    coffee_test_dispatch(&idle, idle_input);
     g_now_us = after_idle.received_us;
-    telemetry_advance_scale_watermark_if_drained(&idle);
+    coffee_test_idle(&idle, now_us());
     assert(emitted_count == 3 &&
            emitted[0].type == COFFEE_SHOT_EVENT_START &&
            emitted[1].type == COFFEE_SHOT_EVENT_SCALE_UPDATE &&
@@ -1395,7 +1373,7 @@ int main() {
     emitted_count = 0;
     after_idle.received_us = 8400;
     assert(!coffee_data_plane_scale_event(&after_idle));
-    telemetry_apply_scale_drops(&idle);
+    coffee_test_scale_loss(&idle);
     idle.shot_recorder.advance_scale_watermark(8400);
     assert(emitted_count && emitted[0].type == COFFEE_SHOT_EVENT_SCALE &&
            emitted[0].scale.reason == COFFEE_SHOT_SCALE_REASON_INGRESS_LOSS &&
@@ -1403,7 +1381,7 @@ int main() {
     idle.shot_recorder.advance_scale_watermark(11000000);
     after_idle.received_us = 11000100;
     assert(!coffee_data_plane_scale_event(&after_idle));
-    telemetry_apply_scale_drops(&idle);
+    coffee_test_scale_loss(&idle);
     assert(idle.shot_recorder.backlog().scale_depth == 0);
 
     emitted_count = 0;
@@ -1452,7 +1430,7 @@ int main() {
     coffee_shot_scale_event_t dropped_b = dropped_a;
     dropped_b.received_us = 850;
     assert(!coffee_data_plane_scale_event(&dropped_b));
-    telemetry_apply_scale_drops(&overlap);
+    coffee_test_scale_loss(&overlap);
     overlap.shot_recorder.qualified_cycle(900, 90.0f, 0.0f, true);
     uint8_t loss_rows = 0;
     bool loss_for_a = false, loss_for_b = false;
@@ -1480,7 +1458,7 @@ int main() {
         assert(q.count == 1 && counters().pressure_input_depth == 1);
         TelemetryState consumer = {};
         q.count = 0;
-        process_telemetry_input(&consumer, q.items[0]);
+        coffee_test_dispatch(&consumer, q.items[0]);
         assert(!counters().pressure_input_depth);
     };
     assert(coffee_data_plane_pressure_event(&gap));
@@ -1506,7 +1484,7 @@ int main() {
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-I", str(NATIVE), "-I", str(ROOT / "tools/native_transport"), str(source_file),
                 str(NATIVE / "shot_recorder.cpp"),
-                *rust_link_args(feature="sensor-host"), "-o", str(executable),
+                *rust_link_args(feature="telemetry-host"), "-o", str(executable),
             ], cwd=ROOT, text=True, capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             completed = subprocess.run([str(executable)], cwd=ROOT,
@@ -1701,11 +1679,10 @@ int main() {
         source = read_native_source("data_plane.cpp")
         production_helpers = "\n".join((
             extract_function(source, 'extern "C" void coffee_data_plane_set_identity('),
-            extract_function(source, 'extern "C" bool coffee_capture_send('),
             extract_function(source, 'extern "C" uint8_t coffee_wake_phase('),
-            '#include "sensor_ingress.hpp"',
+            '#include "data_plane_telemetry_queue.inc.hpp"',
             '#include "data_plane_ota_api.inc.hpp"',
-            '#include "data_plane_brew_lifecycle_events.inc.hpp"',
+            '#include "data_plane_record_clock.inc.hpp"',
             extract(source, "constexpr size_t kShotJobJsonBytes =", "\n"),
             '#include "coffee_text.h"',
             extract_function(source, 'extern "C" bool coffee_query_available('),
@@ -1897,8 +1874,6 @@ static void test_port_exit_critical(void) {
 struct BrewPumpDecisionScratch;
 #define COFFEE_RECIPE_FIXTURE 1
 #include "shot_recipes.hpp"
-''' + extract(source, "enum TelemetryInputKind : uint8_t {",
-              "\nQueueHandle_t s_telemetry_queue") + r'''
 QueueHandle_t s_telemetry_queue = nullptr;
 constexpr size_t kJobSlots = 8;
 #define MALLOC_CAP_SPIRAM 1

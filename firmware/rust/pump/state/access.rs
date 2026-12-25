@@ -9,7 +9,12 @@ use super::Id;
 use super::owner;
 use crate::machine_adapter::{self, Machine};
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
-use crate::snapshots::{Recipe, TraceEntry};
+use crate::snapshots::Recipe;
+#[cfg(all(
+    feature = "pump-host",
+    not(any(target_arch = "xtensa", feature = "machine-host"))
+))]
+use crate::snapshots::TraceEntry;
 use crate::{
     brew::{observations::Observations, recipes::Recipes},
     snapshots::Live,
@@ -32,6 +37,7 @@ unsafe extern "C" {
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     pub(super) safe fn coffee_uart_control_auto_stop_cancel(owner: u32) -> bool;
     pub(super) safe fn coffee_data_plane_pump_strength_startup_notify();
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     pub(super) safe fn coffee_brew_trace(at: u64, shot: &Id, entry: &TraceEntry);
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     pub(super) safe fn coffee_uart_preinfusion_update(
@@ -44,6 +50,8 @@ unsafe extern "C" {
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) use crate::control::cancel_stop as coffee_uart_control_auto_stop_cancel;
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(super) use crate::recorder::mail::trace as coffee_brew_trace;
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) use crate::control::update_preinfusion as coffee_uart_preinfusion_update;

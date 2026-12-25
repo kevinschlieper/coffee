@@ -10,7 +10,7 @@ import unittest
 from tools.rust_host import rust_link_args
 from types import SimpleNamespace
 from tools.native_source import (
-    extract_cpp_struct, extract_function as _extract_function, read_native_source,
+    extract_function as _extract_function, read_native_source,
 )
 
 
@@ -26,9 +26,6 @@ class NativeBrewDataPlaneTests(unittest.TestCase):
         source = read_native_source("data_plane.cpp")
         guard = _extract_function(source, 'extern "C" void coffee_brew_enter(') + "\n" + \
             _extract_function(source, 'extern "C" void coffee_brew_leave(')
-        machine_stop = _extract_function(
-            source, "static bool telemetry_machine_stop_observed(")
-        egress_gap = _extract_function(source, "void telemetry_gicar_egress_gap(")
         harness = r'''
 #include <assert.h>
 #include <math.h>
@@ -46,13 +43,7 @@ class NativeBrewDataPlaneTests(unittest.TestCase):
 
 void coffee_data_plane_control_owner_wake(void) {}
 
-enum { TELEMETRY_INPUT_BREW_LIFECYCLE = 41 };
-#include "recipe_book.h"
-''' + extract_cpp_struct(source, "struct TelemetryBrewLifecycleInput : coffee_recipe_event_t {") + r'''
-typedef struct {
-    uint8_t kind;
-    union { TelemetryBrewLifecycleInput brew_lifecycle; } value;
-} TelemetryInput;
+#include "../../tools/native_transport/telemetry_queue.hpp"
 typedef struct {
     bool accept;
     uint32_t depth;
@@ -93,10 +84,10 @@ static void esp_fill_random(void *bytes, size_t length) {
 #define portENTER_CRITICAL(lock) assert(++*(lock) == 1)
 #define portEXIT_CRITICAL(lock) assert(--*(lock) == 0)
 
-int xQueueSend(void *handle, const TelemetryInput *input, uint32_t wait) {
+int xQueueSend(void *handle, const void *input, uint32_t wait) {
     assert(!s_lock && handle == &queue && input != nullptr && wait == 0);
     if (!queue.accept) return 0;
-    queue.last = *input;
+    queue.last.copy(input);
     ++queue.depth;
     return 1;
 }
@@ -105,12 +96,14 @@ uint32_t uxQueueMessagesWaiting(void *handle) {
     return queue.depth;
 }
 
-struct TelemetryState {
-    CoffeeShotRecorder shot_recorder{};
-    CoffeeCycle cycle{};
-    CoffeeMeter meter;
-    coffee_brew_input_t brew_input = {};
-};
+#include "data_plane_telemetry_queue.inc.hpp"
+#include "../../tools/native_transport/telemetry_frames.hpp"
+static bool telemetry_finish_pending_brew_terminal(TelemetryState *s) {
+    return coffee_cycle_drain(&s->cycle, &s->brew_input, &s->shot_recorder);
+}
+static void telemetry_recover_brew_recording(TelemetryState *s) {
+    coffee_cycle_recover(&s->cycle, &s->brew_input, &s->shot_recorder);
+}
 static void publish_timer(TelemetryState *state, coffee_machine_snapshot_t *out, uint64_t at) {
     state->cycle.seed().last_frame_us = at;
     auto input = state->brew_input;
@@ -141,10 +134,9 @@ static const coffee_shot_event_t &last_stop() {
     assert(false);
     return recorder_events.events[0];
 }
-#include "data_plane_brew_lifecycle_events.inc.hpp"
+#include "data_plane_record_clock.inc.hpp"
 
-''' + guard + "\n" + machine_stop + "\n" + \
-    egress_gap + r'''
+''' + guard + r'''
 int main(void) {
     coffee_identity_bind_locked("runtime-test","profile-test","firmware-test",nullptr);
     strcpy(s_recipes.seed_selected().recipe.id, "recipe-at-request");
@@ -170,12 +162,12 @@ int main(void) {
     assert(s_recipes.seed_status().request.profile_kind == COFFEE_RECIPE_STAGES &&
            s_recipes.seed_status().request.profile_entry_temperature_c == 91.0f &&
            s_recipes.seed_requested().yield_g == 36.0f);
-    assert(queue.last.kind == TELEMETRY_INPUT_BREW_LIFECYCLE);
-    assert(queue.last.value.brew_lifecycle.kind ==
+    assert(coffee_test_recipe_event(queue.last));
+    assert(coffee_test_recipe_event(queue.last)->kind ==
            COFFEE_BREW_LIFECYCLE_REQUEST);
-    assert(queue.last.value.brew_lifecycle.at_us == 100);
-    assert(queue.last.value.brew_lifecycle.terminal_status == 0);
-    assert(!strcmp(queue.last.value.brew_lifecycle.provisional_shot_id,
+    assert(coffee_test_recipe_event(queue.last)->at_us == 100);
+    assert(coffee_test_recipe_event(queue.last)->terminal_status == 0);
+    assert(!strcmp(coffee_test_recipe_event(queue.last)->provisional_shot_id,
                    "0102030405060708090a0b0c0d0e0f10"));
 
     strcpy(s_recipes.seed_selected().recipe.id, "recipe-edited-later");
@@ -207,7 +199,7 @@ int main(void) {
     assert(!coffee_data_plane_brew_lifecycle(
         COFFEE_BREW_LIFECYCLE_START, 130, 0,
         COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
-    assert(queue.last.value.brew_lifecycle.kind ==
+    assert(coffee_test_recipe_event(queue.last)->kind ==
            COFFEE_BREW_LIFECYCLE_CANCEL);
 
     queue.accept = false;
@@ -228,7 +220,7 @@ int main(void) {
     assert(coffee_data_plane_brew_lifecycle(
         COFFEE_BREW_LIFECYCLE_REQUEST, 210, 0,
         COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
-    process_brew_lifecycle_input(&state, queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&state, queue.last);
     queue.accept = false;
     assert(coffee_data_plane_brew_lifecycle(
         COFFEE_BREW_LIFECYCLE_ADMISSION, 219, 0,
@@ -239,17 +231,17 @@ int main(void) {
         COFFEE_BREW_LIFECYCLE_ADMISSION, 220, 0,
         COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
     assert(s_recipes.seed_status().request.admission_us == 220);
-    process_brew_lifecycle_input(&state, queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&state, queue.last);
     assert(coffee_data_plane_brew_lifecycle(
         COFFEE_BREW_LIFECYCLE_START, 230, 0,
         COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
-    assert(queue.last.value.brew_lifecycle.kind ==
+    assert(coffee_test_recipe_event(queue.last)->kind ==
            COFFEE_BREW_LIFECYCLE_START);
-    assert(queue.last.value.brew_lifecycle.at_us == 230);
+    assert(coffee_test_recipe_event(queue.last)->at_us == 230);
     coffee_telemetry_snapshot_locked(&totals);
     assert(totals.telemetry_queue_high_water == queue.depth);
 
-    process_brew_lifecycle_input(&state, queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&state, queue.last);
     assert(state.shot_recorder.active());
     assert(state.cycle->native_shot_timer_owned && state.cycle->shot_started_us == 230 &&
            state.brew_input.timer_state == COFFEE_MACHINE_TIMER_SHOT);
@@ -263,7 +255,7 @@ int main(void) {
         235, 0, COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
     decision.profile_stage = 3;
     decision.profile_target = 7.5f;
-    process_brew_lifecycle_input(&state, queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&state, queue.last);
     const auto &point = recorder_events.events[recorder_events.count - 1];
     assert(point.type == COFFEE_SHOT_EVENT_PROFILE && point.event_at_us == 235);
     assert(point.profile.reason == COFFEE_PROFILE_TRACE_PUMP_ON &&
@@ -302,7 +294,7 @@ int main(void) {
         COFFEE_BREW_LIFECYCLE_STOP, 25000230, COFFEE_SHOT_COMPLETE,
         COFFEE_SHOT_THERMAL_CLOSE_NONE, "manual_stop"));
     assert(queue.depth == queued_stops && !telemetry_finish_pending_brew_terminal(&state));
-    process_brew_lifecycle_input(&state, queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&state, queue.last);
     assert(stops() == 1);
     assert(!strcmp(recorder_events.events[recorder_events.count - 1U].stop_reason,
                    "manual_stop"));
@@ -415,21 +407,21 @@ int main(void) {
     assert(coffee_data_plane_brew_lifecycle(
         COFFEE_BREW_LIFECYCLE_REQUEST, request_us, 0,
         COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
-    process_brew_lifecycle_input(&p3c_state,
-        queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&p3c_state,
+        queue.last);
     assert(coffee_data_plane_brew_lifecycle(
         COFFEE_BREW_LIFECYCLE_ADMISSION, admission_us, 0,
         COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
-    process_brew_lifecycle_input(&p3c_state,
-        queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&p3c_state,
+        queue.last);
     // A scale callback can be consumed before the delayed native START event
     // whose timestamp identifies an already observed pump edge.
     sample_scale(start_us + 100000U, 0);
     assert(coffee_data_plane_brew_lifecycle(
         COFFEE_BREW_LIFECYCLE_START, start_us, 0,
         COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
-    process_brew_lifecycle_input(&p3c_state,
-        queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&p3c_state,
+        queue.last);
     assert(p3c_state.shot_recorder.active() &&
            p3c_state.cycle->native_shot_timer_owned &&
            p3c_state.cycle->shot_started_us == start_us);
@@ -526,8 +518,8 @@ int main(void) {
     assert(coffee_data_plane_brew_lifecycle(
         COFFEE_BREW_LIFECYCLE_WEIGHT_STOP, stop_us,
         COFFEE_SHOT_COMPLETE, COFFEE_SHOT_THERMAL_CLOSE_NONE, "weight_stop"));
-    process_brew_lifecycle_input(&p3c_state,
-        queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&p3c_state,
+        queue.last);
     coffee_machine_snapshot_t stopped_timer = {};
     stopped_timer.sample_age_ms = 0;
     publish_timer(&p3c_state, &stopped_timer, stop_us + 100000U);
@@ -559,8 +551,8 @@ int main(void) {
     for (uint8_t kind : phases) {
         assert(coffee_data_plane_brew_lifecycle(kind, 30000000U + kind, 0,
             COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
-        process_brew_lifecycle_input(&no_history_state,
-            queue.last.value.brew_lifecycle);
+        coffee_test_dispatch(&no_history_state,
+            queue.last);
     }
     coffee_shot_scale_event_t connected = {};
     connected.kind = COFFEE_SHOT_SCALE_QUALITY;
@@ -575,8 +567,8 @@ int main(void) {
     no_history_state.shot_recorder.advance_scale_watermark(31000000U);
     assert(coffee_data_plane_brew_lifecycle(COFFEE_BREW_LIFECYCLE_START,
         32000000U, 0, COFFEE_SHOT_THERMAL_CLOSE_NONE, NULL));
-    process_brew_lifecycle_input(&no_history_state,
-        queue.last.value.brew_lifecycle);
+    coffee_test_dispatch(&no_history_state,
+        queue.last);
     connected.kind = COFFEE_SHOT_SCALE_SAMPLE;
     connected.generation = connected.scale_sequence = 1;
     connected.received_us = 32100000U;
