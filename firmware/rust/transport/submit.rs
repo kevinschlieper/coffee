@@ -70,7 +70,7 @@ impl Producer {
             }
             Dispatch::Send(id) => {
                 item.id = id;
-                let sent = self.send(&mut item);
+                let sent = self.send(&item);
                 let out = receipt.write(CommandReceipt::EMPTY);
                 self.finish(|state| state.submitted(id, sent, out));
             }

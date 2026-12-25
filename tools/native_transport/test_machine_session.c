@@ -471,7 +471,7 @@ static void change_client(void) {
     assert(receipt.id);
     coffee_command_read(receipt.id, &receipt);
     assert(receipt.state == 0);
-    assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OFFLINE);
+    assert(coffee_command_submit(0, bytes, 1, &receipt) == COFFEE_ISSUE_OFFLINE);
 #ifdef COFFEE_SHOT_REPLAY
     extern void replay_between_clients(void);
     replay_between_clients();
@@ -514,9 +514,9 @@ int main(void) {
     coffee_command_receipt_t receipt;
     const uint8_t bytes[] = {0x80, 0x11, 0x02, 0x03};
     uint8_t oversize[65] = {0};
-    assert(coffee_command_submit(0, bytes, 0, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_INVALID);
-    assert(coffee_command_submit(0, oversize, sizeof(oversize), &receipt, coffee_uart_command_io) == COFFEE_ISSUE_INVALID);
-    assert(coffee_command_submit(256, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_INVALID);
+    assert(coffee_command_submit(0, bytes, 0, &receipt) == COFFEE_ISSUE_INVALID);
+    assert(coffee_command_submit(0, oversize, sizeof(oversize), &receipt) == COFFEE_ISSUE_INVALID);
+    assert(coffee_command_submit(256, bytes, 1, &receipt) == COFFEE_ISSUE_INVALID);
     // Both queues must be installed before the running view is published.
     assert(!submissions);
     // One claimant cannot release another's barrier. A failed operation
@@ -524,17 +524,17 @@ int main(void) {
     assert(coffee_command_claim(3, true));
     assert(coffee_command_claim(1, true));
     assert(coffee_command_claim(3, false));
-    assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OWNED);
-    assert(coffee_command_submit(1, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_ACCEPTED);
+    assert(coffee_command_submit(0, bytes, 1, &receipt) == COFFEE_ISSUE_OWNED);
+    assert(coffee_command_submit(1, bytes, 1, &receipt) == COFFEE_ISSUE_ACCEPTED);
     for (unsigned i = 1; i < UINT8_MAX; ++i) assert(coffee_command_claim(1, true));
     assert(!coffee_command_claim(3, true));
     assert(!coffee_command_claim(3, false));
-    assert(coffee_command_submit(1, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_ACCEPTED);
+    assert(coffee_command_submit(1, bytes, 1, &receipt) == COFFEE_ISSUE_ACCEPTED);
     for (unsigned i = 1; i < UINT8_MAX; ++i) assert(coffee_command_claim(1, false));
-    assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OWNED);
+    assert(coffee_command_submit(0, bytes, 1, &receipt) == COFFEE_ISSUE_OWNED);
     assert(coffee_command_claim(1, false));
     assert(!coffee_command_claim(1, false));
-    assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_ACCEPTED);
+    assert(coffee_command_submit(0, bytes, 1, &receipt) == COFFEE_ISSUE_ACCEPTED);
     assert(submissions == 3 && receipt.id && receipt.error == COFFEE_ERR_BUSY);
     assert(coffee_commands_settled(3));
     // The global capacity can fill before the other queue receives any
@@ -546,7 +546,7 @@ int main(void) {
         assert(reservations[i]);
     }
     const uint32_t previous = receipt.id;
-    assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_ACCEPTED);
+    assert(coffee_command_submit(0, bytes, 1, &receipt) == COFFEE_ISSUE_ACCEPTED);
     assert(receipt.id && receipt.id != previous && receipt.error == COFFEE_ERR_BUSY);
     coffee_lifecycle_t run_view;
     coffee_uart_traffic_t counters;
@@ -568,7 +568,7 @@ int main(void) {
     assert(coffee_test_prime_claim(100000,&priming));
     assert(priming && coffee_control_owned_mask()==1);
     complete_during_submit=true;
-    assert(coffee_command_submit(0,bytes,sizeof(bytes),&receipt,coffee_uart_command_io)==COFFEE_ISSUE_ACCEPTED);
+    assert(coffee_command_submit(0,bytes,sizeof(bytes),&receipt)==COFFEE_ISSUE_ACCEPTED);
     complete_during_submit=false;
     assert(receipt.id && receipt.state==2 && !receipt.error && receipt.enqueued==sizeof(bytes));
     assert(!coffee_control_authority(&core).prime_held && !coffee_control_owned_mask());
@@ -648,7 +648,7 @@ int main(void) {
            == COFFEE_CONTROL_OK);
 #endif
     assert(coffee_test_control_sync());
-    assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_OWNED);
+    assert(coffee_command_submit(0, bytes, 1, &receipt) == COFFEE_ISSUE_OWNED);
     uint8_t original[5] = {d->header, 1, 2, 3, 0};
     original[4] = coffee_protocol_checksum(original, d->checksum_start,
                                             d->checksum_end, d->checksum_mask);

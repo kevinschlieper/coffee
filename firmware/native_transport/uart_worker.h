@@ -60,15 +60,8 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
-uint64_t coffee_uart_command_io(uint8_t op, coffee_uart_transfer_t *item, void **handle);
-#ifdef ESP_PLATFORM
 uint8_t coffee_command_submit(unsigned direction, const uint8_t *bytes, size_t length,
                               coffee_command_receipt_t *out);
-#else
-typedef uint64_t (*coffee_uart_submit_fn)(uint8_t, coffee_uart_transfer_t *, void **);
-uint8_t coffee_command_submit(unsigned direction, const uint8_t *bytes, size_t length,
-                              coffee_command_receipt_t *out, coffee_uart_submit_fn io);
-#endif
 
 // Only the standalone trace driver receives PUBLISH. The two workers
 // and workspace consume a detached Rust-owned view under the state lock.

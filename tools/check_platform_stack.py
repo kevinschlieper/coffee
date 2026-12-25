@@ -759,7 +759,7 @@ def verify(rust):
     effects = {graph[pc]["name"] for pc in submit}
     effects.update(rust["functions"][target]["name"] for pc in submit
                    for target in graph[pc]["callees"] if target in rust["functions"])
-    if missing := {*_CONTROL_LOCK, "coffee_uart_command_io", "xQueueGenericSend",
+    if missing := {*_CONTROL_LOCK, "coffee_brew_tick", "coffee_uart_send_command", "xQueueGenericSend",
                    "coffee_pump_notify",
                    "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_lock_state"} - effects:
         raise ValueError(f"missing UART command submission effects: {sorted(missing)}")

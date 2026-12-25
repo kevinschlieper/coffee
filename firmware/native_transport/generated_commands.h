@@ -20,13 +20,6 @@
 #define COFFEE_ISSUE_MEMBER 4
 #define COFFEE_ISSUE_WORKER 8
 
-// Submission adapter operations.
-#define COFFEE_ISSUE_CLOCK 2
-#define COFFEE_ISSUE_NOTIFY 6
-#define COFFEE_ISSUE_LOCK 8
-#define COFFEE_ISSUE_UNLOCK 9
-#define COFFEE_ISSUE_SEND 10
-
 // Detached binding value. The private ledger is only accessed with the
 // existing transport state lock held. No slot pointer crosses a queue call.
 typedef struct {
