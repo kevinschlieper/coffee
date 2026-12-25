@@ -1,8 +1,8 @@
 //! The radio lock protects the trace across callbacks and VM queries.
 //! A packet writer borrows only its own byte array outside that lock.
 #[cfg(not(target_arch = "xtensa"))]
-use super::trace::{CAPACITY, Packet};
-use super::trace::{Record, Snapshot, Trace};
+use super::trace::{CAPACITY, Packet, Trace};
+use super::trace::{Record, Snapshot};
 use core::mem::MaybeUninit;
 
 // SAFETY: Snapshot contains only integer counters and booleans. Zero

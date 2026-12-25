@@ -94,6 +94,7 @@ impl Link {
         (self.phase, self.handles, self.ready_us)
     }
 
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     pub(super) fn on_handle(&self, connection: u16) -> bool {
         self.handle == connection
     }

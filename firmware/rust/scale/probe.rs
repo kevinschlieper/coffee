@@ -195,14 +195,18 @@ pub(in crate::scale) struct ReadResult {
 const _: () = assert!(size_of::<ReadResult>() == 20);
 
 pub(super) struct Readback {
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     generation: u32,
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     descriptor: u16,
     pub(super) result: ReadResult,
 }
 
 impl Readback {
     pub(super) const EMPTY: Self = Self {
+        #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
         generation: 0,
+        #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
         descriptor: 0,
         result: ReadResult {
             status: -1,
@@ -254,6 +258,7 @@ impl Owner {
         );
     }
 
+    #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     pub(super) fn read_result(
         &mut self,
         generation: u32,
