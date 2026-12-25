@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from tools.rust_host import rust_link_args
 from tools.native_source import read_native_source
 
 
@@ -37,7 +38,7 @@ class TouchEventBindingTests(unittest.TestCase):
             source, "static mp_obj_t coffee_uart_touch_events(size_t n_args,")
         witness = r'''
 #include "transport_core.h"
-#include "touch_event_ring.h"
+#include "data_plane.h"
 #include <assert.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -64,11 +65,24 @@ typedef struct { qstr keys[16]; mp_obj_t values[16]; size_t count; } FakeDict;
 static FakeDict dictionaries[4];
 static size_t dictionary_count;
 static mp_obj_t last_item;
+static bool locked;
+bool coffee_test_start_events(void);
+bool coffee_rotation_init_locked(uint8_t rotation, bool started);
+bool coffee_rotation_open_locked(uint8_t rotation, int width, int height);
+
+void coffee_slot_lock(bool enter) {
+    assert(enter != locked);
+    locked = enter;
+}
+void *coffee_slot_alloc(uint32_t length) {
+    assert(!locked);
+    return malloc(length);
+}
 static int mp_type_RuntimeError;
 
 static mp_obj_t mp_obj_new_dict(size_t initial) {
     (void)initial;
-    assert(dictionary_count < 4);
+    assert(!locked && dictionary_count < 4);
     return (mp_obj_t)(uintptr_t)&dictionaries[dictionary_count++];
 }
 static mp_obj_t mp_obj_new_list(size_t initial, mp_obj_t *items) {
@@ -107,36 +121,6 @@ static mp_obj_t coffee_machine_event_source_object(
     const coffee_machine_event_t *event) {
     (void)event; return (mp_obj_t)0;
 }
-static bool coffee_data_plane_machine_events(
-    uint32_t after_sequence, uint8_t limit,
-    coffee_machine_event_batch_t *batch) {
-    (void)after_sequence; (void)limit;
-    memset(batch, 0, sizeof(*batch));
-    batch->newest_sequence = 7;
-    batch->lost = 2;
-    return true;
-}
-static bool coffee_data_plane_touch_events(
-    uint32_t after_sequence, uint8_t limit,
-    coffee_touch_event_batch_t *batch) {
-    (void)after_sequence; (void)limit;
-    memset(batch, 0, sizeof(*batch));
-    batch->newest_sequence = 7;
-    batch->lost = 2;
-    batch->display_rotation = 3;
-    batch->display_width = 240;
-    batch->display_height = 320;
-    batch->display_geometry_generation = 9;
-    if (after_sequence == 7) {
-        batch->count = 1;
-        batch->newest_sequence = 8;
-        batch->events[0].sequence = 8;
-        batch->events[0].sample.x = -17;
-        batch->events[0].sample.y = 146;
-        batch->events[0].sample.center_button = true;
-    }
-    return true;
-}
 static bool has_value(const FakeDict *dict, qstr key, mp_obj_t *value) {
     for (size_t i = 0; i < dict->count; ++i) {
         if (dict->keys[i] == key) {
@@ -152,6 +136,10 @@ MACHINE_BINDING
 TOUCH_BINDING
 
 int main(void) {
+    assert(coffee_test_start_events());
+    assert(coffee_rotation_init_locked(2, false));
+    assert(coffee_rotation_open_locked(2, 240, 320));
+    coffee_test_install_touch(&locked);
     mp_obj_t args[2] = {(mp_obj_t)0, (mp_obj_t)1};
     mp_obj_t machine_object = coffee_uart_machine_events(2, args);
     FakeDict *machine = (FakeDict *)(uintptr_t)machine_object;
@@ -166,17 +154,30 @@ int main(void) {
     mp_obj_t touch_object = coffee_uart_touch_events(2, args);
     FakeDict *touch = (FakeDict *)(uintptr_t)touch_object;
     mp_obj_t value = 0;
-    assert(has_value(touch, MP_QSTR_display_rotation, &value) && value == 3);
+    assert(has_value(touch, MP_QSTR_display_rotation, &value) && value == 2);
     assert(has_value(touch, MP_QSTR_display_width, &value) && value == 240);
     assert(has_value(touch, MP_QSTR_display_height, &value) && value == 320);
     assert(has_value(touch, MP_QSTR_display_geometry_generation, &value) &&
-           value == 9);
-    assert(has_value(touch, MP_QSTR_records, NULL));
-    assert(dictionaries[1].count == 7);
+           value != 0);
+    mp_obj_t generation = value;
+    assert(has_value(touch, MP_QSTR_records, NULL) && !last_item);
 
-    args[0] = 7;
+    // CoreS3 can report a center-button press just outside the LCD.
+    // The Rust ring keeps its signed position and current geometry.
+    coffee_touch_event_t input = {
+        .at_us = 141000,
+        .sample = { .x = -17, .y = 146, .touch_count = 1, .pressed = 1,
+                    .was_pressed = 1, .center_button = 1 }
+    };
+    coffee_slot_lock(true);
+    assert(coffee_touch_store_locked(&input));
+    coffee_slot_lock(false);
     coffee_uart_touch_events(2, args);
     FakeDict *strip = (FakeDict *)(uintptr_t)last_item;
+    assert(has_value(strip, MP_QSTR_sequence, &value) && value == 1);
+    assert(has_value(strip, MP_QSTR_display_rotation, &value) && value == 2);
+    assert(has_value(strip, MP_QSTR_display_geometry_generation, &value) && value == generation);
+    assert(has_value(strip, MP_QSTR_at_us, &value) && value == input.at_us);
     assert(has_value(strip, MP_QSTR_x, &value) && (mp_int_t)value == -17);
     assert(has_value(strip, MP_QSTR_center_button, &value) && value == 1);
     return 0;
@@ -189,8 +190,10 @@ int main(void) {
             binary = Path(directory) / "witness"
             c_file.write_text(witness, encoding="utf-8")
             built = subprocess.run([
-                compiler, "-std=c99", "-Wall", "-Wextra", "-Werror",
-                "-I", str(NATIVE), str(c_file), "-o", str(binary)],
+                compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(NATIVE), str(c_file),
+                *rust_link_args(feature="screen-host,machine-events-host", discard_unused=True),
+                "-o", str(binary)],
                 text=True, capture_output=True, check=False)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True,
