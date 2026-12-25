@@ -1890,8 +1890,7 @@ int main() {
         self.assertIsNotNone(compiler)
         data_plane = read_native_source("data_plane.cpp")
         owner_api = "\n".join(extract_function(data_plane, signature) for signature in (
-            'extern "C" bool coffee_data_plane_control_owner_wake_init(',
-            'extern "C" bool coffee_wake_ready(',
+            'extern "C" SemaphoreHandle_t coffee_wake_create(',
             'extern "C" void coffee_wake_give(',
             'extern "C" void coffee_wake_take(',
         ))
@@ -1978,7 +1977,6 @@ int owner_mux = 0, pipeline_mux = 0;
 #include "display_rotation_state.hpp"
 #include "machine_event_psram.hpp"
 StaticSemaphore_t s_control_owner_wakeup_storage = {};
-SemaphoreHandle_t s_control_owner_wakeup = nullptr;
 #include "coffee_ble_publication.inc.h"
 extern "C" bool coffee_scale_enqueue_tare_locked(uint32_t, bool) {
     assert(false && "publication must not enqueue commands");
@@ -2013,7 +2011,7 @@ static void *owner_wait(void *context) {
 int main() {
     coffee_data_plane_control_owner_wake_ui();
     assert(coffee_data_plane_control_owner_wait(-1) == 0);
-    assert(coffee_data_plane_control_owner_wake_init());
+    assert(coffee_test_wake_start());
     assert(coffee_data_plane_control_owner_wait(0) == 0);
     assert(coffee_test_start_events());
     coffee_capture_record_t chunk = {};
@@ -2021,9 +2019,9 @@ int main() {
     frame.ready = 1;
     frame.bytes[0] = 0x80;
     coffee_machine_event_frame(&frame, COFFEE_RX_LCC, &chunk);
-    assert(s_control_owner_wakeup->pending);
+    assert(s_control_owner_wakeup_storage.pending);
     coffee_data_plane_control_owner_wait(0); // early signals coalesce
-    assert(!s_control_owner_wakeup->pending);
+    assert(!s_control_owner_wakeup_storage.pending);
     coffee_machine_event_batch_t batch = {};
     assert(coffee_data_plane_machine_events(0, 4, &batch));
     assert(batch.count == 1 && batch.newest_sequence == 1);
@@ -2032,7 +2030,7 @@ int main() {
     frame.first_us = 3;
     coffee_machine_event_frame(&frame, COFFEE_RX_LCC, &chunk);
     coffee_data_plane_control_owner_wake_ui();
-    assert(s_control_owner_wakeup->pending);
+    assert(s_control_owner_wakeup_storage.pending);
     assert(coffee_data_plane_control_owner_wait(0) ==
            (COFFEE_CONTROL_OWNER_WAKE_CONTROL | COFFEE_CONTROL_OWNER_WAKE_UI));
     assert(coffee_data_plane_control_owner_wait(0) == 0);
@@ -2092,14 +2090,14 @@ int main() {
     }
     verify_touch_commit_before_signal = false;
     assert(touch_sequence_seen_at_signal == 21);
-    assert(s_control_owner_wakeup->pending);
+    assert(s_control_owner_wakeup_storage.pending);
     assert(coffee_data_plane_control_owner_wait(0) ==
            COFFEE_CONTROL_OWNER_WAKE_UI);
     coffee_touch_event_batch_t touch_batch = {};
     assert(coffee_touch_read_locked(true, 0, 16,
                                         &touch_batch));
     assert(touch_batch.count == 16 && touch_batch.newest_sequence == 21);
-    assert(!s_control_owner_wakeup->pending);
+    assert(!s_control_owner_wakeup_storage.pending);
     assert(coffee_touch_read_locked(true,
         touch_batch.events[15].sequence, 16, &touch_batch));
     assert(touch_batch.count == 5 && touch_batch.newest_sequence == 21);
@@ -2118,31 +2116,31 @@ int main() {
     coffee_scale_sample_locked(&observed);
     assert(!observed.valid);
     coffee_scale_publish(&processed, &observed);
-    assert(s_control_owner_wakeup->pending); // post-commit edge remains latched
+    assert(s_control_owner_wakeup_storage.pending); // post-commit edge remains latched
     coffee_data_plane_control_owner_wait(0);
     coffee_scale_sample_locked(&observed);
     assert(observed.valid && observed.sequence == 19 &&
            observed.decoded.weight_cg == 1234);
     coffee_scale_publish(&processed, &observed);
-    assert(!s_control_owner_wakeup->pending); // unchanged active sample
+    assert(!s_control_owner_wakeup_storage.pending); // unchanged active sample
     processed.sequence = 20;
     processed.received_us = 200;
     processed.decoded.weight_cg = 1300;
     // A GAP disconnect fences a detached batch before the queued callback runs.
     assert(coffee_scale_fence_locked(42, 7));
     coffee_scale_publish(&processed, &observed);
-    assert(!observed.valid && observed.sequence == 19 && !s_control_owner_wakeup->pending);
+    assert(!observed.valid && observed.sequence == 19 && !s_control_owner_wakeup_storage.pending);
     assert(coffee_scale_disconnected_locked(42, 7, 0));
     assert(coffee_scale_recover_locked(0, 12, true) == SCALE_RECOVERY_RETRY);
     coffee_scale_publish(&processed, &observed);
-    assert(!observed.valid && observed.sequence == 19 && !s_control_owner_wakeup->pending);
+    assert(!observed.valid && observed.sequence == 19 && !s_control_owner_wakeup_storage.pending);
     scale_connect_as(42, 8);
     processed.generation = 7;
     coffee_scale_publish(&processed, &observed);
-    assert(!observed.valid && observed.sequence == 0 && !s_control_owner_wakeup->pending);
+    assert(!observed.valid && observed.sequence == 0 && !s_control_owner_wakeup_storage.pending);
     processed.generation = 8;
     coffee_scale_publish(&processed, &observed);
-    assert(s_control_owner_wakeup->pending); // changed active sample
+    assert(s_control_owner_wakeup_storage.pending); // changed active sample
     coffee_data_plane_control_owner_wait(0);
     coffee_scale_sample_locked(&observed);
     assert(observed.valid && observed.sequence == 20 &&
@@ -2150,22 +2148,22 @@ int main() {
     processed.valid = false;
     processed.invalid_frames = 1;
     coffee_scale_publish(&processed, &observed);
-    assert(s_control_owner_wakeup->pending); // active sample invalidated
+    assert(s_control_owner_wakeup_storage.pending); // active sample invalidated
     coffee_data_plane_control_owner_wait(0);
     coffee_scale_sample_locked(&observed);
     assert(!observed.valid);
     coffee_scale_publish(&processed, &observed);
-    assert(!s_control_owner_wakeup->pending); // unchanged invalid state
+    assert(!s_control_owner_wakeup_storage.pending); // unchanged invalid state
     processed.lost_frames++;
     coffee_scale_publish(&processed, &observed);
-    assert(observed.lost_frames == 1 && s_control_owner_wakeup->pending);
+    assert(observed.lost_frames == 1 && s_control_owner_wakeup_storage.pending);
     coffee_data_plane_control_owner_wait(0);
     s_status.shot_live.phase = COFFEE_SHOT_LIVE_IDLE;
     processed.valid = true;
     processed.sequence = 21;
     processed.received_us = 300;
     coffee_scale_publish(&processed, &observed);
-    assert(!s_control_owner_wakeup->pending); // idle scale sample is irrelevant
+    assert(!s_control_owner_wakeup_storage.pending); // idle scale sample is irrelevant
     s_status.shot_live.phase = COFFEE_SHOT_LIVE_TAIL;
     coffee_data_plane_control_owner_wake_for_scale();
     assert(coffee_data_plane_control_owner_wait(0) == COFFEE_CONTROL_OWNER_WAKE_CONTROL);
@@ -4348,8 +4346,7 @@ uint64_t now_us();
 void pump_strength_notify_worker() {}
 #include "machine_event_psram.hpp"
 extern "C" void coffee_slot_lock(bool) {}
-extern "C" bool coffee_wake_ready() { return false; }
-extern "C" void coffee_wake_give() { assert(false); }
+extern "C" void coffee_wake_give(void *) { assert(false); }
 ''' + profile_code + r'''
 uint64_t current_now_us = 0;
 uint64_t now_us() { return current_now_us; }
@@ -5393,8 +5390,7 @@ int main() {
 #include <cstdio>
 #include <cstring>
 struct BrewPumpDecisionScratch;
-extern "C" bool coffee_wake_ready() { return false; }
-extern "C" void coffee_wake_give() { assert(false); }
+extern "C" void coffee_wake_give(void *) { assert(false); }
 extern "C" bool coffee_ble_output_stop_snapshot(
         coffee_ble_output_stop_snapshot_t *output) {
     if (output == nullptr) return false;
@@ -5742,8 +5738,7 @@ int s_lock = 0;
 bool lose_authority_during_read = false;
 extern "C" void coffee_brew_enter() { (void)s_lock; }
 extern "C" void coffee_brew_leave() {}
-extern "C" bool coffee_wake_ready() { return false; }
-extern "C" void coffee_wake_give() { assert(false); }
+extern "C" void coffee_wake_give(void *) { assert(false); }
 extern "C" uint64_t coffee_brew_tick() {
     if (lose_authority_during_read) {
         lose_authority_during_read = false;
@@ -5888,8 +5883,7 @@ int main() {
 #include <cmath>
 #include <cstdint>
 #include <climits>
-extern "C" bool coffee_wake_ready() { return false; }
-extern "C" void coffee_wake_give() { assert(false); }
+extern "C" void coffee_wake_give(void *) { assert(false); }
 int s_lock = 0;
 #include "../../tools/native_transport/machine_fixture.hpp"
 bool publish_during_clock_read = false;

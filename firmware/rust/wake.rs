@@ -24,9 +24,9 @@ pub(crate) fn learned() {
 }
 
 fn signal(reason: u32) {
-    if io::coffee_wake_ready() {
+    if let Some(latch) = io::Latch::get() {
         PENDING.fetch_or(reason, Release);
-        io::coffee_wake_give();
+        latch.give();
     }
 }
 
@@ -45,10 +45,10 @@ pub(crate) fn scale() {
 }
 
 pub(crate) fn wait(timeout_ms: i32) -> u32 {
-    if !io::coffee_wake_ready() {
+    let Some(latch) = io::Latch::get() else {
         return 0;
-    }
-    io::coffee_wake_take(timeout_ms);
+    };
+    latch.take(timeout_ms);
     // A publisher racing the exchange is either in this result or
     // leaves its reason latched for the next wait. The semaphore can
     // have an extra token when this wait wins the race with a give.

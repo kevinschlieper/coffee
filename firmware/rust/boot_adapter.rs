@@ -65,8 +65,6 @@ unsafe extern "C" {
     pub(super) safe fn capture_lock() -> bool;
     #[link_name = "coffee_start_ui_lock"]
     pub(super) safe fn ui_lock() -> bool;
-    #[link_name = "coffee_data_plane_control_owner_wake_init"]
-    pub(super) safe fn wake_init() -> bool;
     fn coffee_start_reserve(resource: u8, input: Option<Handle>) -> Option<Handle>;
     fn coffee_start_release(resource: u8, token: Handle);
     safe fn coffee_slot_clock() -> u64;
@@ -77,6 +75,11 @@ unsafe extern "C" {
     pub(super) safe fn display() -> bool;
     fn coffee_start_pump() -> Option<Handle>;
     fn coffee_pump_notify(task: Handle);
+}
+
+pub(super) fn wake_init() -> bool {
+    // SAFETY: the boot claim excludes any concurrent attempt.
+    unsafe { crate::wake_adapter::start() }
 }
 
 pub(super) fn touch() -> bool {

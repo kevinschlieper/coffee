@@ -147,7 +147,7 @@ START_IO = {"coffee_start_" + op for op in (
     "reserve", "release", "storage", "gate",
     "reader", "wait", "touch", "display", "pump",
     "heap",
-)} | {"coffee_data_plane_control_owner_wake_init",
+)} | {"coffee_wake_create",
      "coffee_display_capture_lock", "coffee_display_capture_unlock"}
 START_JOURNAL = {
     "coffee_startup_diagnostics_begin_early", "coffee_startup_diagnostics_compile_enter",
@@ -201,7 +201,7 @@ DIRECT_IMPORTS = {
     "coffee_telemetry_depth",
     "coffee_event_space", "coffee_event_send",
     "coffee_failure_volume",
-    "coffee_storage_read", "coffee_wake_ready", "coffee_wake_give",
+    "coffee_storage_read", "coffee_wake_give",
     "coffee_sd_bus", "coffee_sd_mount", "coffee_sd_info", "coffee_sd_logs",
     "coffee_sd_error_name",
     "coffee_dir_open", "coffee_dir_entry", "coffee_dir_close", "coffee_file_exists",

@@ -395,7 +395,13 @@ extern "C" bool coffee_start_capture_lock() { return failure_at != Fault::Captur
 extern "C" void *coffee_layout_allocate(size_t) { ++layouts; return nullptr; }
 extern "C" void coffee_test_panel_status(coffee_data_plane_status_t *);
 extern "C" bool coffee_start_ui_lock() { ++ui_attempts; return started; }
-extern "C" bool coffee_data_plane_control_owner_wake_init() { return failure_at != Fault::Wake; }
+static unsigned wake_handle;
+extern "C" void *coffee_wake_create() {
+    assert(!wake_handle);
+    if (failure_at == Fault::Wake) return nullptr;
+    ++wake_handle;
+    return &wake_handle;
+}
 extern "C" int32_t coffee_start_target() {
     assert(!locked && !coffee_test_bound_events() && !storage_count);
     ++target_reads;
@@ -453,8 +459,10 @@ extern "C" bool coffee_start_wait(void *handle) {
     return true;
 }
 extern "C" void *coffee_start_touch() { assert(flushes == 2); ++touch_count; return nullptr; }
-extern "C" bool coffee_wake_ready() { return true; }
-extern "C" void coffee_wake_give() { assert(!locked && touch_count); ++wakes; }
+extern "C" void coffee_wake_give(void *handle) {
+    assert(!locked && touch_count && handle == &wake_handle);
+    ++wakes;
+}
 extern "C" bool coffee_start_display() { assert(announcements); return failure_at != Fault::Display; }
 extern "C" void *coffee_start_pump() { ++pump_count; return nullptr; }
 extern "C" void coffee_pump_notify(void *) { std::abort(); }

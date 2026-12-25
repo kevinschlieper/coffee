@@ -1882,9 +1882,16 @@ static char s_query_ui_observed_error[COFFEE_SHOT_ERROR_BYTES] = {};
 static bool s_query_ui_wake_pending = false;
 static uint32_t s_control_owner_wake_calls;
 static uint32_t last_control_wake;
-extern "C" bool coffee_wake_ready() { return true; }
-extern "C" void coffee_wake_take(int32_t timeout) { assert(timeout == 0); }
-extern "C" void coffee_wake_give() {
+static unsigned wake_semaphore;
+extern "C" void *coffee_wake_create() {
+    assert(!wake_semaphore++);
+    return &wake_semaphore;
+}
+extern "C" void coffee_wake_take(void *handle, int32_t timeout) {
+    assert(handle == &wake_semaphore && timeout == 0);
+}
+extern "C" void coffee_wake_give(void *handle) {
+    assert(handle == &wake_semaphore);
     // Let the waiting client run immediately after the give.
     const auto reasons = coffee_data_plane_control_owner_wait(0);
     assert(reasons);
@@ -6155,6 +6162,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     assert(coffee_target_profile(96.0f, false));
+    assert(coffee_test_wake_start());
     coffee_test_launch_pump();
     assert(native_preinfusion_flow_case());
     assert(flow_debug_storage_roundtrip_case());

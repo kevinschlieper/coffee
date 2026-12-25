@@ -108,7 +108,6 @@ StaticSemaphore_t s_telemetry_startup_storage = {};
 SemaphoreHandle_t s_display_capture_mutex = nullptr;
 SemaphoreHandle_t s_display_ui_mutex = nullptr;
 StaticSemaphore_t s_control_owner_wakeup_storage = {};
-SemaphoreHandle_t s_control_owner_wakeup = nullptr;
 static_assert(sizeof(coffee_display_ui_graph_t) ==
               COFFEE_DISPLAY_UI_GRAPH_TRACE_BYTES +
                   5U * COFFEE_DISPLAY_UI_GRAPH_BINS,
@@ -241,28 +240,21 @@ extern "C" void *coffee_start_pump() {
     return task;
 }
 
-extern "C" bool coffee_data_plane_control_owner_wake_init(void) {
-    if (s_control_owner_wakeup != nullptr) return true;
-    s_control_owner_wakeup = xSemaphoreCreateBinaryStatic(
-        &s_control_owner_wakeup_storage);
-    return s_control_owner_wakeup != nullptr;
+extern "C" SemaphoreHandle_t coffee_wake_create() {
+    return xSemaphoreCreateBinaryStatic(&s_control_owner_wakeup_storage);
 }
 
-extern "C" bool coffee_wake_ready(void) {
-    return s_control_owner_wakeup != nullptr;
+extern "C" void coffee_wake_give(SemaphoreHandle_t handle) {
+    (void)xSemaphoreGive(handle);
 }
 
-extern "C" void coffee_wake_give(void) {
-    (void)xSemaphoreGive(s_control_owner_wakeup);
-}
-
-extern "C" void coffee_wake_take(int32_t timeout_ms) {
+extern "C" void coffee_wake_take(SemaphoreHandle_t handle, int32_t timeout_ms) {
     TickType_t timeout = portMAX_DELAY;
     if (timeout_ms >= 0) {
         timeout = pdMS_TO_TICKS((uint32_t)timeout_ms);
         if (timeout_ms > 0 && timeout == 0) timeout = 1;
     }
-    (void)xSemaphoreTake(s_control_owner_wakeup, timeout);
+    (void)xSemaphoreTake(handle, timeout);
 }
 
 #include "data_plane_brew_api.inc.hpp"

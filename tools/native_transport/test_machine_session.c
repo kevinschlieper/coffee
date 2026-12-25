@@ -226,8 +226,7 @@ void coffee_brew_leave(void) {
         state_unlock();
     }
 }
-bool coffee_wake_ready(void) { assert(!data_locked); return false; }
-void coffee_wake_give(void) { assert(false); }
+void coffee_wake_give(void *handle) { (void)handle; assert(false); }
 #endif
 #ifndef COFFEE_SHOT_REPLAY
 static bool fail_create;

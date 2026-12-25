@@ -253,6 +253,7 @@ static int service(uint8_t command, coffee_radio_turn_t *turn) {
 }
 
 int main(void) {
+    assert(coffee_test_wake_start());
     coffee_test_scale_queues(NULL, &requests);
     coffee_radio_driver_t driver = { .startup = startup, .service = service };
     for (expire = 1; expire <= 5; ++expire) {

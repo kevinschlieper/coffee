@@ -598,11 +598,11 @@ def verify(rust):
             ("coffee_data_plane_start_error", {"coffee_slot_lock"}),
             ("coffee_data_plane_resource_submit", {"coffee_slot_lock"}),
             ("coffee_data_plane_flow_debug_capture_status", {"coffee_slot_lock"}),
-            ("coffee_data_plane_control_owner_wait", {"coffee_wake_ready", "coffee_wake_take"}),
-            ("coffee_data_plane_control_owner_wake", {"coffee_wake_ready", "coffee_wake_give"}),
-            ("coffee_data_plane_control_owner_wake_ui", {"coffee_wake_ready", "coffee_wake_give"}),
+            ("coffee_data_plane_control_owner_wait", {"coffee_wake_take"}),
+            ("coffee_data_plane_control_owner_wake", {"coffee_wake_give"}),
+            ("coffee_data_plane_control_owner_wake_ui", {"coffee_wake_give"}),
             ("coffee_data_plane_control_owner_wake_for_scale",
-             {"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_ready", "coffee_wake_give"}),
+             {"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_give"}),
             ("coffee_data_plane_status", {"coffee_history_lock", "coffee_slot_lock", "coffee_slot_clock",
                                          "coffee_status_shots", "coffee_telemetry_depth"}),
             ("coffee_data_plane_log_files", {"coffee_slot_lock"}),
@@ -1070,7 +1070,7 @@ def verify(rust):
     publish = [pc for pc in manager if graph[pc]["name"] == "coffee::scale::publication::publish"]
     if len(publish) != 1 or "coffee_scale_tare_enter" not in {graph[pc]["name"] for pc in manager}:
         raise ValueError("unverified scale sample or tare observation")
-    required = {"coffee_scale_lifecycle_enter", "coffee_scale_leave", "coffee_wake_ready",
+    required = {"coffee_scale_lifecycle_enter", "coffee_scale_leave",
                 "coffee::wake_adapter::native::coffee_wake_phase", "coffee_brew_enter", "coffee_brew_leave",
                 "coffee_wake_give", "coffee_data_plane_control_owner_wake_for_scale"}
     if missing := required - {graph[pc]["name"] for pc in reachable(publish)}:
@@ -1085,7 +1085,7 @@ def verify(rust):
         send = "coffee_telemetry_offer"
         drivers = {send, "coffee_slot_lock"}
         if sensor == "scale":
-            drivers.update({"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_ready", "coffee_wake_give"})
+            drivers.update({"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_give"})
             if roots["coffee_data_plane_control_owner_wake_for_scale"]["address"] not in reachable(entries):
                 raise ValueError("missing scale wake after sensor admission")
         calls = reachable(entries)

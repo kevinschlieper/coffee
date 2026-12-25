@@ -2423,8 +2423,11 @@ struct BrewPumpDecisionScratch;
 int s_lock = 0;
 #include "../../tools/native_transport/machine_fixture.hpp"
 uint32_t control_owner_wake_calls = 0;
-extern "C" bool coffee_wake_ready() { return true; }
-extern "C" void coffee_wake_give() { ++control_owner_wake_calls; }
+extern "C" void *coffee_wake_create() { return &control_owner_wake_calls; }
+extern "C" void coffee_wake_give(void *handle) {
+    assert(handle == &control_owner_wake_calls);
+    ++control_owner_wake_calls;
+}
 extern "C" void coffee_brew_enter() {}
 extern "C" void coffee_brew_leave() {}
 #define COFFEE_RECIPE_FIXTURE 1
@@ -2553,6 +2556,7 @@ static void publish_row(TelemetryState *state, const uint8_t address[6]) {
            (unsigned long long)snapshot.read_us);
 }
 int main() {
+    assert(coffee_test_wake_start());
     constexpr uint64_t start_us = 10000000;
     const uint8_t address[6] = {0x65, 0x54, 0x43, 0x32, 0x21, 0x10};
     coffee_bookoo_timer_event_queue_init(&timer_handoff);

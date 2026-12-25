@@ -86,9 +86,13 @@ static esp_err_t start_result;
 static esp_sntp_config_t last_config;
 
 extern uint32_t coffee_data_plane_control_owner_wait(int32_t timeout_ms);
-bool coffee_wake_ready(void) { return true; }
-void coffee_wake_take(int32_t timeout_ms) { assert(timeout_ms == 0); }
-void coffee_wake_give(void) {
+extern bool coffee_test_wake_start(void);
+void *coffee_wake_create(void) { return &ui_wakes; }
+void coffee_wake_take(void *handle, int32_t timeout_ms) {
+    assert(handle == &ui_wakes && timeout_ms == 0);
+}
+void coffee_wake_give(void *handle) {
+    assert(handle == &ui_wakes);
     assert(coffee_clock_sync_status() & COFFEE_CLOCK_SYNC_STATUS_SYNCHRONIZED);
     ++ui_wakes;
 }
@@ -119,6 +123,7 @@ void esp_sntp_set_sync_interval(uint32_t value) {
 }
 
 int main(void) {
+    assert(coffee_test_wake_start());
     assert(coffee_clock_sync_set_connected(false) == ESP_OK);
     assert(init_calls == 0 && start_calls == 0 && deinit_calls == 0);
     assert(interval_calls == 0);

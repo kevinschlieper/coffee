@@ -1,5 +1,6 @@
 // Platform substitutions shared by the two Rust manager replays.
 #include "bookoo_scale_lifecycle.h"
+#include "data_plane.h"
 #include "shot_store.h"
 static int owner_mux, pipeline_mux;
 #include "scale_session.h"
@@ -25,6 +26,12 @@ void coffee_scale_heap(uint8_t kind, coffee_radio_heap_t *out) {
     *out = (coffee_radio_heap_t){ 65536 + kind, 32768 + kind };
 }
 uint8_t coffee_wake_phase(void) { assert(!owner_mux); return COFFEE_SHOT_LIVE_MACHINE; }
-bool coffee_wake_ready(void) { assert(!owner_mux); return true; }
-void coffee_wake_give(void) { assert(!owner_mux && !sensor_lock); ++signals; }
-void coffee_wake_take(int32_t timeout) { (void)timeout; assert(!owner_mux); }
+void *coffee_wake_create(void) { assert(!owner_mux); return &signals; }
+void coffee_wake_give(void *handle) {
+    assert(!owner_mux && !sensor_lock && handle == &signals);
+    ++signals;
+}
+void coffee_wake_take(void *handle, int32_t timeout) {
+    (void)timeout;
+    assert(!owner_mux && handle == &signals);
+}
