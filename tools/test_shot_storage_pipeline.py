@@ -4718,8 +4718,30 @@ extern "C" void replay_between_clients() {
     }
 }
 
-static bool replay_client_during_shot(FakeQueue &queue,
-        const char *id) {
+#include "pump_replay.hpp"
+
+static bool replay_machine_shot() {
+    auto &queue = startup_events;
+    g_now_us = 500000;
+    replay_client_begin();
+    drain_telemetry();
+    assert(coffee_data_plane_started() && s_shot_event_queue == &queue);
+    assert(boot_calls == 3 && published_workers == 1 && launches == 3);
+    const auto initial_status = storage_status();
+    assert(initial_status.touch_input_available);
+    assert(initial_status.storage_errors == 2 &&
+           strstr(initial_status.storage_error, "allocation failed at storage task"));
+    assert(isnan(s_snapshot.temperature_c) && isnan(s_snapshot.sensor_temperature_c));
+    assert(s_snapshot.sample_age_ms == UINT32_MAX && s_snapshot.steam_mode_known &&
+           !s_snapshot.steam_mode && s_snapshot.steam_mode_source == COFFEE_STEAM_MODE_SOURCE_ASSUMED_BREW);
+    assert(s_snapshot.effective_target_temperature_c == 96.0f &&
+           s_snapshot.display_offset_c == 10.0f);
+    assert(s_status.shot_queue_capacity == queue.capacity);
+    const auto &initial = s_recipes.selected().recipe;
+    assert(initial.is_unspecified && !strcmp(initial.id, "unspecified") &&
+           !strcmp(s_pump.state.selected_recipe_id, initial.id) &&
+           s_pump.state.selected_recipe_revision == initial.revision &&
+           s_pump.state.selected_percent == COFFEE_PUMP_STRENGTH_DEFAULT_PERCENT);
     char dir[] = "/tmp/coffee-client-XXXXXX";
     assert(mkdtemp(dir));
     char path[128];
@@ -4772,8 +4794,24 @@ static bool replay_client_during_shot(FakeQueue &queue,
     coffee_shot_recipe_t saved = {};
     issue(COFFEE_SHOT_REQUEST_RECIPE_CREATE, "\"revision\":1");
     assert(coffee_shot_store_recipe_detail(&db, edit.id, 0, &saved) == SQLITE_OK);
+    strcpy(request.id, edit.id);
+    request.revision = saved.revision;
+    issue(COFFEE_SHOT_REQUEST_RECIPE_SELECT, "\"pump_strength_percent\":75");
+    assert(s_recipes.selected().recipe.revision == 1);
+    assert(parse_gicar_cycle_at(nullptr, false, 1000000));
+    assert(parse_gicar_cycle_at(nullptr, true, 2000000));
+    assert(queue.count && queue.events[0].type == COFFEE_SHOT_EVENT_START);
+    char id[COFFEE_SHOT_ID_BYTES] = {};
+    strcpy(id, queue.events[0].start.id);
+    assert(s_pump.state.shot_active && !strcmp(s_pump.state.shot_id, id));
+    for (uint64_t at = 3000000; at <= 6000000; at += 1000000)
+        assert(parse_gicar_cycle_at(nullptr, false, at));
+    assert(pump_sample_percent(queue, id, 0) == 75);
     assert(queue.count && queue.events[0].start.recipe_revision == saved.revision);
-    assert(persist_queue(&queue));
+    while (queue.count) {
+        const auto count = queue.count;
+        assert(drain_shots(storage,true) && queue.count < count);
+    }
     edit.expected_revision = saved.revision;
     edit.pump_strength_percent = 65;
     issue(COFFEE_SHOT_REQUEST_RECIPE_REVISE, "\"revision\":2");
@@ -4781,13 +4819,7 @@ static bool replay_client_during_shot(FakeQueue &queue,
     request.revision = 2;
     issue(COFFEE_SHOT_REQUEST_RECIPE_SELECT, "\"pump_strength_percent\":65");
     assert(s_recipes.live().recipe.revision == 1 && s_recipes.selected().recipe.revision == 2);
-    assert(coffee_data_plane_pump_strength_override(56, id, 0));
-    const auto generation = s_pump.state.desired_generation;
-    coffee_pump_turn_t late = {};
-    late.receipt.percent = 43;
-    assert(coffee_drive_receipt(&s_pump, COFFEE_DIMMER_ACK, &late));
-    assert(s_pump.state.desired_percent == 56 && s_pump.state.acknowledged_percent == 43 &&
-        s_pump.state.desired_generation == generation && s_pump.state.shot_recipe_percent == 75);
+    replay_delayed_ack(id);
 
     // A client cursor is independent of the recorder and the brew owner.
     // Reattachment must preserve the frame history and its sequence.
@@ -4827,7 +4859,10 @@ static bool replay_client_during_shot(FakeQueue &queue,
            after.records[0].rx_us == 7000000 && after.newest_sequence == 11);
     assert(parse_gicar_cycle_at(nullptr, true, 12000000));
     assert(s_status.shot_live.phase != COFFEE_SHOT_LIVE_MACHINE);
-    assert(persist_queue(&queue));
+    while (queue.count) {
+        const auto count = queue.count;
+        assert(drain_shots(storage,true) && queue.count < count);
+    }
     coffee_shot_record_t shot = {};
     assert(coffee_shot_store_shot_detail(&db, id, &shot) == SQLITE_OK);
     assert(shot.status == COFFEE_SHOT_COMPLETE && shot.has_end &&
@@ -4976,38 +5011,14 @@ static bool replay_client_during_shot(FakeQueue &queue,
     return true;
 }
 
-static bool idle_manual_handoff_case(bool replay = false) {
-    FakeQueue local = {};
-    FakeQueue &queue = replay ? startup_events : local;
-    if (replay) {
-        g_now_us = 500000;
-        replay_client_begin();
-        drain_telemetry();
-        assert(coffee_data_plane_started() && s_shot_event_queue == &queue);
-        assert(boot_calls == 3 && published_workers == 1 && launches == 3);
-        const auto initial_status = storage_status();
-        assert(initial_status.touch_input_available);
-        assert(initial_status.storage_errors == 2 &&
-               strstr(initial_status.storage_error, "allocation failed at storage task"));
-        assert(isnan(s_snapshot.temperature_c) && isnan(s_snapshot.sensor_temperature_c));
-        assert(s_snapshot.sample_age_ms == UINT32_MAX && s_snapshot.steam_mode_known &&
-               !s_snapshot.steam_mode && s_snapshot.steam_mode_source == COFFEE_STEAM_MODE_SOURCE_ASSUMED_BREW);
-        assert(s_snapshot.effective_target_temperature_c == 96.0f &&
-               s_snapshot.display_offset_c == 10.0f);
-        assert(s_status.shot_queue_capacity == queue.capacity);
-        const auto &initial = s_recipes.selected().recipe;
-        assert(initial.is_unspecified && !strcmp(initial.id, "unspecified") &&
-               !strcmp(s_pump.state.selected_recipe_id, initial.id) &&
-               s_pump.state.selected_recipe_revision == initial.revision &&
-               s_pump.state.selected_percent == COFFEE_PUMP_STRENGTH_DEFAULT_PERCENT);
-    } else {
-        reset_brew_decision_scratch();
-        queue.capacity = 16;
-        s_shot_event_queue = &queue;
-        s_status = {};
-        coffee_event_reset();
-        coffee_pump_strength_init(&s_pump.state);
-    }
+static bool idle_manual_handoff_case() {
+    FakeQueue queue = {};
+    reset_brew_decision_scratch();
+    queue.capacity = 16;
+    s_shot_event_queue = &queue;
+    s_status = {};
+    coffee_event_reset();
+    coffee_pump_strength_init(&s_pump.state);
     coffee_pump_strength_worker_available(&s_pump.state, true, nullptr);
     coffee_shot_recipe_t recipe = {};
     strcpy(recipe.id, "espresso");
@@ -5026,14 +5037,11 @@ static bool idle_manual_handoff_case(bool replay = false) {
             s_pump.state.idle_generation)) return false;
 
     TelemetryState telemetry = {};
-    auto *probe = replay ? nullptr : &telemetry;
-    if (!parse_gicar_cycle_at(probe, false, 1000000) ||
-        !parse_gicar_cycle_at(probe, true, 2000000) || !queue.count ||
+    if (!parse_gicar_cycle_at(&telemetry, false, 1000000) ||
+        !parse_gicar_cycle_at(&telemetry, true, 2000000) || queue.count != 1 ||
         queue.events[0].type != COFFEE_SHOT_EVENT_START) return false;
-    if (!replay) {
-        g_now_us = 2000000;
-        publish_and_brew_step(&telemetry);
-    }
+    g_now_us = 2000000;
+    publish_and_brew_step(&telemetry);
     fprintf(stderr, "idle-step 1 active=%u desired=%u flowbase=%g manual=%u idle=%u\n",
         s_pump.state.shot_active, s_pump.state.desired_percent,
         s_pump.state.flow.base_percent, s_pump.state.flow.manual_suspended,
@@ -5063,12 +5071,11 @@ static bool idle_manual_handoff_case(bool replay = false) {
         s_pump.state.flow.base_percent != 43.0f ||
         s_pump.state.flow.manual_suspended ||
         s_pump.state.idle_request_valid ||
-        !parse_gicar_cycle_at(probe, false, 3000000) ||
-        !parse_gicar_cycle_at(probe, false, 4000000) ||
-        !parse_gicar_cycle_at(probe, false, 5000000) ||
-        !parse_gicar_cycle_at(probe, false, 6000000) ||
+        !parse_gicar_cycle_at(&telemetry, false, 3000000) ||
+        !parse_gicar_cycle_at(&telemetry, false, 4000000) ||
+        !parse_gicar_cycle_at(&telemetry, false, 5000000) ||
+        !parse_gicar_cycle_at(&telemetry, false, 6000000) ||
         pump_sample_percent(queue, first_shot_id, 0) != 43) return false;
-    if (replay) return replay_client_during_shot(queue, first_shot_id);
     fprintf(stderr, "idle-step 2\n");
 
     if (!coffee_data_plane_pump_strength_override(56, first_shot_id, 0) ||
@@ -6348,7 +6355,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && (!strcmp(argv[1], "--replay") || !strcmp(argv[1], "--observe-detach"))) {
         observe_detach = !strcmp(argv[1], "--observe-detach");
         assert(coffee_target_profile(96.0f, false));
-        assert(idle_manual_handoff_case(true));
+        assert(replay_machine_shot());
         assert(shot_query_owner_notification_case());
         return 0;
     }

@@ -381,7 +381,6 @@ extern "C" {
 void coffee_drive_init(PumpOwner *, coffee_pump_link_status_t *);
 bool coffee_drive_worker_created(PumpOwner *, bool);
 void coffee_drive_status(const PumpOwner *, coffee_pump_strength_status_t *);
-int32_t coffee_drive_receipt(PumpOwner *, uint8_t, coffee_pump_turn_t *, bool = false);
 }
 #endif
 #endif

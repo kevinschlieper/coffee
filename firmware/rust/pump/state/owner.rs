@@ -215,17 +215,6 @@ pub(super) fn learn(owner: &mut Owner, id: &Id, revision: u32, learning: &Learni
     true
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_drive_receipt(
-    owner: &mut Owner,
-    op: u8,
-    turn: &mut PumpTurn,
-    idle: bool,
-) -> i32 {
-    receipts::coffee_pump_receipt(&mut owner.drive, op, turn, idle)
-}
-
 impl Owner {
     #[cfg(any(
         target_arch = "xtensa",
