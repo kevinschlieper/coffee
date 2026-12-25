@@ -61,11 +61,12 @@ impl Access {
 include!(concat!(env!("OUT_DIR"), "/worker_commands.rs"));
 
 #[derive(Default)]
-#[repr(C)]
+#[cfg_attr(not(target_arch = "xtensa"), repr(C))]
 pub(super) struct Metrics {
     pub(super) rx_us: u64,
     pub(super) end_us: u64,
     pub(super) wait_us: u64,
+    #[cfg(not(target_arch = "xtensa"))]
     bytes: *const u8,
     pub(super) length: usize,
     pub(super) count: usize,
@@ -95,20 +96,15 @@ type Transmit = extern "C" fn(u32, u8, &Metrics, Option<&Event>) -> i32;
 
 #[cfg(target_arch = "xtensa")]
 unsafe extern "C" {
-    fn coffee_uart_tx_io(direction: u32, op: u8, tx: &Metrics, event: Option<&Event>) -> i32;
-    fn coffee_uart_frame_io(
-        direction: u32,
-        op: u8,
-        access: &mut Access,
-        event: Option<&mut Event>,
-    ) -> i32;
+    fn coffee_uart_tx_io(op: u8, target: u32, ticks: u32, data: *const u8, length: u32) -> i32;
+    fn coffee_uart_frame_io(direction: u32, op: u8, access: &mut Access) -> i32;
     fn coffee_uart_worker_io(direction: u32, op: u8, buffer: &mut UartTransfer) -> i32;
 }
 #[cfg(not(target_arch = "xtensa"))]
 type Service = extern "C" fn(u32, u8, &mut UartTransfer) -> i32;
 
 #[cfg(not(target_arch = "xtensa"))]
-type Frame = extern "C" fn(u32, u8, &mut Access, Option<&mut Event>) -> i32;
+type Frame = extern "C" fn(u32, u8, &mut Access) -> i32;
 
 pub(super) struct Endpoint {
     direction: u32,
@@ -136,14 +132,14 @@ impl Endpoint {
     }
 
     #[inline(always)]
-    fn frame_io(&self, op: u8, access: &mut Access, event: Option<&mut Event>) -> i32 {
+    fn frame_io(&self, op: u8, access: &mut Access) -> i32 {
         #[cfg(not(target_arch = "xtensa"))]
         {
-            (self.control)(self.direction, op, access, event)
+            (self.control)(self.direction, op, access)
         }
         #[cfg(target_arch = "xtensa")]
         unsafe {
-            coffee_uart_frame_io(self.direction, op, access, event)
+            coffee_uart_frame_io(self.direction, op, access)
         }
     }
 
@@ -153,7 +149,7 @@ impl Endpoint {
         op: impl FnOnce(&mut Core, &mut RequestLedger) -> T,
     ) -> Option<T> {
         let mut access = Access::EMPTY;
-        if self.frame_io(BORROW, &mut access, None) == 0 {
+        if self.frame_io(BORROW, &mut access) == 0 {
             return None;
         }
         // SAFETY: BORROW and RETURN bracket this exclusive operation.
@@ -162,12 +158,12 @@ impl Endpoint {
             crate::control::storage_adapter::apply(
                 #[cfg(not(target_arch = "xtensa"))]
                 |enter| {
-                    self.frame_io(if enter { ENTER } else { LEAVE }, &mut access, None);
+                    self.frame_io(if enter { ENTER } else { LEAVE }, &mut access);
                 },
                 |core, ledger| (op(core, ledger), publish),
             )
         };
-        self.frame_io(RETURN, &mut access, None);
+        self.frame_io(RETURN, &mut access);
         result
     }
 
@@ -176,43 +172,66 @@ impl Endpoint {
     #[inline(never)]
     pub(super) fn now(&self) -> u64 {
         let mut access = Access::EMPTY;
-        self.frame_io(CLOCK, &mut access, None);
+        self.frame_io(CLOCK, &mut access);
         access.time_us
     }
 
     #[inline(always)]
-    pub(super) fn driver(&self, op: u8, tx: &Metrics, event: Option<&Event>) -> i32 {
+    pub(super) fn driver(&self, op: u8, tx: &Metrics) -> i32 {
         #[cfg(not(target_arch = "xtensa"))]
         {
-            (self.tx)(self.direction, op, tx, event)
+            (self.tx)(self.direction, op, tx, None)
         }
         #[cfg(target_arch = "xtensa")]
-        // SAFETY: all operations are synchronous. WRITE and RAW only
-        // read the slice lent by bytes(), and no pointer is retained.
+        // SAFETY: lock, state and clock operations borrow no storage.
         unsafe {
-            coffee_uart_tx_io(self.direction, op, tx, event)
+            coffee_uart_tx_io(op, tx.target, tx.ticks, core::ptr::null(), 0)
         }
     }
 
     pub(super) fn bytes(&self, op: u8, metrics: &mut Metrics, data: &[u8]) -> i32 {
-        metrics.bytes = data.as_ptr();
-        metrics.length = data.len();
-        let result = self.driver(op, metrics, None);
-        metrics.bytes = core::ptr::null();
-        result
+        #[cfg(target_arch = "xtensa")]
+        // SAFETY: WRITE synchronously consumes at most one 64-byte chunk.
+        unsafe {
+            coffee_uart_tx_io(
+                op,
+                metrics.target,
+                metrics.ticks,
+                data.as_ptr(),
+                data.len() as u32,
+            )
+        }
+        #[cfg(not(target_arch = "xtensa"))]
+        {
+            metrics.bytes = data.as_ptr();
+            metrics.length = data.len();
+            let result = self.driver(op, metrics);
+            metrics.bytes = core::ptr::null();
+            result
+        }
+    }
+
+    // Only the small, standalone driver witnesses observe these through
+    // callbacks. Both the board and replay publish directly into history.
+    pub(super) fn capture_control(&self, tx: &Metrics, event: &Event) {
+        #[cfg(any(target_arch = "xtensa", feature = "history-host"))]
+        super::capture::history::control(event, tx.count, tx.end_us, tx.flags);
+        #[cfg(not(any(target_arch = "xtensa", feature = "history-host")))]
+        (self.tx)(self.direction, TX_CONTROL, tx, Some(event));
+    }
+    pub(super) fn capture_raw(&self, tx: &mut Metrics, data: &[u8]) {
+        #[cfg(any(target_arch = "xtensa", feature = "history-host"))]
+        super::capture::history::raw(self.direction as u8, tx, data);
+        #[cfg(not(any(target_arch = "xtensa", feature = "history-host")))]
+        self.bytes(TX_RAW, tx, data);
     }
 
     pub(super) fn claimed(&self, tx: &Metrics) -> bool {
-        self.driver(TX_ENTER, tx, None);
+        self.driver(TX_ENTER, tx);
         // SAFETY: the TX driver holds the same state lock as ENTER.
         let mask = unsafe { with_commands_locked(|state| state.owned()) };
-        self.driver(TX_LEAVE, tx, None);
+        self.driver(TX_LEAVE, tx);
         mask & (1u8 << self.direction) != 0
-    }
-
-    pub(super) fn send(&self, op: u8, event: &mut Event) {
-        let mut access = Access::EMPTY;
-        self.frame_io(op, &mut access, Some(event));
     }
 
     pub(super) fn traffic(
@@ -220,18 +239,18 @@ impl Endpoint {
         tx: &Metrics,
         update: impl FnOnce(&mut crate::snapshots::UartTraffic),
     ) {
-        self.driver(TX_ENTER, tx, None);
+        self.driver(TX_ENTER, tx);
         // SAFETY: the transmit adapter holds the state lock.
         unsafe { super::traffic_adapter::locked(update) };
-        self.driver(TX_LEAVE, tx, None);
+        self.driver(TX_LEAVE, tx);
     }
 
     pub(super) fn traffic_frame(&self, update: impl FnOnce(&mut crate::snapshots::UartTraffic)) {
         let mut access = Access::EMPTY;
-        self.frame_io(ENTER, &mut access, None);
+        self.frame_io(ENTER, &mut access);
         // SAFETY: the frame adapter holds the state lock.
         unsafe { super::traffic_adapter::locked(update) };
-        self.frame_io(LEAVE, &mut access, None);
+        self.frame_io(LEAVE, &mut access);
     }
 
     pub(super) fn port(&self) -> usize {

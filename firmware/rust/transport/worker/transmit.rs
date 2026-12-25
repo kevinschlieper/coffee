@@ -47,14 +47,14 @@ impl Endpoint {
 
     #[inline(never)]
     fn admit(&self, source: &mut Source<'_>, tx: &Metrics) -> u32 {
-        if tx.origin == GENERATED && self.driver(RUNNING, tx, None) == 0 {
+        if tx.origin == GENERATED && self.driver(RUNNING, tx) == 0 {
             return CANCELLED;
         }
         match source {
             Source::Command(_) if self.claimed(tx) => return CONTROL_OWNED,
             Source::Frame(event) => {
                 let generation = event.steam_water_generation;
-                if generation != 0 && self.driver(STEAM, tx, None) == 0 {
+                if generation != 0 && !steam_ready() {
                     self.withdraw_steam(generation);
                 }
                 let Some(authorized) = self.borrow(false, |core, _| {
@@ -86,7 +86,7 @@ impl Endpoint {
         write(
             data.len(),
             tx.ticks,
-            || self.driver(TX_STATE, tx, None) & abort_mask != 0,
+            || self.driver(TX_STATE, tx) & abort_mask != 0,
             |offset, _| {
                 let Some(rest) = data.get(offset..) else {
                     return -1;
@@ -98,7 +98,7 @@ impl Endpoint {
                 n
             },
             || {
-                self.driver(PAUSE, tx, None);
+                self.driver(PAUSE, tx);
             },
         )
     }
@@ -139,10 +139,10 @@ impl Endpoint {
                     e.tx_fifo_enqueued_us = tx.end_us;
                     e.timing_flags |= ENQUEUE;
                 }
-                self.driver(TX_CONTROL, tx, Some(e));
+                self.capture_control(tx, e);
             }
             Source::Command(data) | Source::Received(data, _) => {
-                self.bytes(TX_RAW, tx, data);
+                self.capture_raw(tx, data);
             }
         }
     }
@@ -164,18 +164,18 @@ impl Endpoint {
         #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
         let baud = crate::transport::profile_adapter::hardware::baudrate(tx.target);
         #[cfg(not(any(target_arch = "xtensa", feature = "workspace-host")))]
-        let baud = self.driver(TX_BAUD, &tx, None);
+        let baud = self.driver(TX_BAUD, &tx);
         if baud <= 0 {
             return (IO_ERROR, 0, 0);
         }
         // Ten wire bits per byte plus a quarter second, capped at 2.5 s.
         tx.ticks = ((tx.length as u32 * 10000).div_ceil(baud as u32) + 250).min(2500);
-        tx.ticks = self.driver(TX_TICKS, &tx, None).max(1) as u32;
+        tx.ticks = self.driver(TX_TICKS, &tx).max(1) as u32;
         let result = serialized(
             &mut tx,
             |tx| {
                 let start = self.now();
-                let lock = self.driver(TX_LOCK, tx, None);
+                let lock = self.driver(TX_LOCK, tx);
                 if lock >= 0 {
                     tx.measured = true;
                     tx.wait_us = self.now().wrapping_sub(start);
@@ -197,7 +197,7 @@ impl Endpoint {
                 code
             },
             |tx| {
-                self.driver(TX_UNLOCK, tx, None);
+                self.driver(TX_UNLOCK, tx);
             },
         );
         let Some(code) = result else {

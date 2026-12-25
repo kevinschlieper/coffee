@@ -9,10 +9,8 @@ static struct {
     void (*interrupt)(void);
 } wire;
 
-static int wire_frame(unsigned direction, uint8_t op, coffee_uart_access_t *access,
-                      coffee_control_event_t *event) {
+static int wire_frame(unsigned direction, uint8_t op, coffee_uart_access_t *access) {
     (void)direction;
-    (void)event;
     switch (op) {
     case COFFEE_WORKER_IO_ENTER: state_lock(); return 1;
     case COFFEE_WORKER_IO_LEAVE: state_unlock(); return 1;
@@ -33,6 +31,7 @@ static int wire_frame(unsigned direction, uint8_t op, coffee_uart_access_t *acce
 
 static int wire_tx(unsigned direction, uint8_t op, const coffee_uart_tx_t *tx,
                    const coffee_control_event_t *event) {
+    (void)event;
     switch (op) {
     case COFFEE_WORKER_IO_TX_TICKS: return (int)tx->ticks;
     case COFFEE_WORKER_IO_TX_ENTER: state_lock(); return 1;
@@ -58,13 +57,6 @@ static int wire_tx(unsigned direction, uint8_t op, const coffee_uart_tx_t *tx,
         wire.sent += tx->length;
         wire.clock += 100;
         return (int)tx->length;
-    case COFFEE_WORKER_IO_TX_RAW:
-        coffee_uart_record(direction, tx->origin, tx->bytes, tx->length, tx->count,
-            tx->rx_us, tx->end_us, tx->wait_us, tx->measured, tx->enqueued, tx->flags);
-        return 1;
-    case COFFEE_WORKER_IO_TX_CONTROL:
-        coffee_uart_record_control(event,tx->count,tx->end_us,tx->flags);
-        return 1;
     default: abort();
     }
 }
@@ -87,12 +79,6 @@ static int wire_queue(unsigned direction, uint8_t op, coffee_uart_transfer_t *tr
     case COFFEE_WORKER_IO_STOP: return wire.read == wire.count;
     case COFFEE_WORKER_IO_WAIT: return COFFEE_WORKER_IO_DATA;
     case COFFEE_WORKER_IO_POLL: return COFFEE_WORKER_IO_IDLE;
-    case COFFEE_WORKER_IO_STEAM:
-#ifdef COFFEE_SHOT_REPLAY
-        return coffee_data_plane_steam_water_ready();
-#else
-        return 0;
-#endif
     case COFFEE_WORKER_IO_READ: {
         size_t n = wire.count - wire.read;
         if (wire.interrupt) {

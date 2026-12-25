@@ -1188,7 +1188,8 @@ def verify(rust):
     linked = {graph.get(pc, rust["functions"].get(pc, {})).get("name") for pc in destinations}
     if missing := required - linked:
         raise ValueError(f"missing UART worker edges to {sorted(missing)}")
-    for producer in ("coffee_uart_record", "coffee_uart_record_control"):
+    for producer in ("coffee::transport::capture::history::raw",
+                     "coffee::transport::capture::history::control"):
         entry = [pc for pc in worker if graph[pc]["name"] == producer]
         if len(entry) != 1 or entry[0] not in rust["functions"]:
             raise ValueError(f"unverified capture producer {producer}")

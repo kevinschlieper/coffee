@@ -156,22 +156,49 @@ fn publish(record: &mut Record) {
     crate::inbox::capture(record);
 }
 
-pub(super) fn raw(record: &mut Record, bytes: &[u8], wait_measured: bool, enqueue_measured: bool) {
-    if record.tx_fifo_enqueued as usize > bytes.len() {
+// The directional worker retains its source until publication returns.
+// Both paths include queue admission and the optional diagnostic ring.
+#[inline(never)]
+pub(in crate::transport) fn raw(
+    direction: u8,
+    tx: &crate::transport::worker_adapter::Metrics,
+    bytes: &[u8],
+) {
+    if tx.count > bytes.len() || bytes.len() > port::EMPTY_RECORD.bytes.len() {
         return;
     }
+    let mut record = port::EMPTY_RECORD;
+    record.direction = direction;
+    record.origin = tx.origin;
+    record.flags = tx.flags;
+    record.tx_fifo_enqueued = tx.count as u16;
+    record.rx_read_us = tx.rx_us;
+    record.tx_fifo_enqueued_us = tx.end_us;
+    record.tx_lock_wait_us = tx.wait_us;
     record.length = bytes.len() as u16;
-    record.timing_flags = u8::from(record.rx_read_us != 0)
-        | (u8::from(wait_measured) << 3)
-        | (u8::from(enqueue_measured) << 4);
+    record.timing_flags =
+        u8::from(tx.rx_us != 0) | (u8::from(tx.measured) << 3) | (u8::from(tx.enqueued) << 4);
     for (dst, src) in record.bytes.iter_mut().zip(bytes) {
         *dst = *src;
     }
-    publish(record);
+    publish(&mut record);
 }
 
-pub(super) fn control(record: &mut Record, event: &crate::control::Event) {
-    if record.tx_fifo_enqueued <= u16::from(event.output_length) && from_control(record, event) {
-        publish(record);
+#[inline(never)]
+pub(in crate::transport) fn control(
+    event: &crate::control::Event,
+    enqueued: usize,
+    tx_us: u64,
+    flags: u8,
+) {
+    if enqueued > usize::from(event.output_length) {
+        return;
+    }
+    let mut record = port::EMPTY_RECORD;
+    record.flags = flags;
+    record.tx_fifo_enqueued = enqueued as u16;
+    record.tx_fifo_enqueued_us = tx_us;
+    if from_control(&mut record, event) {
+        publish(&mut record);
     }
 }

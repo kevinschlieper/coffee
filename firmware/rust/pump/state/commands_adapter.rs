@@ -59,13 +59,6 @@ unsafe extern "C" fn coffee_data_plane_pump_strength_auto_stop_admit(
     })
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_data_plane_preinfusion_stop_failed(id: *const u8, generation: u32) {
-    if let Some(shot) = unsafe { shot_id(id) } {
-        commands::failed(shot, generation);
-    }
-}
-
 unsafe fn optional(ptr: *const u8) -> Option<Id> {
     if ptr.is_null() || unsafe { *ptr } == 0 {
         Some([0; 33])
@@ -125,9 +118,4 @@ unsafe extern "C" fn coffee_pump_flow_commit(
         return FlowWrite::Rejected;
     };
     commands::learn(&shot, revision, learning)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn coffee_data_plane_steam_water_ready() -> bool {
-    commands::steam_ready()
 }

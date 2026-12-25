@@ -49,7 +49,6 @@ static uint32_t s_boundary;
 static bool state_locked;
 static void state_lock() { assert(!state_locked); state_locked=true; }
 static void state_unlock() { assert(state_locked); state_locked=false; }
-static void coffee_uart_record_control(coffee_control_event_t *, int, uint64_t, int) { assert(false); }
 static coffee_uart_traffic_t traffic;
 static bool s_tx_locked, s_expire, s_timeout;
 
@@ -58,7 +57,6 @@ static int tx_io(unsigned direction, uint8_t op, const coffee_uart_tx_t *tx,
                  const coffee_control_event_t *event) {
     assert(!s_mutex);
     switch(op) {
-    case COFFEE_WORKER_IO_STEAM: return coffee_data_plane_steam_water_ready();
     case COFFEE_WORKER_IO_TX_BAUD: return 9600;
     case COFFEE_WORKER_IO_TX_TICKS: return tx->ticks;
     case COFFEE_WORKER_IO_TX_LOCK:
@@ -129,7 +127,6 @@ static int worker_io(unsigned, uint8_t op, coffee_uart_transfer_t *transfer) {
     case COFFEE_WORKER_IO_STOP: return !s_count || s_fault;
     case COFFEE_WORKER_IO_WAIT: return COFFEE_WORKER_IO_DATA;
     case COFFEE_WORKER_IO_POLL: return COFFEE_WORKER_IO_IDLE;
-    case COFFEE_WORKER_IO_STEAM: return coffee_data_plane_steam_water_ready();
     case COFFEE_WORKER_IO_TX_FAULT: s_fault=transfer->fault; return 1;
     case COFFEE_WORKER_IO_READ: {
         size_t n = s_count < s_chunk ? s_count : s_chunk;

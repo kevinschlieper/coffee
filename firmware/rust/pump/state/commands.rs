@@ -73,7 +73,7 @@ pub(crate) fn cancel(id: &Id, owner: u32, generation: u32, epoch: u32) -> bool {
         .cancel(id, owner, generation, epoch)
 }
 
-pub(super) fn failed(shot_id: Id, revision: u32) {
+pub(crate) fn failed(shot_id: Id, revision: u32) {
     let request = Request {
         shot_id,
         revision,
@@ -158,7 +158,7 @@ pub(super) fn learn(id: &Id, revision: u32, value: &Learning) -> FlowWrite {
     }
 }
 
-pub(super) fn steam_ready() -> bool {
+pub(crate) fn steam_ready() -> bool {
     let mut access = Access::enter();
     let (pump, _, _, observations) = access.parts();
     if !pump.drive.steam_ready() {

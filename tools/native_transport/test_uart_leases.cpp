@@ -64,6 +64,11 @@ static unsigned restored;
 static bool history_locked;
 extern "C" {
 #include "test_uart_boot.h"
+// These leases either cancel or fail on the first read. Neither path
+// may send a frame to telemetry or consult its clock.
+void coffee_slot_lock(bool) { abort(); }
+uint64_t coffee_slot_clock(void) { abort(); }
+bool coffee_capture_send(const coffee_capture_record_t *, bool *, uint32_t *) { abort(); }
 void coffee_history_lock(bool enter) {
     assert(history_locked != enter);
     history_locked = enter;
@@ -106,7 +111,7 @@ static int service(unsigned dir, uint8_t op, coffee_uart_transfer_t *transfer) {
     }
 }
 
-static int frame(unsigned, uint8_t op, coffee_uart_access_t *, coffee_control_event_t *) {
+static int frame(unsigned, uint8_t op, coffee_uart_access_t *) {
     assert(op == COFFEE_WORKER_IO_BORROW);
     return 0;
 }

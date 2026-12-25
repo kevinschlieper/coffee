@@ -75,7 +75,7 @@ impl Lease<'_> {
     #[inline(never)]
     fn controlled(&mut self, event: &mut control::Event) -> bool {
         let generation = event.steam_water_generation;
-        if generation != 0 && !self.perform(STEAM) {
+        if generation != 0 && !steam_ready() {
             self.endpoint.withdraw_steam(generation);
         }
         let Some(authorized) = self.endpoint.borrow(false, |core, _| {
@@ -89,7 +89,8 @@ impl Lease<'_> {
             }
             self.endpoint
                 .traffic_frame(|state| state.dropped(self.endpoint.port(), event.length.into()));
-            self.endpoint.send(DROPPED, event);
+            #[cfg(any(target_arch = "xtensa", feature = "history-host"))]
+            crate::transport::capture::history::control(event, 0, self.endpoint.now(), 0);
             self.complete(event);
             return true;
         }
@@ -98,8 +99,12 @@ impl Lease<'_> {
         // lock checks authority again before touching the FIFO.
         let sent = self.endpoint.frame(event);
         event.tx_succeeded = sent.0 == forward::COMPLETE;
+        #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
         if event.preinfusion_stop && !matches!(sent.0, forward::COMPLETE | forward::CANCELLED) {
-            self.endpoint.send(STOP_FAILED, event);
+            crate::pump::state::commands::failed(
+                event.preinfusion_shot_id,
+                event.preinfusion_generation,
+            );
         }
         self.complete(event);
         self.check_write(sent, usize::from(event.output_length))

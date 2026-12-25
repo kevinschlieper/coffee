@@ -525,6 +525,13 @@ fn main() {
                 } else {
                     ""
                 };
+                if prefix == "COFFEE_WORKER_IO_" && matches!(key, "TX_RAW" | "TX_CONTROL") {
+                    writeln!(
+                        commands,
+                        "#[cfg(not(any(target_arch = \"xtensa\", feature = \"history-host\")))]"
+                    )
+                    .unwrap();
+                }
                 if prefix == "COFFEE_ISSUE_" && key == "NOTIFY" {
                     writeln!(
                         commands,

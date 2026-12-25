@@ -2009,8 +2009,6 @@ extern "C" bool replay_lose_next_control_lock(void) {
     override_generation = s_pump.state.desired_generation;
     return true;
 }
-extern "C" void coffee_data_plane_preinfusion_stop_failed(const char *,
-        uint32_t);
 static uint8_t s_random_byte = 1;
 void esp_fill_random(void *buffer, size_t length) {
     memset(buffer, s_random_byte++, length);

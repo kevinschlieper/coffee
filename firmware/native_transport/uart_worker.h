@@ -39,12 +39,9 @@ typedef struct {
 #define COFFEE_WORKER_IO_TX_FAULT 24U
 #define COFFEE_WORKER_IO_CANCEL 26U
 #define COFFEE_WORKER_IO_PAUSE 27U
-#define COFFEE_WORKER_IO_DROPPED 28U
-#define COFFEE_WORKER_IO_STEAM 29U
 #define COFFEE_WORKER_IO_WAIT_START 30U
 #define COFFEE_WORKER_IO_BORROW 31U
 #define COFFEE_WORKER_IO_RETURN 32U
-#define COFFEE_WORKER_IO_STOP_FAILED 36U
 #define COFFEE_WORKER_IO_TX_BAUD 37U
 #define COFFEE_WORKER_IO_TX_TICKS 38U
 #define COFFEE_WORKER_IO_TX_LOCK 39U
@@ -53,8 +50,10 @@ typedef struct {
 #define COFFEE_WORKER_IO_TX_STATE 42U
 #define COFFEE_WORKER_IO_TX_ENTER 43U
 #define COFFEE_WORKER_IO_TX_LEAVE 44U
+#ifndef ESP_PLATFORM
 #define COFFEE_WORKER_IO_TX_RAW 50U
 #define COFFEE_WORKER_IO_TX_CONTROL 51U
+#endif
 // START returns one snapshot of the supervisor state.
 #define COFFEE_WORKER_IO_COMMITTED 1U
 #define COFFEE_WORKER_IO_STOPPING 2U
@@ -141,7 +140,8 @@ typedef struct {
     uint64_t time_us;
 } coffee_uart_access_t;
 
-// All loans last one driver operation. Only WRITE and RAW borrow bytes.
+#ifndef ESP_PLATFORM
+// Synchronous observations for the standalone host drivers.
 typedef struct {
     uint64_t rx_us, end_us, wait_us;
     const uint8_t *bytes;
@@ -150,18 +150,19 @@ typedef struct {
     uint8_t origin, flags;
     bool complete, measured, enqueued;
 } coffee_uart_tx_t;
+#endif
 
 #ifdef ESP_PLATFORM
 int coffee_uart_frame_io(unsigned direction, uint8_t operation,
-                         coffee_uart_access_t *access, coffee_control_event_t *event);
+                         coffee_uart_access_t *access);
 void coffee_uart_worker_task(void *direction);
-int coffee_uart_tx_io(unsigned direction, uint8_t operation,
-                      const coffee_uart_tx_t *tx, const coffee_control_event_t *event);
+int coffee_uart_tx_io(uint8_t operation, uint32_t target, uint32_t ticks,
+                      const uint8_t *bytes, uint32_t length);
 int coffee_uart_worker_io(unsigned direction, uint8_t operation,
                           coffee_uart_transfer_t *transfer);
 #else
 typedef int (*coffee_uart_worker_fn)(unsigned, uint8_t, coffee_uart_transfer_t *);
-typedef int (*coffee_uart_frame_fn)(unsigned, uint8_t, coffee_uart_access_t *, coffee_control_event_t *);
+typedef int (*coffee_uart_frame_fn)(unsigned, uint8_t, coffee_uart_access_t *);
 typedef int (*coffee_uart_tx_fn)(unsigned, uint8_t, const coffee_uart_tx_t *, const coffee_control_event_t *);
 void coffee_test_uart_worker(unsigned direction, coffee_uart_worker_fn service,
                              coffee_uart_frame_fn control, coffee_uart_tx_fn tx);

@@ -16,21 +16,19 @@ static void report_rx_error(unsigned direction, uint8_t event_type) {
     coffee_uart_stop_workers(COFFEE_ERR_TX_IO);
 }
 
-int coffee_uart_tx_io(unsigned direction, uint8_t operation,
-                      const coffee_uart_tx_t *tx, const coffee_control_event_t *event) {
+int coffee_uart_tx_io(uint8_t operation, uint32_t target, uint32_t ticks,
+                      const uint8_t *bytes, uint32_t length) {
     switch (operation) {
     case COFFEE_WORKER_IO_TX_TICKS:
-        return (int)pdMS_TO_TICKS(tx->ticks);
+        return (int)pdMS_TO_TICKS(ticks);
     case COFFEE_WORKER_IO_TX_LOCK:
-        if (!coffee_uart.tx_locks[tx->target]) return -1;
-        return xSemaphoreTake(coffee_uart.tx_locks[tx->target], tx->ticks) == pdTRUE;
+        if (!coffee_uart.tx_locks[target]) return -1;
+        return xSemaphoreTake(coffee_uart.tx_locks[target], ticks) == pdTRUE;
     case COFFEE_WORKER_IO_TX_UNLOCK:
-        xSemaphoreGive(coffee_uart.tx_locks[tx->target]);
+        xSemaphoreGive(coffee_uart.tx_locks[target]);
         return 1;
     case COFFEE_WORKER_IO_RUNNING:
         return generated_command_running();
-    case COFFEE_WORKER_IO_STEAM:
-        return coffee_data_plane_steam_water_ready();
     case COFFEE_WORKER_IO_TX_ENTER:
         state_lock(); return 1;
     case COFFEE_WORKER_IO_TX_LEAVE:
@@ -42,16 +40,9 @@ int coffee_uart_tx_io(unsigned direction, uint8_t operation,
         return flags;
     }
     case COFFEE_WORKER_IO_TX_WRITE:
-        return uart_tx_chars((uart_port_t)tx->target, (const char *)tx->bytes, (uint32_t)tx->length);
+        return uart_tx_chars((uart_port_t)target, (const char *)bytes, length);
     case COFFEE_WORKER_IO_PAUSE:
         vTaskDelay(1);
-        return 1;
-    case COFFEE_WORKER_IO_TX_RAW:
-        coffee_uart_record(direction, tx->origin, tx->bytes, tx->length, tx->count,
-            tx->rx_us, tx->end_us, tx->wait_us, tx->measured, tx->enqueued, tx->flags);
-        return 1;
-    case COFFEE_WORKER_IO_TX_CONTROL:
-        coffee_uart_record_control(event, tx->count, tx->end_us, tx->flags);
         return 1;
     default: return -1;
     }
@@ -88,7 +79,7 @@ static int receive_worker_member(unsigned direction, uint8_t operation,
 }
 
 int coffee_uart_frame_io(unsigned direction, uint8_t operation,
-                         coffee_uart_access_t *access, coffee_control_event_t *event) {
+                         coffee_uart_access_t *access) {
     (void)direction;
     switch (operation) {
     case COFFEE_WORKER_IO_BORROW:
@@ -101,14 +92,6 @@ int coffee_uart_frame_io(unsigned direction, uint8_t operation,
         return 1;
     case COFFEE_WORKER_IO_CLOCK:
         access->time_us = (uint64_t)esp_timer_get_time();
-        return 1;
-    case COFFEE_WORKER_IO_DROPPED:
-        coffee_uart_record_control(event, 0,
-            (uint64_t)esp_timer_get_time(), COFFEE_CAPTURE_COMPLETE);
-        return 1;
-    case COFFEE_WORKER_IO_STOP_FAILED:
-        coffee_data_plane_preinfusion_stop_failed(event->preinfusion_shot_id,
-            event->preinfusion_generation);
         return 1;
     case COFFEE_WORKER_IO_ENTER:
         state_lock();
@@ -197,8 +180,6 @@ int coffee_uart_worker_io(unsigned direction, uint8_t operation,
         if (count > 0) transfer->time_us = (uint64_t)esp_timer_get_time();
         return count;
     }
-    case COFFEE_WORKER_IO_STEAM:
-        return coffee_data_plane_steam_water_ready();
     case COFFEE_WORKER_IO_FINISH:
         worker_finish(direction);
         return 1;

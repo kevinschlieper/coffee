@@ -611,8 +611,6 @@ extern "C" bool coffee_uart_preinfusion_update(
         const char *, uint32_t, bool, bool) { return true; }
 extern "C" bool coffee_uart_preinfusion_stop_request(
         const char *, uint32_t) { return true; }
-extern "C" void coffee_data_plane_preinfusion_stop_failed(
-        const char *, uint32_t) {}
 int xQueueSend(QueueHandle_t queue, const coffee_shot_event_t *event, int) {
     assert(!lock_held && queue == s_shot_event_queue && event != nullptr);
     queued_event = *event;
@@ -2447,8 +2445,6 @@ extern "C" bool coffee_uart_preinfusion_update(
         const char *, uint32_t, bool, bool) { return true; }
 extern "C" bool coffee_uart_preinfusion_stop_request(
         const char *, uint32_t) { return true; }
-extern "C" void coffee_data_plane_preinfusion_stop_failed(
-        const char *, uint32_t) {}
 bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id) {
     cancelled_auto_stop_owner = owner_id;
     return true;

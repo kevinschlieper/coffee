@@ -4,7 +4,11 @@ use super::{
     Record,
     history::{self, Error, History, Ring},
 };
-use core::{cell::UnsafeCell, mem, ptr::NonNull, slice};
+use core::{cell::UnsafeCell, mem, ptr::NonNull};
+
+// All fields are integers. The writer fills a complete record in one
+// worker-local slot before publishing the two detached copies.
+pub(super) const EMPTY_RECORD: Record = unsafe { mem::zeroed() };
 
 unsafe extern "C" {
     fn coffee_history_lock(enter: bool);
@@ -96,6 +100,8 @@ extern "C" fn coffee_history_set(enabled: bool, error: &mut i32) -> bool {
     true
 }
 
+// Narrow history witnesses supply a completed transfer directly.
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_record(
     direction: u32,
@@ -110,26 +116,23 @@ unsafe extern "C" fn coffee_uart_record(
     enqueue_measured: bool,
     flags: u8,
 ) {
-    // All fields are integers. The driver lends at most one UART chunk.
-    let mut record: Record = unsafe { mem::zeroed() };
-    if len > record.bytes.len() || enqueued > u16::MAX as usize || bytes.is_null() {
+    if len > EMPTY_RECORD.bytes.len() || bytes.is_null() {
         return;
     }
-    record.direction = direction as u8;
-    record.origin = origin;
-    record.flags = flags;
-    record.tx_fifo_enqueued = enqueued as u16;
-    record.rx_read_us = rx_us;
-    record.tx_fifo_enqueued_us = tx_us;
-    record.tx_lock_wait_us = wait_us;
-    history::raw(
-        &mut record,
-        unsafe { slice::from_raw_parts(bytes, len) },
-        wait_measured,
-        enqueue_measured,
-    );
+    let mut tx = crate::transport::worker_adapter::Metrics::new(0, rx_us, origin, len);
+    tx.flags = flags;
+    tx.count = enqueued;
+    tx.end_us = tx_us;
+    tx.wait_us = wait_us;
+    tx.measured = wait_measured;
+    tx.enqueued = enqueue_measured;
+    // SAFETY: the witness lends a single chunk for this call.
+    history::raw(direction as u8, &tx, unsafe {
+        core::slice::from_raw_parts(bytes, len)
+    });
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_uart_record_control(
     event: &crate::control::Event,
@@ -137,12 +140,5 @@ extern "C" fn coffee_uart_record_control(
     tx_us: u64,
     flags: u8,
 ) {
-    let Ok(enqueued) = u16::try_from(enqueued) else {
-        return;
-    };
-    let mut record: Record = unsafe { mem::zeroed() };
-    record.flags = flags;
-    record.tx_fifo_enqueued = enqueued;
-    record.tx_fifo_enqueued_us = tx_us;
-    history::control(&mut record, event);
+    history::control(event, enqueued, tx_us, flags);
 }

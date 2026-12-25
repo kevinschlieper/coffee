@@ -9,6 +9,13 @@ mod input;
 mod transmit;
 use transmit::Source;
 
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+use crate::pump::state::commands::steam_ready;
+#[cfg(not(any(target_arch = "xtensa", feature = "pump-api-host")))]
+fn steam_ready() -> bool {
+    false
+}
+
 struct Lease<'a> {
     endpoint: &'a mut Endpoint,
     transfer: &'a mut UartTransfer,
@@ -138,7 +145,7 @@ impl Lease<'_> {
         let controlled = self
             .endpoint
             .locked(self.transfer, |commands, _| commands.inspect(port));
-        let steam = self.perform(STEAM);
+        let steam = steam_ready();
         self.endpoint
             .borrow(true, |core, _| {
                 control::update_water(Some(core), steam, self.endpoint.now())

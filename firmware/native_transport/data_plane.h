@@ -1018,14 +1018,11 @@ void coffee_data_plane_pump_strength_startup_notify(void);
 bool coffee_data_plane_pump_strength_override(
     uint32_t percent, const char *expected_shot_id,
     uint32_t expected_idle_generation);
-void coffee_data_plane_preinfusion_stop_failed(
-    const char *shot_id, uint32_t generation);
 bool coffee_data_plane_pump_strength_auto_stop_admit(
     const char *shot_id, uint32_t owner_id, uint32_t run_generation,
     uint32_t lifecycle_epoch, uint64_t admitted_us);
 bool coffee_data_plane_pump_strength_reset(
     const char *expected_shot_id, uint32_t expected_idle_generation);
-bool coffee_data_plane_steam_water_ready(void);
 // Both writes report the outcome of the original admission decision.
 enum {
     COFFEE_FLOW_APPLIED, COFFEE_FLOW_INVALID_SETTINGS, COFFEE_FLOW_INVALID_LEARNING,

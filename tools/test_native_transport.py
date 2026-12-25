@@ -1344,9 +1344,6 @@ static int uart_read_bytes(uart_port_t port, uint8_t *out, uint32_t length,
     pending.erase(pending.begin(), pending.begin() + count);
     return static_cast<int>(count);
 }
-static void coffee_uart_record_control(coffee_control_event_t *, int, uint64_t, int) { assert(false); }
-static void coffee_data_plane_preinfusion_stop_failed(const char *, uint32_t) { assert(false); }
-static bool coffee_data_plane_steam_water_ready() { return false; }
 static bool generated_command_running(void) { return transport_running; }
 static thread_local bool locked_tx;
 static thread_local unsigned sent_bytes;
@@ -5429,8 +5426,6 @@ extern "C" bool coffee_uart_preinfusion_update(const char *, uint32_t,
 extern "C" bool coffee_uart_preinfusion_stop_request(const char *, uint32_t) {
     return true;
 }
-extern "C" void coffee_data_plane_preinfusion_stop_failed(const char *,
-        uint32_t) {}
 uint64_t now_us() { return fake_now_us; }
 void fake_enter(int *) {
     if (hook_mode == 0 || ++hook_entries != 1) return;
