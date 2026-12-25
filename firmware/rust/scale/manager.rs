@@ -111,7 +111,7 @@ struct Manager<'a> {
     turn: &'a mut RadioTurn,
     outbox: &'a mut ScaleBuffer,
     processor: &'a mut Processor,
-    gatt: Gatt,
+    gatt: &'a mut Gatt,
     dropped: u32,
     lost: u32,
 }
@@ -312,6 +312,7 @@ pub(super) fn run(
     driver: &Driver,
     turn: &mut RadioTurn,
     batch: &mut Batch,
+    gatt: &mut Gatt,
     outbox: &mut ScaleBuffer,
     processor: &mut Processor,
 ) {
@@ -320,7 +321,7 @@ pub(super) fn run(
         turn,
         outbox,
         processor,
-        gatt: Gatt::default(),
+        gatt,
         dropped: 0,
         lost: 0,
     };
@@ -335,7 +336,7 @@ pub(super) fn host_tare(driver: &Driver, turn: &mut RadioTurn, loss: i32) {
         turn,
         outbox: &mut ScaleBuffer::new(),
         processor: &mut processor,
-        gatt: Gatt::default(),
+        gatt: &mut Gatt::default(),
         dropped: 0,
         lost: 0,
     };

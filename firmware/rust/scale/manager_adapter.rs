@@ -1,5 +1,5 @@
 //! Platform entry point, exclusive task storage and synchronous radio calls.
-use super::gatt::Ops;
+use super::gatt::{Gatt, Ops};
 use super::manager::{self, Batch};
 use super::{CAPACITY, RawFrame};
 use crate::inbox_adapter::queue::ScaleBuffer;
@@ -65,6 +65,7 @@ impl Driver {
 // turn beside the batch avoids retaining a large frame through discovery,
 // publication and notification. The producer uses a separate handoff ring.
 struct Buffers {
+    gatt: core::mem::MaybeUninit<Gatt>,
     outbox: ScaleBuffer,
     turn: RadioTurn,
     batch: Batch,
@@ -75,6 +76,7 @@ struct Slot(UnsafeCell<Buffers>);
 unsafe impl Sync for Slot {}
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static SLOT: Slot = Slot(UnsafeCell::new(Buffers {
+    gatt: core::mem::MaybeUninit::uninit(),
     outbox: ScaleBuffer::new(),
     turn: RadioTurn::EMPTY,
     batch: [RawFrame::EMPTY; CAPACITY],
@@ -90,6 +92,7 @@ pub extern "C" fn coffee_scale_task(driver: &Driver) {
     let Buffers {
         turn,
         batch,
+        gatt,
         outbox,
         processor,
     } = unsafe { &mut *SLOT.0.get() };
@@ -98,12 +101,13 @@ pub extern "C" fn coffee_scale_task(driver: &Driver) {
     {
         *turn = RadioTurn::EMPTY;
     }
-    // Retain the filter history beside the detached batch, without
-    // carrying it on the radio stack through callbacks and publication.
+    // Discovery state, the queue item and filter history belong to the
+    // single manager and stay off its stack across driver calls.
     manager::run(
         driver,
         turn,
         batch,
+        gatt.write(Gatt::default()),
         outbox,
         processor.write(super::Processor::default()),
     );
