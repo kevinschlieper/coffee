@@ -318,6 +318,23 @@ def _stripped_wifi_body(p, pc, start, end, name, frame, context):
     return code if code.get(end - 2, (0, ""))[:2] == (end, "retw.n") else {}
 
 
+def _query_field_store(p, pc):
+    """The last S8I byte and a MOVI.N in the stripped Wi-Fi query sender
+    can look like a literal load of the shutdown handler. Require the
+    adjacent symbols, full instruction walk and actual field sequence.
+    """
+    base, size = p.by_name.get("ieee80211_is_40mhz_valid_bw", (0, 0))
+    start = base + 0x40
+    end = start + 0x9a
+    if (size != 42 or pc != start + 0x4d
+            or p.by_name.get("band2str") != (end + 0x166, 38)):
+        return False
+    code = _stripped_wifi_body(p, pc, start, end, "ieee80211_send_sa_query", 48, "shutdown")
+    return (code.get(pc - 5) == (pc - 2, "s8i", ["a9", "a8", "0"])
+            and code.get(pc - 2) == (pc + 1, "s8i", ["a3", "a8", "1"])
+            and code.get(pc + 1) == (pc + 3, "movi.n", ["a4", "4"]))
+
+
 def _scan_log_setup(p, pc):
     """Recognize the second byte of OR before a call to wifi_log."""
     base, size = p.by_name.get("scan_get_type", (0, 0))
@@ -519,6 +536,9 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
         if (not owners and context == "netconn" and target == "netconn_new_with_proto_and_callback"
                 and sqlite.is_expression_literal(p, pc)):
             continue
+        if (not owners and context == "shutdown" and target == "esp_unregister_shutdown_handler"
+                and _query_field_store(p, pc)):
+            continue
         if (not owners and context == "shutdown" and target == "esp_register_shutdown_handler"
                 and _scan_log_setup(p, pc)):
             continue
@@ -533,6 +553,12 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
         frames = p.frames.get(start)
         if frames is not None and len(frames) == 1:
             frame, = frames
+        elif (frames is None and (name, size) == ("hostap_input", 1816)
+              and (context, target) == ("shutdown", "esp_unregister_shutdown_handler")
+              and pc == start + 1):
+            # The second byte of ENTRY can look like L32R. This vendor
+            # object lacks CFI. Require ENTRY and the full branch walk.
+            frame = 96
         elif (frames is None and (name, size) == ("wifi_nvs_cfg_init", 2736)
               and (context, target) in {("TLS", "pthread_key_create"),
                                         ("shutdown", "esp_register_shutdown_handler"),
