@@ -23,9 +23,9 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
 | Telemetry | 4,096 | 3,536 | 2,320 | 2,320 | 1,216 |
-| Scale manager | 4,096 | 3,536 | 2,768 | 2,784 | 752 |
-| Touch | 3,072 | 2,512 | 1,520 | 1,520 | 992 |
-| Display | 4,096 | 3,536 | 2,880 | 2,880 | 656 |
+| Scale manager | 4,096 | 3,536 | 2,752 | 2,768 | 768 |
+| Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
+| Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
 | M5 speaker mixer | 3,072 | 2,512 | 1,824 | 1,824 | 688 |
 | Recovery `app_main` | 8,704 | 6,016 | 3,536 | 3,536 | 2,480 |
 
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 301 | 1,082 | 187 | 114 | 3,449 | 137 |
-| Bluetooth diagnostics | 341 | 1,127 | 227 | 114 | 3,456 | 137 |
+| Standard | 286 | 1,071 | 165 | 121 | 3,464 | 144 |
+| Bluetooth diagnostics | 307 | 1,101 | 176 | 131 | 3,493 | 154 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -666,9 +666,9 @@ The worker calls refresh, layout acquisition and composition directly.
 The Rust walk now includes the frames previously separated by a C++
 callback. Its limit of 1,712 bytes adds the previous 400-byte task,
 32-byte dispatch, 128-byte service, 272-byte render and 880-byte
-composition budgets. The combined Rust peak including rotation is 1,632 bytes. The
-complete path, including drivers, uses 2,880 bytes against the unchanged
-3,040-byte ceiling. After platform reserves, 656 bytes remain.
+composition budgets. The combined Rust peak including rotation is 1,616 bytes. The
+complete path, including drivers, uses 2,864 bytes against the unchanged
+3,040-byte ceiling. After platform reserves, 672 bytes remain.
 
 The display walk includes inlined frame comparison,
 saving the retained frame and the failed open path. The Rust worker
@@ -760,57 +760,49 @@ Diagnostic build `20261219213723` reached 912 Rust bytes on a GATT
 retry. Keeping candidate parsing and disconnect cancellation in separate
 calls reduced the manager peak to 768 Rust bytes in build `20261219214049`.
 The manager now receives a single callback record directly into its
-704-byte static slot. Including drivers, it uses 2,768 bytes in the standard image
-and 2,784 in the diagnostic image.
-GATT negotiation and command receipts release their temporary storage before recovery starts.
-The linked walk follows startup through the lifecycle lock, NimBLE initialization
-and host task creation. Each separate [lifecycle entry](../firmware/rust/scale/lifecycle_adapter.rs)
-uses at most 208 Rust bytes. The [discovery entries](../firmware/rust/scale/lifecycle_adapter/discovery.rs)
-use at most 176 Rust bytes. The manager handles scan completion directly.
-Copying the attached peer takes 64 bytes. The manager now detaches the
-matching link and cancels its timer and diagnostic probe directly.
-The [notification ring](../firmware/rust/scale/handoff.rs) uses static
-storage. Its push entry uses 128 Rust bytes. The manager detaches the
-batch directly, releasing the pipeline lock before taking the lifecycle lock.
-The manager detaches loss intervals directly under the lifecycle lock.
-The [callback adapter](../firmware/rust/scale/handoff_adapter.rs) checks
-notification admission and copies the original peer under the same lock.
-It releases that lock before copying the packet or taking the ring lock.
-Reading the notification counters uses 48 Rust bytes.
+704-byte static slot. Including drivers, it uses 2,752 bytes in the standard image
+and 2,768 in the diagnostic image. The manager releases GATT and command
+scratch before it starts recovery. The [startup owner](../firmware/rust/scale/start.rs)
+manages queue reservations, a deadline and task creation. The manager
+then starts NimBLE. The [callback adapter](../firmware/rust/scale/handoff_adapter.rs)
+checks the peer identity under the lifecycle lock, releases it before
+copying a packet and never takes it while holding the notification ring lock.
 
-These four paths enter from NimBLE or the workspace. Each bound starts
-at the Rust entry and includes its platform calls. The 3,072-byte ceiling
-assumes the caller has that much space left. The check does not bound the
-NimBLE host stack or the VM frames preceding the call.
+Each path below starts at the Rust entry. The combined column includes
+the driver calls in that build. The 3,072-byte ceiling for the radio and
+diagnostic clients assumes enough stack remains at entry. These checks do
+not include preceding NimBLE, timer task or interpreter frames. A dash
+means the operation is available only in the diagnostic image.
 
-| Operation | Rust peak | Standard with drivers | Diagnostics with drivers |
-| --- | ---: | ---: | ---: |
-| Notification | 224 | 368 | 368 |
-| Queue callback | 32 | 576 | 576 |
-| Scan | 176 | 1,296 | 1,296 |
-| Select | 176 | 1,296 | 1,296 |
+| Operation | Standard Rust | Standard combined | Diagnostic Rust | Diagnostic combined |
+| --- | ---: | ---: | ---: | ---: |
+| Start | 368 | 1,232 | 368 | 1,232 |
+| Startup timeout | 240 | 304 | 240 | 304 |
+| Notification | 224 | 336 | 224 | 336 |
+| Queue callback | 80 | 608 | 96 | 608 |
+| Configure | 208 | 1,072 | 208 | 1,072 |
+| Scan | 320 | 1,184 | 320 | 1,184 |
+| Select | 320 | 1,184 | 320 | 1,184 |
+| Tare | 256 | 1,120 | 256 | 1,120 |
+| Brew timer | 160 | 288 | 160 | 288 |
+| Status | 304 | 416 | 304 | 416 |
+| Stop sample | 64 | 176 | 64 | 176 |
+| Probe | — | — | 80 | 592 |
+| Connection birth | — | — | 64 | 176 |
+| Link event | — | — | 128 | 912 |
+| Trace arm | — | — | 64 | 368 |
+| Trace stop | — | — | 48 | 288 |
+| Trace status | — | — | 48 | 144 |
+| Packet capture | — | — | 112 | 192 |
+| Packet finish | — | — | 64 | 144 |
+| Receive fault | — | — | 112 | 192 |
+| Trace timeout | — | — | 64 | 960 |
 
-The diagnostic
-image also includes the ATT ingress and pending-attempt probes.
-The four diagnostic probe entries use at most 64 Rust bytes each.
-
-The diagnostic image links 18 [ATT trace entries](../firmware/rust/scale/trace_adapter.rs).
-The largest uses 112 bytes. Reserving packet storage uses
-112 bytes and reading a page uses
-48 bytes. The Rust check covers each entry and
-its descendants. Static initialization reduced the largest trace entry
-from 224 to 112 bytes compared with diagnostic build 20261219184702.
-The 13 [receive and link entries](../firmware/rust/scale/diagnostics_adapter.rs)
-include 32 bytes for dispatch, 48 for the status copy and 112 for sorting.
-The manager now records disconnect and termination failure under the radio lock.
-The offline check rejects a partial set of the 40 Bluetooth diagnostic
-entries or a platform callback reachable from any of them. NimBLE callbacks on asynchronous SDK stacks and the
-interpreter stack at a page request are outside these bounds.
-Starting and completing a subscription readback use 32 bytes each.
-Copying its detached result uses 48 bytes.
-The manager's peak includes the calls it
-makes to those entries. Callback
-stacks on the NimBLE host and timer tasks remain outside that bound.
+The checker requires the entire [diagnostic entry set](../tools/check_rust_stack.py)
+when diagnostics are linked. It verifies the platform calls of each
+[diagnostic client](../tools/check_platform_stack.py), including the
+descriptor lookup and trace packet copy. The manager path also includes
+termination, disconnect and subscription readback decisions.
 
 Diagnostic build `20261219043916` failed the internal limit at 1,120
 bytes. Its shot trace formatter moved a ten-byte array into an
@@ -1151,22 +1143,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225100712` was built from `3b3c828c8b8c275a7f854bd29f3defe0f7b79083`.
+Firmware `20261225110823` was built from `4b3086967caec03fb79fdf99cd8c6e409e7463b7`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `bbb069df685c8a1fcc6f1939d6132b00585c5cd289c8d3f782589572fa3e0424` |
-| `stack-checks/result.json` | `5197266e9b735fd4b3eb748664d32a986d3548fae85ab3d7401c08a0703af4bd` |
-| `recovery.elf` | `351cccd68391cfe2453fa02fe87eb61f260dcf74af2ee1a8d331ad102c908569` |
-| `stack-checks/recovery/result.json` | `54cba3f73f97a58438e0e293b744074d1501a047fd6ce72907b73656ea85273f` |
+| `micropython.elf` | `c8afced0ce5eb88a54694e8bf235c9fefe0dbf1ffa2f907c176fd48ab5bf98d4` |
+| `stack-checks/result.json` | `b08ab52d7131eeaa203b8afddee8d1ff2f2603968f1c834a61428af8ab3ad89e` |
+| `recovery.elf` | `454b7bdcb7823a33f1f9fc381dc8f1102f10eae1bddf296fc34212f317a1f0d5` |
+| `stack-checks/recovery/result.json` | `3260098e134806741c3865067a3fa3c51bd3e388a43cf7d163a743cbc9e574ba` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225100623` was built from `f0d28bf048c104808aafe906615e783f99ce5a6a`.
+Firmware `20261225110805` was built from `80fa17555f8b8b962da32773abd8245672534704`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `514be66899ed4934ca5572d27cbe80ff629d27fd7533d2af0f9b909d9a9f5c43` |
-| `stack-checks/result.json` | `dcdea074e59441c0305957e85c571d7210d0cd61324adceecc777c24fe1fab97` |
-| `recovery.elf` | `43e1d9207e086dbc462693e4a386f4a592f736283ea772bc3ad2e7d0c781cb03` |
-| `stack-checks/recovery/result.json` | `d58b7b8126249a04189b141f5a8ecd88387ac6363cc97ffded882b963b842346` |
+| `micropython.elf` | `508a068b077ff47d3f41f51ec674057244bc446b23dec9bec88657a3fd282f5c` |
+| `stack-checks/result.json` | `e259b7c5edaf2f61c001c3426304fe9a988f21453dad4be39e9eac2e0aec79d9` |
+| `recovery.elf` | `716d6b199699ad14978e6121b804a53028cff7f7bd87945f10fcde635cd64515` |
+| `stack-checks/recovery/result.json` | `bbe108b186e87ee4eea996215d51b6de0facdc8a67db6a55e99562efbd18493a` |

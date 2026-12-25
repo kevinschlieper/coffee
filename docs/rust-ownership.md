@@ -108,7 +108,7 @@ Duplicate events preserve the original timestamp. Disconnect fencing
 clears the evidence before the handle can be reused.
 
 The [probe owner](../firmware/rust/scale/probe.rs) keeps the last result,
-MTU and descriptor snapshots. The binding holds the owner lock through
+MTU and descriptor snapshots. The [Rust client](../firmware/rust/scale/client.rs) holds the owner lock through
 request validation and nonblocking queue submission. Only a successful
 enqueue commits the new ID. A pending probe interrupted by disconnect
 becomes unknown and requires another explicit request. Late completions
@@ -133,7 +133,8 @@ cannot be completed by a late receipt.
 
 The [ATT trace](../firmware/rust/scale/trace.rs) owns capture IDs,
 deadlines, connection identity and the cursor for each detached page.
-The binding allocates zeroed PSRAM once outside the radio lock. Rust
+The [capture owner](../firmware/rust/scale/capture.rs) requests zeroed
+PSRAM outside the radio lock. Rust
 reserves a slot under the lock and lends only that packet's payload
 to the NimBLE copy. A writer prevents rearming even after a stop.
 The [packet replay](../tools/test_bookoo_att_trace.c) checks allocation
@@ -743,21 +744,34 @@ copying up to 20 bytes from NimBLE. It retains the original length for
 malformed-frame reporting. Failed copies and full rings have separate
 counters. Other callbacks retain their timestamp or sample one when
 absent. A lost callback still wakes the manager to consume the loss.
-[Discovery admission](../firmware/rust/scale/lifecycle_adapter/discovery.rs)
+[Discovery admission](../firmware/rust/scale/client.rs)
 reserves a scan or candidate and commits the zero-wait send result
 under one owner lock. Only an accepted selection changes the remembered
 device. Publishing the selection and waking the manager happen after unlock.
 
-## What still depends on native code
+The [touch worker](../firmware/rust/display/touch.rs) owns polling, pause
+and wake decisions, gesture history and event delivery. The
+[rotation adapter](../firmware/rust/display/rotation_adapter.rs) owns task
+registration and the initial request. The driver updates M5 and returns
+touch samples. Rust rechecks the geometry before publishing a sample.
 
-The controller and browser workspace interfaces remain in place. The
-following application decisions still need Rust owners before the native
-side consists only of bindings and platform operations.
+The [radio startup owner](../firmware/rust/scale/start.rs) reserves both
+queues, checks controller memory and arms the start deadline. A failed
+allocation releases uncommitted buffers. [Startup replay](../tools/native_transport/test_scale_start.c)
+covers failure and retry. The [status adapter](../firmware/rust/scale/report_adapter.rs)
+takes a consistent copy of the radio state. The timer, brew stop input,
+display and telemetry consume the same readiness and freshness rules.
+The [link adapter](../firmware/rust/scale/diagnostics_adapter.rs) checks
+the generation on both sides of the NimBLE descriptor lookup. A cancelled
+attempt during that lookup leaves no stale connection details in history.
+The Rust manager records the reason and result of each termination attempt.
 
-| Remaining work | Representative native implementation |
-| --- | --- |
-| Display and touch | The [touch service](../firmware/native_transport/data_plane_display_owner.inc.hpp) still coordinates polling, pause waits and event delivery. The [workspace binding](../firmware/native_transport/data_plane_display_api.inc.hpp) coordinates the initial rotation request with the task handle. |
-| BLE lifecycle | The [start binding](../firmware/native_transport/coffee_ble_start_api.inc.h) coordinates queue publication, timer setup and cleanup. The [control binding](../firmware/native_transport/coffee_ble_control_api.inc.h) still coordinates diagnostic probe submission. |
+## Remaining native boundaries
+
+The data plane still publishes shared machine and pump observations
+through C++ storage. The control bridge still coordinates locks, claims
+and request receipts. The VM audit and the move to a combined replay
+with only platform substitutions are in progress.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan
@@ -843,8 +857,11 @@ It also covers generation wrap and reattachment on the same run. The [latency te
 exercise the production histogram at its bucket and saturation limits.
 
 The [combined replay](../tools/test_shot_storage_pipeline.py) links
-the production Rust startup, brew, signal, pump, recorder and storage
-code with C/C++ application code and SQLite, without MicroPython. It
+the production Rust startup, brew, signal, pump, scale status, timer,
+recorder and storage code with C/C++ application code and SQLite,
+without MicroPython. The [radio harness](../tools/native_transport/scale_machine.c)
+supplies the clock and locks. Rust admits the brew timer request and
+the replay checks the command in the real timer queue. It
 fails storage creation twice and checks cleanup with a partial and a
 complete history pool. The third attempt succeeds. The replay
 uses the [client harness](../tools/native_transport/test_machine_session.c)
