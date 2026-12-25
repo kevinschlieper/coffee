@@ -22,7 +22,7 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
 | Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
 | Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
-| Telemetry | 4,096 | 3,536 | 2,320 | 2,320 | 1,216 |
+| Telemetry | 4,096 | 3,536 | 2,336 | 2,336 | 1,200 |
 | Scale manager | 4,096 | 3,536 | 2,752 | 2,768 | 768 |
 | Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
 | Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
@@ -43,7 +43,7 @@ few for the traced path. The [M5 patch](../firmware/native_transport/m5unified-c
 fixes the audio buffer length at 256, rejects incompatible configuration
 before hardware startup and uses 3,072 bytes in both task creation paths.
 The pump allocation also increased by 512 bytes. The pump task now
-reaches 752 bytes in Rust and 2,432 with drivers, leaving 592 bytes
+reaches 784 bytes in Rust and 2,432 with drivers, leaving 592 bytes
 after reserves. The verifier follows the call to the 32-byte priming
 predicate and requires both publication lock operations on the caller's
 path.
@@ -627,8 +627,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 286 | 1,071 | 165 | 121 | 3,464 | 144 |
-| Bluetooth diagnostics | 307 | 1,101 | 176 | 131 | 3,493 | 154 |
+| Standard | 289 | 1,076 | 164 | 125 | 3,458 | 147 |
+| Bluetooth diagnostics | 310 | 1,106 | 175 | 135 | 3,487 | 157 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -822,16 +822,24 @@ each writer separately through both queue snapshots and the SD
 capacity probe. The database path also has to reach SQLite's extended
 error code and the VFS diagnostic copy.
 
+The [machine event ring](../firmware/rust/transport/capture/events_adapter.rs)
+uses 7,440 bytes of PSRAM for the lifetime of the machine. Publishing
+a frame reaches 576 bytes in Rust. Reading a detached batch uses 80
+bytes in Rust and 176 with drivers. Pressure status uses 224 and 240
+bytes respectively. The startup error reader uses 48 and 144 bytes.
+Startup writes the failure detail directly into a withdrawn slot, so a
+second copy of the message does not occupy the attachment stack.
+
 Initial [machine binding](../firmware/rust/boot.rs) uses 112 bytes in
 Rust. [Control admission](../firmware/rust/control/admission.rs) uses
 256 bytes, including replacement of the request ledger.
 
 [Workspace attachment](../firmware/rust/client/workspace.rs)
-uses 400 bytes in Rust and 2,624 including platform calls.
+uses 416 bytes in Rust and 2,560 including platform calls.
 Detach uses 656 and 1,056 bytes respectively. The verifier follows
 startup, failed installation cleanup, control revocation and receipt
 drain. The [startup transaction](../firmware/rust/boot.rs) alone uses
-352 Rust bytes. The [task check](../tools/check_telemetry_stack.py)
+368 Rust bytes. The [task check](../tools/check_telemetry_stack.py)
 verifies the worker address, stack size and priority for each of the
 five launchers separately. It also checks that the storage task receives
 the descriptor with the verified buffer sizes.
@@ -848,7 +856,7 @@ offline verifier checks the frame against the linked unwind information.
 
 | Workspace operation | Binding | Native with drivers | Total bytes | Remaining |
 | --- | ---: | ---: | ---: | ---: |
-| Workspace attachment | 320 | 2,624 | 2,944 | 128 |
+| Workspace attachment | 320 | 2,560 | 2,880 | 192 |
 | Workspace detachment | 32 | 1,056 | 1,088 | 1,984 |
 | Workspace command submission | 96 | 800 | 896 | 2,176 |
 | Workspace UART stop | 32 | 1,088 | 1,120 | 1,952 |
@@ -1143,22 +1151,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225110823` was built from `4b3086967caec03fb79fdf99cd8c6e409e7463b7`.
+Firmware `20261225114751` was built from `087da5341be3682a891aadcb3201454a80410528`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `c8afced0ce5eb88a54694e8bf235c9fefe0dbf1ffa2f907c176fd48ab5bf98d4` |
-| `stack-checks/result.json` | `b08ab52d7131eeaa203b8afddee8d1ff2f2603968f1c834a61428af8ab3ad89e` |
-| `recovery.elf` | `454b7bdcb7823a33f1f9fc381dc8f1102f10eae1bddf296fc34212f317a1f0d5` |
-| `stack-checks/recovery/result.json` | `3260098e134806741c3865067a3fa3c51bd3e388a43cf7d163a743cbc9e574ba` |
+| `micropython.elf` | `d45de223da14881ce7608726aae257d9cedf6bf6fd2f14d55ea0114343d5015d` |
+| `stack-checks/result.json` | `901e8cab9329816336efd76d0c8d00cb3eb688f82b0d7bd9ac39e24b67574ee7` |
+| `recovery.elf` | `26637415f83c333f2ea76e92dbf7ca3de286e31abb31ec2c1000a3467fa13f98` |
+| `stack-checks/recovery/result.json` | `f43033b460a02f244b62c6994e06085d3226bed1359b430390e804bd9642d7b8` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225110805` was built from `80fa17555f8b8b962da32773abd8245672534704`.
+Firmware `20261225114413` was built from `9be3251fb4d05996766a7ac74fe6aa9f5450d8d2`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `508a068b077ff47d3f41f51ec674057244bc446b23dec9bec88657a3fd282f5c` |
-| `stack-checks/result.json` | `e259b7c5edaf2f61c001c3426304fe9a988f21453dad4be39e9eac2e0aec79d9` |
-| `recovery.elf` | `716d6b199699ad14978e6121b804a53028cff7f7bd87945f10fcde635cd64515` |
-| `stack-checks/recovery/result.json` | `bbe108b186e87ee4eea996215d51b6de0facdc8a67db6a55e99562efbd18493a` |
+| `micropython.elf` | `5e4855e425f4262812af7d5439a5dd620210a417d7c585f2301c73b7e74439c1` |
+| `stack-checks/result.json` | `cc0199d91e88d810f92bf7cd31159156daa8ab5b5e62ef5c5d2a5c2d33a8471c` |
+| `recovery.elf` | `26e5a74982f9c3933327da0e20ec7681db0bdf79ceafae08bcd7ebc523f52678` |
+| `stack-checks/recovery/result.json` | `921e81bef13460e5c5294dc163cbfee9e8f8fdb093cd8a86702773299f91c4b3` |

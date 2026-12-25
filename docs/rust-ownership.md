@@ -766,6 +766,38 @@ the generation on both sides of the NimBLE descriptor lookup. A cancelled
 attempt during that lookup leaves no stale connection details in history.
 The Rust manager records the reason and result of each termination attempt.
 
+## VM handoffs
+
+The [control binding](../firmware/native_transport/coffee_uart_control_binding.inc.h)
+decodes plans and service requests into native scratch space and hashes
+the input bytes while holding the GIL. It releases that scratch before
+returning to the VM. Close uses a copied session ID and an integer
+request ID. All three calls return a detached receipt. The [claim replay](../tools/native_transport/control_claim_replay.h)
+races admission on both UART directions, including a failure after
+taking the first transmit lock.
+
+[Brew commands](../firmware/native_transport/coffee_uart_brew_api.inc.h)
+use a per-call native reply. The GIL protects the list of outstanding
+replies. Normal completion, a boxing exception and VM teardown each
+retire the corresponding storage. The [restart test](../tools/native_transport/test_vm_reply.c)
+interrupts the caller after native completion and before GIL reacquisition.
+Brew revocation carries no VM buffer. Layout publication keeps an
+exclusive native parser reservation until submission finishes.
+
+[Soft reset](../firmware/native_transport/coffee_uart_system_api.inc.h)
+waits for these six native operations to finish before reclaiming
+abandoned replies and detaching. The separate owner wait uses only
+a timeout and a machine-lifetime wake primitive. It holds no client
+authority, VM memory or parser reservation across the wait.
+
+The [machine event owner](../firmware/rust/transport/capture/events_adapter.rs)
+reserves its ring at startup. The telemetry writer publishes a decoded
+frame or gap under the same lock as the detached batch reader and
+signals the consumer after unlocking. Pump link and pressure readings
+also stay in [Rust storage](../firmware/rust/pump/port/readings.rs).
+The startup error slot remains unavailable to readers while startup
+records a failure.
+
 ## Remaining native boundaries
 
 The data plane still publishes shared machine and pump observations
@@ -861,7 +893,10 @@ the production Rust startup, brew, signal, pump, scale status, timer,
 recorder and storage code with C/C++ application code and SQLite,
 without MicroPython. The [radio harness](../tools/native_transport/scale_machine.c)
 supplies the clock and locks. Rust admits the brew timer request and
-the replay checks the command in the real timer queue. It
+the replay checks the command in the real timer queue. The production
+ring returns the six accepted frames, then resumes at sequence seven
+after the client change. The replay checks bytes, timing and cursor
+continuity across the handoff. It
 fails storage creation twice and checks cleanup with a partial and a
 complete history pool. The third attempt succeeds. The replay
 uses the [client harness](../tools/native_transport/test_machine_session.c)
