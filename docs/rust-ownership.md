@@ -854,6 +854,28 @@ binding copies exact byte strings directly into the reserved graph. A
 short final trace rejects the frame and the next valid parse can reuse
 the slot.
 
+[USB input](../firmware/native_transport/coffee_usb.c) borrows a writable
+VM buffer for one drain. Polling and event handling can run Python.
+The binding reacquires the destination after either callback and
+rejects a size change before removing another byte from the ring.
+The [binding test](../tools/native_transport/test_coffee_usb_bulk_read.c)
+moves the destination during argument conversion, polling and a yield.
+
+The [recipe submitter](../firmware/rust/storage/request.rs) chooses
+create or revise, checks the document envelope, copies the program
+and text into owned memory and validates the aligned stage program.
+The storage task receives ownership on successful enqueue. Rejection
+releases both allocations. Editing remains independent of shot state.
+
+The [brew mailbox](../firmware/rust/brew/runtime/mail.rs) validates
+PID settings for brew, preheat and steam before taking the command
+lock. The [flow owner](../firmware/rust/pump/state/commands.rs)
+checks calibration or learning data and returns the disposition
+of that write, including a stale revision. The VM never infers the
+result from a later read. The [flow binding test](../tools/native_transport/test_flow_binding.c)
+clears a list during numeric conversion. The original items still
+reach the owner because the binding copied the handles first.
+
 [Soft reset](../firmware/native_transport/coffee_uart_system_api.inc.h)
 calls the [Rust detach owner](../firmware/rust/vm_adapter.rs) with the
 GIL held. Each of the six tracked call sites completes its native work

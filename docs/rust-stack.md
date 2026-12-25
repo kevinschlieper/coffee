@@ -99,10 +99,12 @@ exclude unrelated IDF startup and interpreter work.
 The [checker](../tools/check_telemetry_stack.py) follows 21 bindings into the
 [Rust submitter](../firmware/rust/storage/request.rs). At the deepest
 call, the review binding retains 832 bytes and the common helper
-retains 32 bytes. The Rust entry reaches 224 bytes internally and
-592 bytes including queue, clock, locking and deallocation. The
-combined submission path uses 1,456 bytes against a 3,072-byte native
+retains 32 bytes. The Rust entry reaches 256 bytes internally and
+624 bytes including queue, clock, locking and deallocation. The
+combined submission path uses 1,488 bytes against a 3,072-byte native
 budget. The offline check reads each retained frame from the ELF.
+The separate [recipe profile entry](../firmware/rust/storage/request.rs)
+reaches 288 bytes in Rust and 656 with drivers, starting at its native entry.
 This accounts only for the path while the binding submits the request.
 The live interpreter frames, argument conversion, exceptions and result
 construction require separate bounds.
@@ -627,8 +629,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 227 | 1,081 | 84 | 143 | 3,510 | 186 |
-| Bluetooth diagnostics | 247 | 1,110 | 88 | 159 | 3,545 | 202 |
+| Standard | 224 | 1,082 | 80 | 144 | 3,517 | 187 |
+| Bluetooth diagnostics | 244 | 1,111 | 84 | 160 | 3,552 | 203 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -852,7 +854,7 @@ These figures begin at the native entry and exclude the interpreter.
 | Pump status | 80 | 176 |
 | Interface selection | 384 | 432 |
 | Override or reset | 512 | 832 |
-| Flow configuration | 112 | 320 |
+| Flow configuration | 96 | 320 |
 | Shot fit or learning commit | 192 | 224 |
 | Stop learning status | 48 | 144 |
 
@@ -1235,22 +1237,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261225165852` was built from `fbddbfcc36541b27c45bb01a69264d750e50fa52`.
+Firmware `20261225172512` was built from `90122d4d0d238f766536b016cf8260207f5b6a48`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `cbca8dcd33e34817bc222f7486cd51580a1454db330e146624554c04a89a12f5` |
-| `stack-checks/result.json` | `7d13fb0f5ae6f3fa5fb790d7d9b94ffdda11f52cb7126c3a9e90a206ced18483` |
-| `recovery.elf` | `5e6eb6698275375e2d5579bb826dcd4e843b4bcb232569dea5c91cafb7d4f769` |
-| `stack-checks/recovery/result.json` | `efb3354614683cfb07df3662c584b211ca0b61e87bc98c14419af1ba2664cc63` |
+| `micropython.elf` | `dd4503ada38865967b355659b1bd2292b6fe6cc92099aa9a57fc328080a0e65a` |
+| `stack-checks/result.json` | `b5fa0a83000832e470a5f75011ebfdb34e80de70a21d035ce152a78422d5cd31` |
+| `recovery.elf` | `9f6c9a2e3957f59f00481d6ea92a844d1877245b480582be4c3db7fa279764e6` |
+| `stack-checks/recovery/result.json` | `95718ea3dc91fa405773dc9e52e28d91495c63ebfd1860455351e0df5ef01ae3` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261225165831` was built from `1214f2ec3e26239cebc18bca78fb0fd644f87beb`.
+Firmware `20261225172422` was built from `1923704e702ab79eea255d9bfc8b939850c4f45a`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `6ee77fbc83103e0777b94db4e46468ef065129ce5007b374c293c1b4256d4967` |
-| `stack-checks/result.json` | `00c5e1d128024178920c147a5a8a62e1c47106bd033cdc56bd030c54b690499a` |
-| `recovery.elf` | `a50cad18df8010d3e7c883b6abce1ca5f7fd4463110b8d357d9979b538829261` |
-| `stack-checks/recovery/result.json` | `d3ad87a24c784e03dced47ecdfa1cca8400a063eb8a7f6e98082d7c7c1df3132` |
+| `micropython.elf` | `e490d39a46676c83ae6dad24632739537dc87631eb29a94b9c55be3e637e38a9` |
+| `stack-checks/result.json` | `cf72ec483126e38b2942a1e6522cbb24cde408ace85bb491e771c2d9db75743f` |
+| `recovery.elf` | `7902aab5beab7936ff4146c554e712be8bcc115299375948961b442ffdeacb16` |
+| `stack-checks/recovery/result.json` | `b138e1ee7a3f727f6061ad4f5654ebb9268d7ab14207b500675846cdc85f6458` |
