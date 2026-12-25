@@ -1159,6 +1159,10 @@ def verify(rust):
                 "coffee_cycle_timer", "coffee_data_plane_pump_strength_startup_notify",
                 "coffee_record_random", "coffee_record_clock", "coffee_record_wall",
                 "xQueueGenericSend", "xQueueReceive"}
+    state = "<coffee::recorder::telemetry::State>::"
+    required.update(state + operation for operation in (
+        "turn", "readiness", "capture_losses", "sample_thermal", "settle",
+        "publish", "publish_live::<coffee::recorder::worker::now>"))
     if missing := required - linked:
         raise ValueError(f"missing telemetry edges to {sorted(missing)}")
     print(f"Verified {len(roots)} platform subtrees across {len(graph)} functions.")
