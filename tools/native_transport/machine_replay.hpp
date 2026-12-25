@@ -12,7 +12,7 @@ extern "C" void replay_between_clients() {
     assert(!coffee_uart_copy_current_stop_input(&old));
     if (observe_detach) {
         drain_telemetry();
-        coffee_test_telemetry_turn(telemetry_worker);
+        telemetry_turn();
         assert(storage_status().shot_live.phase == COFFEE_SHOT_LIVE_MACHINE);
         assert(!coffee_uart_copy_current_stop_input(&old));
     }

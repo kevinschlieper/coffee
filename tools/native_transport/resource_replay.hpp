@@ -242,7 +242,7 @@ extern "C" bool coffee_start_gate() { return true; }
 extern "C" bool coffee_start_reader(void *context) {
     assert(!telemetry_worker && context && s_telemetry_queue);
     telemetry_worker = context;
-    coffee_test_telemetry_start(telemetry_worker);
+    replay_start(&telemetry, run_reader, TELEMETRY_TURN);
     return true;
 }
 extern "C" bool coffee_start_wait() {

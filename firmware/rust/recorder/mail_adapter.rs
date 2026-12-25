@@ -85,25 +85,21 @@ mod task {
     // State contains only zero-valid scalars, arrays and empty optional
     // callbacks on the host. The uninitialized slot is never inspected
     // before receive succeeds. No reference is retained by the creator.
-    #[cfg(target_arch = "xtensa")]
     #[unsafe(no_mangle)]
-    unsafe extern "C" fn coffee_telemetry_task(task: &mut Task) -> ! {
+    unsafe extern "C" fn coffee_telemetry_task(task: &mut Task) {
         task.state.start();
         loop {
+            #[cfg(not(target_arch = "xtensa"))]
+            {
+                unsafe extern "C" {
+                    safe fn coffee_telemetry_test_wait() -> bool;
+                }
+                if !coffee_telemetry_test_wait() {
+                    return;
+                }
+            }
             task.state.turn(&mut task.slot);
         }
-    }
-
-    #[cfg(not(target_arch = "xtensa"))]
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn coffee_test_telemetry_start(task: &mut Task) {
-        task.state.start()
-    }
-
-    #[cfg(not(target_arch = "xtensa"))]
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn coffee_test_telemetry_turn(task: &mut Task) {
-        task.state.turn(&mut task.slot)
     }
 }
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]

@@ -4077,7 +4077,7 @@ static coffee_machine_snapshot_t replay_snapshot() {
 
 static void drain_telemetry() {
     assert(telemetry_worker && s_telemetry_queue == &inputs);
-    while (inputs.count) coffee_test_telemetry_turn(telemetry_worker);
+    while (inputs.count) telemetry_turn();
 }
 static uint32_t g_capture_sequence;
 static bool parse_gicar_cycle(TelemetryState *state, bool pressed, uint64_t at_us) {
@@ -5995,8 +5995,8 @@ static void run_telemetry() {
     assert(coffee_target_profile(96.0f, false));
     replay_client_begin();
     assert(telemetry_waits == 2 && telemetry_worker && s_telemetry_queue == &inputs);
-    while (inputs.count) coffee_test_telemetry_turn(telemetry_worker);
-    coffee_test_telemetry_turn(telemetry_worker);
+    while (inputs.count) telemetry_turn();
+    telemetry_turn();
     assert(last_wait == 10 && isnan(s_snapshot.temperature_c));
     auto sensor = [](bool pressed, uint64_t at) {
         uint8_t bytes[18] = {};
@@ -6018,34 +6018,35 @@ static void run_telemetry() {
     sensor(true, 10200000);
     assert(inputs.count == 3);
     g_now_us = 10201000;
-    coffee_test_telemetry_turn(telemetry_worker);
+    telemetry_turn();
     assert(inputs.count == 2 && isnan(s_snapshot.temperature_c));
-    coffee_test_telemetry_turn(telemetry_worker);
+    telemetry_turn();
     assert(inputs.count == 1 && s_snapshot.sample_rx_us == 10100000 &&
            fabsf(s_snapshot.temperature_c - 91.12194f) < 0.0001f);
-    coffee_test_telemetry_turn(telemetry_worker);
+    telemetry_turn();
     assert(!inputs.count && s_snapshot.sample_rx_us == 10200000 &&
            s_snapshot.timer_state == COFFEE_MACHINE_TIMER_SHOT);
     // The exact chord deadline is still eligible. A positive sub-tick
     // delay rounds up, then an already elapsed deadline does not sleep.
     g_now_us = 11200000;
-    coffee_test_telemetry_turn(telemetry_worker);
+    telemetry_turn();
     assert(last_wait == 1);
     g_now_us += 1;
-    coffee_test_telemetry_turn(telemetry_worker);
+    telemetry_turn();
     assert(last_wait == 0);
-    coffee_test_telemetry_turn(telemetry_worker);
+    telemetry_turn();
     assert(last_wait == 10);
     // A replacement run retires the detached sample even on an empty turn.
     ++g_now_us;
     replay_retry_pair();
-    coffee_test_telemetry_turn(telemetry_worker);
+    telemetry_turn();
     assert(isnan(s_snapshot.temperature_c));
 }
 
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--telemetry")) {
         run_telemetry();
+        replay_stop(&telemetry);
         replay_supervisor_end();
         return 0;
     }
@@ -6053,6 +6054,7 @@ int main(int argc, char **argv) {
         observe_detach = !strcmp(argv[1], "--observe-detach");
         assert(coffee_target_profile(96.0f, false));
         assert(replay_machine_shot(argv[2]));
+        replay_stop(&telemetry);
         replay_supervisor_end();
         return 0;
     }
@@ -6060,6 +6062,7 @@ int main(int argc, char **argv) {
         assert(coffee_target_profile(96.0f, false));
         replay_client_begin();
         assert(shot_query_owner_notification_case());
+        replay_stop(&telemetry);
         replay_supervisor_end();
         return 0;
     }

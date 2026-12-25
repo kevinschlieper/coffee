@@ -1,7 +1,13 @@
 #pragma once
 #include "telemetry_queue.hpp"
-extern "C" void coffee_test_telemetry_start(void *);
-extern "C" void coffee_test_telemetry_turn(void *);
+#include "replay_task.h"
+extern "C" void coffee_telemetry_task(void *);
+static replay_task_t telemetry;
+enum { TELEMETRY_TURN = 1 };
+extern "C" bool coffee_telemetry_test_wait() {
+    return replay_park(&telemetry, TELEMETRY_TURN);
+}
+static void telemetry_turn() { replay_step(&telemetry, TELEMETRY_TURN); }
 
 struct TelemetryQueue {
     TelemetryInput items[128];
@@ -10,6 +16,7 @@ struct TelemetryQueue {
 static TelemetryQueue inputs;
 static TelemetryQueue *s_telemetry_queue;
 static void *telemetry_worker;
+static void run_reader() { coffee_telemetry_task(telemetry_worker); }
 static uint32_t s_telemetry_startup, milestones, telemetry_waits, last_wait;
 
 static int xQueueSend(TelemetryQueue *q, const void *item, int wait) {
