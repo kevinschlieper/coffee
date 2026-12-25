@@ -9,7 +9,7 @@ mod capture;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 mod capture_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(crate) use capture_adapter::reset as reset_capture;
+pub(crate) use capture_adapter::{install as install_capture, reset as reset_capture};
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 mod compose_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]

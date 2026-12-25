@@ -391,7 +391,13 @@ extern "C" void coffee_startup_diagnostics_flush() { assert(!locked && waits == 
 extern "C" void coffee_startup_diagnostics_started() {
     assert(!locked && coffee_data_plane_started() && !started++);
 }
-extern "C" bool coffee_start_capture_lock() { return failure_at != Fault::Capture; }
+static unsigned capture_mutex;
+extern "C" void *coffee_start_capture_lock() {
+    assert(!capture_mutex);
+    if (failure_at == Fault::Capture) return nullptr;
+    ++capture_mutex;
+    return &capture_mutex;
+}
 extern "C" void *coffee_layout_allocate(size_t) { ++layouts; return nullptr; }
 extern "C" void coffee_test_panel_status(coffee_data_plane_status_t *);
 extern "C" bool coffee_start_ui_lock() { ++ui_attempts; return started; }
@@ -409,12 +415,14 @@ extern "C" int32_t coffee_start_target() {
     return 940;
 }
 static bool capture_held;
-extern "C" bool coffee_display_capture_lock(uint32_t wait) {
+extern "C" bool coffee_display_capture_lock(void *mutex, uint32_t wait) {
+    assert(mutex == &capture_mutex);
     assert(have_target && !capture_held && wait == UINT32_MAX);
     capture_held = true;
     return true;
 }
-extern "C" void coffee_display_capture_unlock() {
+extern "C" void coffee_display_capture_unlock(void *mutex) {
+    assert(mutex == &capture_mutex);
     assert(capture_held);
     capture_held = false;
 }

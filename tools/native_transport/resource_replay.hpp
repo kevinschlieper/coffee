@@ -137,7 +137,8 @@ static unsigned launches;
 static bool reserved[COFFEE_BOOT_TELEMETRY + 1];
 struct BootHeap { uint32_t free, largest; };
 extern "C" void coffee_start_heap(BootHeap *out) { *out = {}; }
-extern "C" bool coffee_start_capture_lock() { return true; }
+static bool capture_mutex;
+extern "C" void *coffee_start_capture_lock() { return &capture_mutex; }
 extern "C" bool coffee_start_ui_lock() { return true; }
 extern "C" void *coffee_layout_allocate(size_t size) { return calloc(1, size); }
 extern "C" void coffee_test_panel_invalidate();
@@ -154,12 +155,16 @@ extern "C" void coffee_layout_unlock() {
 // The installed profile must suppress the legacy NVS read entirely.
 extern "C" int32_t coffee_start_target() { abort(); }
 static bool capture_held;
-extern "C" bool coffee_display_capture_lock(uint32_t) {
+extern "C" bool coffee_display_capture_lock(void *mutex, uint32_t) {
+    assert(mutex == &capture_mutex);
     assert(!capture_held);
     capture_held = true;
     return true;
 }
-extern "C" void coffee_display_capture_unlock() { assert(capture_held); capture_held = false; }
+extern "C" void coffee_display_capture_unlock(void *mutex) {
+    assert(mutex == &capture_mutex && capture_held);
+    capture_held = false;
+}
 extern "C" void *coffee_start_reserve(uint8_t kind, void *owner) {
     assert(kind < sizeof(reserved) && !reserved[kind]);
     if (kind == COFFEE_BOOT_JSON) {

@@ -1,14 +1,10 @@
-bool display_capture_take(TickType_t timeout = 0) {
-    return s_display_capture_mutex != nullptr &&
-        xSemaphoreTake(s_display_capture_mutex, timeout) == pdTRUE;
+extern "C" bool coffee_display_capture_lock(SemaphoreHandle_t mutex, uint32_t wait_ms) {
+    const auto wait = wait_ms == UINT32_MAX ? portMAX_DELAY : pdMS_TO_TICKS(wait_ms);
+    return xSemaphoreTake(mutex, wait) == pdTRUE;
 }
 
-extern "C" bool coffee_display_capture_lock(uint32_t wait_ms) {
-    return display_capture_take(wait_ms == UINT32_MAX ? portMAX_DELAY : pdMS_TO_TICKS(wait_ms));
-}
-
-extern "C" void coffee_display_capture_unlock(void) {
-    xSemaphoreGive(s_display_capture_mutex);
+extern "C" void coffee_display_capture_unlock(SemaphoreHandle_t mutex) {
+    xSemaphoreGive(mutex);
 }
 
 extern "C" uint8_t *coffee_display_capture_alloc(void) {

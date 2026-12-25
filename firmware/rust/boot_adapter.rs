@@ -61,8 +61,7 @@ pub(super) struct Pump(Option<Handle>);
 unsafe extern "C" {
     fn coffee_start_heap(out: &mut Heap);
     fn coffee_slot_lock(enter: bool);
-    #[link_name = "coffee_start_capture_lock"]
-    pub(super) safe fn capture_lock() -> bool;
+    fn coffee_start_capture_lock() -> Option<Handle>;
     #[link_name = "coffee_start_ui_lock"]
     pub(super) safe fn ui_lock() -> bool;
     fn coffee_start_reserve(resource: u8, input: Option<Handle>) -> Option<Handle>;
@@ -75,6 +74,16 @@ unsafe extern "C" {
     pub(super) safe fn display() -> bool;
     fn coffee_start_pump() -> Option<Handle>;
     fn coffee_pump_notify(task: Handle);
+}
+
+pub(super) fn capture_lock() -> bool {
+    // SAFETY: initialization retries only on failure. A successful
+    // mutex is retained across workspace restarts and subsequent boot failures.
+    let Some(mutex) = (unsafe { coffee_start_capture_lock() }) else {
+        return false;
+    };
+    unsafe { crate::display::install_capture(mutex) };
+    true
 }
 
 pub(super) fn wake_init() -> bool {

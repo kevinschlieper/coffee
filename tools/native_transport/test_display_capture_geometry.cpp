@@ -21,7 +21,8 @@ extern "C" void coffee_slot_lock(bool enter) {
     assert(machine != enter);
     machine = enter;
 }
-extern "C" bool coffee_display_capture_lock(uint32_t wait) {
+extern "C" bool coffee_display_capture_lock(void *mutex, uint32_t wait) {
+    assert(mutex == &locked);
     assert(!locked && !machine);
     assert(wait == 0 || wait == 20 || wait == UINT32_MAX);
     if (wait != UINT32_MAX && denied) {
@@ -31,7 +32,8 @@ extern "C" bool coffee_display_capture_lock(uint32_t wait) {
     locked = true;
     return true;
 }
-extern "C" void coffee_display_capture_unlock() {
+extern "C" void coffee_display_capture_unlock(void *mutex) {
+    assert(mutex == &locked);
     assert(locked);
     locked = false;
 }
@@ -73,9 +75,7 @@ static void apply_geometry(uint8_t rotation) {
 }
 static void open_display(uint8_t rotation) {
     apply_geometry(rotation);
-    assert(coffee_display_capture_lock(UINT32_MAX));
-    coffee_display_capture_open_locked(true);
-    coffee_display_capture_unlock();
+    assert(coffee_test_capture_open(true));
 }
 static void present(uint64_t time) {
     coffee_display_capture_present(time);
@@ -200,6 +200,8 @@ static void lifecycle() {
     release();
 }
 int main(int argc, char **argv) {
+    assert(!coffee_test_capture_open(true));
+    coffee_test_install_capture(&locked);
     assert(argc == 2);
     coffee_slot_lock(true);
     assert(!coffee_identity_bind_locked(runtime, nullptr, nullptr, nullptr));

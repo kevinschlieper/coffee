@@ -8,12 +8,26 @@ use core::{
     cell::UnsafeCell,
     ffi::{c_char, c_void},
     mem::MaybeUninit,
-    ptr,
+    ptr::{self, NonNull},
+    sync::atomic::{AtomicPtr, Ordering},
 };
 
+type Mutex = NonNull<c_void>;
+static MUTEX: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+
+// SAFETY: the boot owner installs one permanent, unlocked mutex
+// before any task can borrow the slot. There is no replacement.
+#[cfg_attr(
+    not(target_arch = "xtensa"),
+    unsafe(export_name = "coffee_test_install_capture")
+)]
+pub(crate) unsafe extern "C" fn install(mutex: Mutex) {
+    MUTEX.store(mutex.as_ptr(), Ordering::Release);
+}
+
 unsafe extern "C" {
-    fn coffee_display_capture_lock(wait_ms: u32) -> bool;
-    fn coffee_display_capture_unlock();
+    fn coffee_display_capture_lock(mutex: Mutex, wait_ms: u32) -> bool;
+    fn coffee_display_capture_unlock(mutex: Mutex);
     fn coffee_display_capture_alloc() -> *mut [u8; PIXEL_BYTES];
     fn coffee_display_capture_rgb(canvas: *mut c_void, g: *const Geometry, pixels: *mut u8)
     -> bool;
@@ -30,11 +44,12 @@ const WAIT: u32 = u32::MAX;
 const ROTATION_WAIT_MS: u32 = 20;
 
 fn locked<T>(wait_ms: u32, action: impl FnOnce(&mut Capture) -> T) -> Option<T> {
-    if !unsafe { coffee_display_capture_lock(wait_ms) } {
+    let mutex = Mutex::new(MUTEX.load(Ordering::Acquire))?;
+    if !unsafe { coffee_display_capture_lock(mutex, wait_ms) } {
         return None;
     }
     let value = action(unsafe { &mut *STATE.0.get() });
-    unsafe { coffee_display_capture_unlock() };
+    unsafe { coffee_display_capture_unlock(mutex) };
     Some(value)
 }
 
@@ -163,8 +178,8 @@ pub(crate) fn reset() {
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_display_capture_open_locked(ready: bool) {
-    unsafe { (&mut *STATE.0.get()).open(ready) }
+extern "C" fn coffee_test_capture_open(ready: bool) -> bool {
+    locked(WAIT, |state| state.open(ready)).is_some()
 }
 
 // The panel can wait for an in-flight reader after a presentation. A

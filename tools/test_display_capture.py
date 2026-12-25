@@ -225,7 +225,6 @@ extern "C" bool coffee_ble_output_stop_snapshot(
 
 static portMUX_TYPE s_lock = 0;
 static int s_capture_mutex_storage = 0;
-static SemaphoreHandle_t s_display_capture_mutex = &s_capture_mutex_storage;
 static constexpr char transaction[] =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 static void reset_update() {
@@ -279,7 +278,12 @@ static bool allow_ui_read();
 static bool replace_during_apply;
 static int ui_lock;
 static int xSemaphoreTake(SemaphoreHandle_t handle, TickType_t wait) {
-    if (handle != &ui_lock) return pdTRUE;
+    if (handle == &s_capture_mutex_storage) {
+        assert(!s_capture_mutex_storage);
+        s_capture_mutex_storage = 1;
+        return pdTRUE;
+    }
+    assert(handle == &ui_lock);
     if (!wait && !allow_ui_read()) return 0;
     if (ui_lock) return 0;
     ui_lock = 1;
@@ -359,15 +363,10 @@ TestFont Font0={0}, DejaVu9={1}, DejaVu12={2}, DejaVu18={3}, DejaVu40={4};
 TestFont DejaVu24={24}, DejaVu56={56};
 }
 
-bool display_capture_take(TickType_t timeout = 0) {
-    (void)timeout;
-    return true;
-}
 void xSemaphoreGive(SemaphoreHandle_t handle) {
-    if (handle == &ui_lock) {
-        assert(ui_lock == 1);
-        ui_lock = 0;
-    }
+    assert(handle == &ui_lock || handle == &s_capture_mutex_storage);
+    assert(*handle == 1);
+    *handle = 0;
 }
 void *heap_caps_calloc(size_t count, size_t size, uint32_t) {
     if (count * size == COFFEE_DISPLAY_CAPTURE_BYTES) ++g_allocation_count;
@@ -798,7 +797,7 @@ static void run_case(bool sleeping, bool stale = false,
                      bool uart_after_frame_start = false,
                      bool publish_after_frame_start = false,
                      bool publish_during_acquire = false) {
-    coffee_display_capture_open_locked(false);
+    assert(coffee_test_capture_open(false));
     reset_update();
     s_snapshot = {};
     s_status = {};
@@ -868,7 +867,7 @@ static void run_case(bool sleeping, bool stale = false,
 }
 
 static void run_explicit_wake_case(bool busy_mailbox = false) {
-    coffee_display_capture_open_locked(false);
+    assert(coffee_test_capture_open(false));
     reset_update();
     s_snapshot = {};
     s_status = {};
@@ -913,7 +912,7 @@ static void run_explicit_wake_case(bool busy_mailbox = false) {
 }
 
 static void run_ota_overlay_capture_case(bool dual = false) {
-    coffee_display_capture_open_locked(false);
+    assert(coffee_test_capture_open(false));
     s_snapshot = {};
     s_status = {};
     publish_frame(42);
@@ -967,6 +966,7 @@ static void run_ota_overlay_capture_case(bool dual = false) {
 }
 
 int main() {
+    coffee_test_install_capture(&s_capture_mutex_storage);
     coffee_identity_bind_locked("runtime-wake", nullptr, nullptr, nullptr);
     // A replacement arrives while the panel driver is allocating its
     // sprite. Failure restores the old geometry without releasing touch
