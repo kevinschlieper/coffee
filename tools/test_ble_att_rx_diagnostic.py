@@ -340,38 +340,6 @@ int main(void) {{
 
     def test_trace_hooks_are_callback_safe_and_diagnostics_are_explicit(self):
         source = read_native_source((ROOT / "firmware/native_transport/coffee_ble.c"))
-        trace_start = source.index("static int coffee_ble_diag_copy_mbuf(")
-        trace_end = source.index("#endif", trace_start)
-        trace_hooks = source[trace_start:trace_end]
-        for forbidden in ("mp_", "ESP_LOG", "printf", "xQueue", "wake_manager"):
-            self.assertNotIn(forbidden, trace_hooks)
-        for function in ("coffee_ble_diag_att_trace_rx(",
-                         "coffee_ble_diag_att_trace_tx("):
-            start = trace_hooks.index(function)
-            end = trace_hooks.find("\n}", start)
-            body = trace_hooks[start:end]
-            first_lock = body.index("portENTER_CRITICAL(&owner_mux)")
-            reserve = body.index("coffee_scale_att_trace_reserve_packet")
-            first_unlock = body.index("portEXIT_CRITICAL(&owner_mux)")
-            copy = body.index("coffee_ble_diag_copy_mbuf(", first_unlock)
-            second_lock = body.index("portENTER_CRITICAL(&owner_mux)", first_unlock + 1)
-            complete = body.index("coffee_scale_att_trace_complete_copy")
-            second_unlock = body.index("portEXIT_CRITICAL(&owner_mux)", second_lock)
-            self.assertLess(first_lock, reserve)
-            self.assertLess(reserve, first_unlock)
-            self.assertLess(first_unlock, copy)
-            self.assertLess(copy, second_lock)
-            self.assertLess(second_lock, complete)
-            self.assertLess(complete, second_unlock)
-        self.assertIn("return os_mbuf_copydata(mbuf, 0, (int)length, destination)",
-                      trace_hooks)
-        allocation_start = source.index("static bool coffee_ble_att_trace_ensure_storage")
-        allocation_end = source.index("static mp_obj_t att_trace_snapshot_object",
-                                      allocation_start)
-        allocation = source[allocation_start:allocation_end]
-        self.assertIn("MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT", allocation)
-        self.assertNotIn("MALLOC_CAP_INTERNAL", allocation)
-        self.assertIn("return installed", allocation)
         arm_start = source.index("static mp_obj_t coffee_ble_att_trace_arm(")
         arm_end = source.index("static MP_DEFINE_CONST_FUN_OBJ_1(", arm_start)
         arm = source[arm_start:arm_end]

@@ -1,6 +1,8 @@
 //! The radio lock protects the trace across callbacks and VM queries.
 //! A packet writer borrows only its own byte array outside that lock.
-use super::trace::{CAPACITY, Packet, Record, Snapshot, Trace};
+#[cfg(not(target_arch = "xtensa"))]
+use super::trace::{CAPACITY, Packet};
+use super::trace::{Record, Snapshot, Trace};
 use core::{cell::UnsafeCell, mem::MaybeUninit};
 
 struct State(UnsafeCell<Trace>);
@@ -32,11 +34,13 @@ unsafe extern "C" fn coffee_scale_att_trace_init() {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_storage() -> u8 {
     unsafe { locked(|s| s.reserve_storage()) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_set_storage(
     records: *mut Record,
@@ -63,21 +67,25 @@ unsafe extern "C" fn coffee_scale_att_trace_arm(id: u32, now: u64, ms: u32) -> b
     unsafe { locked(|s| s.arm(id, now, ms)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_start(now: u64, ms: u32) -> u32 {
     unsafe { locked(|s| s.start(now, ms)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_state() -> u8 {
     unsafe { locked(|s| s.view.state) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_storage_failed() -> bool {
     unsafe { locked(|s| s.failed) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_generation(handle: u16) -> u32 {
     unsafe { locked(|s| s.generation(handle)) }
@@ -95,6 +103,7 @@ unsafe extern "C" fn coffee_scale_att_trace_bind_birth(h: u16, g: u32, now: u64)
     unsafe { locked(|s| s.connect(h, g, now, true)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_reserve_packet(
     time: u64,
@@ -132,11 +141,13 @@ unsafe extern "C" fn coffee_scale_att_trace_reserve_packet(
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_complete_copy(cookie: u64, ok: bool) -> bool {
     unsafe { locked(|s| s.copied(cookie, ok)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_receive_fault(
     time: u64,
@@ -163,11 +174,13 @@ unsafe extern "C" fn coffee_scale_att_trace_receive_fault(
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_finish_packet(cookie: u64, result: i32) -> bool {
     unsafe { locked(|s| s.finish(cookie, result)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_stop(now: u64) -> bool {
     unsafe { locked(|s| s.stop(now)) }
@@ -204,6 +217,7 @@ unsafe extern "C" fn coffee_scale_att_trace_next_deadline(deadline: &mut MaybeUn
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_record_gattc_timeout(
     time: u64,
@@ -234,6 +248,7 @@ unsafe extern "C" fn coffee_scale_att_trace_record_gattc_timeout(
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_att_trace_snapshot(out: &mut MaybeUninit<Snapshot>) {
     unsafe {

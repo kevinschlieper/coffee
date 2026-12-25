@@ -2,6 +2,16 @@
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 
+#[cfg(any(
+    all(target_arch = "xtensa", feature = "ble-diagnostics"),
+    feature = "scale-host"
+))]
+mod capture;
+#[cfg(any(
+    all(target_arch = "xtensa", feature = "ble-diagnostics"),
+    feature = "scale-host"
+))]
+mod capture_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 mod client;
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]

@@ -77,29 +77,40 @@ typedef struct {
     bool gattc_timeout_seen;
 } coffee_scale_att_trace_snapshot_t;
 
-// Hold owner_mux across each call. Only the reserved PDU bytes may be
-// written outside the lock and only until complete_copy returns them.
+typedef struct {
+    uint32_t id;
+    uint8_t state;
+    bool available, failed, stopped;
+} coffee_trace_receipt_t;
+void coffee_trace_arm(uint32_t seconds, coffee_trace_receipt_t *out);
+void coffee_trace_stop(coffee_trace_receipt_t *out);
+bool coffee_trace_status(coffee_scale_att_trace_snapshot_t *out);
+uint64_t coffee_trace_packet(uint8_t direction, uint16_t handle, uint16_t cid,
+    const void *packet, size_t length);
+uint64_t coffee_trace_fault(uint16_t handle, uint16_t cid, int32_t result);
+void coffee_trace_finish(uint64_t cookie, int32_t result);
+int32_t coffee_trace_timeout(uint16_t handle, uint16_t cid, uint8_t opcode,
+    int32_t status, uint8_t reason);
+
+#ifndef __XTENSA__
+// Host replay may single-step reservation and completion separately.
 enum { COFFEE_TRACE_BUSY, COFFEE_TRACE_READY, COFFEE_TRACE_ALLOCATE };
 uint8_t coffee_scale_att_trace_storage(void);
 bool coffee_scale_att_trace_storage_failed(void);
 uint8_t coffee_scale_att_trace_state(void);
 uint32_t coffee_scale_att_trace_generation(uint16_t handle);
 uint32_t coffee_scale_att_trace_start(uint64_t now_us, uint32_t duration_ms);
-#ifndef ESP_PLATFORM
 void coffee_scale_att_trace_init(void);
 bool coffee_scale_att_trace_arm(uint32_t capture_id, uint64_t now_us, uint32_t duration_ms);
-#endif
 bool coffee_scale_att_trace_set_storage(
     coffee_scale_att_trace_record_t *records,
     uint16_t capacity);
-#ifndef __XTENSA__
 bool coffee_scale_att_trace_connected(uint16_t connection_handle,
                                       uint32_t connection_generation,
                                       uint64_t now_us);
 bool coffee_scale_att_trace_bind_birth(uint16_t connection_handle,
                                        uint32_t connection_generation,
                                        uint64_t now_us);
-#endif
 uint64_t coffee_scale_att_trace_reserve_packet(
     uint64_t time_us, uint8_t direction,
     uint16_t connection_handle, uint32_t connection_generation, uint16_t cid,
@@ -111,7 +122,6 @@ uint64_t coffee_scale_att_trace_receive_fault(
     int32_t result);
 bool coffee_scale_att_trace_finish_packet(uint64_t cookie, int32_t result);
 bool coffee_scale_att_trace_stop(uint64_t now_us);
-#ifndef __XTENSA__
 bool coffee_scale_att_trace_disconnected(uint64_t now_us,
                                         uint16_t connection_handle,
                                         uint32_t connection_generation,
@@ -119,7 +129,6 @@ bool coffee_scale_att_trace_disconnected(uint64_t now_us,
 bool coffee_scale_att_trace_expire(uint64_t now_us);
 bool coffee_scale_att_trace_next_deadline(
     uint64_t *deadline_us);
-#endif
 bool coffee_scale_att_trace_record_gattc_timeout(
     uint64_t now_us,
     uint16_t connection_handle, uint16_t cid, uint8_t opcode,
@@ -127,6 +136,7 @@ bool coffee_scale_att_trace_record_gattc_timeout(
     uint8_t requested_reason, int32_t terminate_result);
 void coffee_scale_att_trace_snapshot(
     coffee_scale_att_trace_snapshot_t *snapshot);
+#endif
 typedef struct {
     uint32_t next;
     uint8_t state;

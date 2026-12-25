@@ -167,13 +167,28 @@ def verify_rust_bounds(rust, *, recovery=False):
             raise ValueError("missing recovery driver calls")
         print(f"Recovery Rust internal peak {max(entries.values())} B. Checking all direct drivers.")
         return
-    # Diagnostic entries run under the radio lock. A new platform
-    # callback would escape the entry bound even if its own frame fits.
+    # Locked diagnostic helpers must remain closed. Independent entries
+    # acquire the lock themselves and have a complete platform walk below.
     diagnostics = spec.DIAGNOSTICS.intersection(entries)
     if diagnostics and diagnostics != spec.DIAGNOSTICS:
         raise ValueError("incomplete Bluetooth diagnostic entry set")
-    if diagnostics.intersection(external):
-        raise ValueError("Bluetooth diagnostic entry reaches a platform callback")
+    clients = diagnostics.intersection(check_platform_stack.DIAGNOSTIC_CLIENTS)
+    if diagnostics.intersection(external) != clients:
+        raise ValueError("unexpected Bluetooth diagnostic entry with platform calls")
+    for addr, node in graph.items():
+        name = node["name"]
+        if name not in clients:
+            continue
+        found, seen, pending = set(), set(), [addr]
+        while pending:
+            pc = pending.pop()
+            if pc in seen or pc in leaves:
+                continue
+            seen.add(pc)
+            found.update(graph[pc]["platform_callees"].values())
+            pending.extend(graph[pc]["callees"])
+        if found != check_platform_stack.DIAGNOSTIC_IMPORTS[name]:
+            raise ValueError(f"unverified {name} platform operations: {sorted(found)}")
     paths = rust["selected_task_paths"]
     if (not paths or rust["port_reserve_bytes"] < task.FIXED_PORT_RESERVE_BYTES
             or rust["irq_reserve_bytes"] < task.MINIMUM_IRQ_ADMISSION_BYTES):

@@ -23,12 +23,6 @@ void coffee_ble_diag_att_notify_rx(uint16_t conn_handle,
     portEXIT_CRITICAL(&owner_mux);
 }
 
-static int coffee_ble_diag_copy_mbuf(void *context, size_t length,
-                                     uint8_t *destination) {
-    const struct os_mbuf *mbuf = context;
-    return os_mbuf_copydata(mbuf, 0, (int)length, destination);
-}
-
 void coffee_ble_diag_att_trace_connection_birth(uint16_t conn_handle,
                                                 uint32_t generation) {
     coffee_scale_birth(conn_handle, generation);
@@ -36,85 +30,33 @@ void coffee_ble_diag_att_trace_connection_birth(uint16_t conn_handle,
 
 uint64_t coffee_ble_diag_att_trace_rx(uint16_t conn_handle, uint16_t cid,
                                       const struct os_mbuf *mbuf) {
-    if (mbuf == NULL) return 0;
-    uint64_t time_us = (uint64_t)esp_timer_get_time();
-    size_t length = (size_t)OS_MBUF_PKTLEN(mbuf);
-    uint8_t *destination = NULL;
-    uint16_t copy_length = 0;
-    portENTER_CRITICAL(&owner_mux);
-    uint32_t generation = coffee_scale_att_trace_generation(conn_handle);
-    uint64_t cookie = coffee_scale_att_trace_reserve_packet(
-        time_us, COFFEE_SCALE_ATT_TRACE_RX, conn_handle,
-        generation, cid, length, &destination, &copy_length);
-    portEXIT_CRITICAL(&owner_mux);
-    if (copy_length != 0) {
-        bool copied = coffee_ble_diag_copy_mbuf((void *)mbuf, copy_length,
-                                                destination) == 0;
-        portENTER_CRITICAL(&owner_mux);
-        (void)coffee_scale_att_trace_complete_copy(cookie, copied);
-        portEXIT_CRITICAL(&owner_mux);
-    }
-    return cookie;
+    return coffee_trace_packet(COFFEE_SCALE_ATT_TRACE_RX, conn_handle, cid,
+        mbuf, mbuf ? OS_MBUF_PKTLEN(mbuf) : 0);
 }
 
 uint64_t coffee_ble_diag_att_trace_rx_fault(uint16_t conn_handle,
                                             uint16_t cid, int result) {
-    uint64_t time_us = (uint64_t)esp_timer_get_time();
-    portENTER_CRITICAL(&owner_mux);
-    uint32_t generation = coffee_scale_att_trace_generation(conn_handle);
-    uint64_t cookie = coffee_scale_att_trace_receive_fault(
-        time_us, conn_handle, generation, cid, result);
-    portEXIT_CRITICAL(&owner_mux);
-    return cookie;
+    return coffee_trace_fault(conn_handle, cid, result);
 }
 
 uint64_t coffee_ble_diag_att_trace_tx(uint16_t conn_handle, uint16_t cid,
                                       const struct os_mbuf *mbuf) {
-    if (mbuf == NULL) return 0;
-    uint64_t time_us = (uint64_t)esp_timer_get_time();
-    size_t length = (size_t)OS_MBUF_PKTLEN(mbuf);
-    uint8_t *destination = NULL;
-    uint16_t copy_length = 0;
-    portENTER_CRITICAL(&owner_mux);
-    uint32_t generation = coffee_scale_att_trace_generation(conn_handle);
-    uint64_t cookie = coffee_scale_att_trace_reserve_packet(
-        time_us, COFFEE_SCALE_ATT_TRACE_TX, conn_handle,
-        generation, cid, length, &destination, &copy_length);
-    portEXIT_CRITICAL(&owner_mux);
-    if (copy_length != 0) {
-        bool copied = coffee_ble_diag_copy_mbuf((void *)mbuf, copy_length,
-                                                destination) == 0;
-        portENTER_CRITICAL(&owner_mux);
-        (void)coffee_scale_att_trace_complete_copy(cookie, copied);
-        portEXIT_CRITICAL(&owner_mux);
-    }
-    return cookie;
+    return coffee_trace_packet(COFFEE_SCALE_ATT_TRACE_TX, conn_handle, cid,
+        mbuf, mbuf ? OS_MBUF_PKTLEN(mbuf) : 0);
 }
 
 void coffee_ble_diag_att_trace_complete(uint64_t cookie, int result) {
-    if (cookie == 0) return;
-    portENTER_CRITICAL(&owner_mux);
-    (void)coffee_scale_att_trace_finish_packet(cookie, result);
-    portEXIT_CRITICAL(&owner_mux);
+    coffee_trace_finish(cookie, result);
+}
+
+int32_t coffee_trace_terminate(uint16_t handle, uint8_t reason) {
+    return ble_gap_terminate(handle, reason);
 }
 
 int coffee_ble_diag_gattc_terminate(uint16_t conn_handle, uint16_t cid,
                                     uint8_t opcode, int timeout_status,
                                     uint8_t requested_reason) {
-    uint64_t time_us = (uint64_t)esp_timer_get_time();
-    portENTER_CRITICAL(&owner_mux);
-    uint32_t generation = coffee_scale_att_trace_generation(conn_handle);
-    portEXIT_CRITICAL(&owner_mux);
-
-    int terminate_result = ble_gap_terminate(conn_handle, requested_reason);
-    if (generation != 0) {
-        portENTER_CRITICAL(&owner_mux);
-        (void)coffee_scale_att_trace_record_gattc_timeout(
-            time_us, conn_handle, cid, opcode, generation,
-            timeout_status, requested_reason, terminate_result);
-        portEXIT_CRITICAL(&owner_mux);
-    }
-    return terminate_result;
+    return coffee_trace_timeout(conn_handle, cid, opcode, timeout_status, requested_reason);
 }
 #endif
 

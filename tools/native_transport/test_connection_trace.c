@@ -7,11 +7,11 @@
 
 static coffee_scale_att_trace_snapshot_t read_trace(void) {
     coffee_scale_att_trace_snapshot_t result;
-    coffee_scale_att_trace_snapshot(&result);
+    assert(!coffee_trace_status(&result));
     return result;
 }
 
-static coffee_scale_att_trace_record_t records[4];
+static coffee_scale_att_trace_record_t records[COFFEE_SCALE_ATT_TRACE_CAPACITY];
 static unsigned owner_mux, queued;
 static uint64_t now;
 #define BLE_HS_CONN_HANDLE_NONE UINT16_MAX
@@ -40,7 +40,29 @@ static int ble_gap_conn_find(uint16_t handle, struct ble_gap_conn_desc *desc) {
 #include "link.inc"
 void coffee_scale_lifecycle_enter(void) { portENTER_CRITICAL(&owner_mux); }
 void coffee_scale_leave(void) { portEXIT_CRITICAL(&owner_mux); }
-void coffee_scale_signal_manager(void) { assert(!owner_mux); }
+static unsigned signals, allocations;
+void coffee_scale_signal_manager(void) { assert(!owner_mux); ++signals; }
+void *coffee_trace_allocate(size_t count, size_t size) {
+    assert(!owner_mux && count == COFFEE_SCALE_ATT_TRACE_CAPACITY && size == sizeof(records[0]));
+    return ++allocations == 1 ? NULL : records;
+}
+void coffee_trace_release(void *pointer) { (void)pointer; assert(false); }
+static bool copy_ok;
+bool coffee_scale_packet_copy(void *packet, uint8_t *destination, size_t count) {
+    assert(!owner_mux && count == COFFEE_SCALE_ATT_TRACE_MAX_PDU_BYTES);
+    // Inspect from a second caller while the mbuf copy is in progress.
+    coffee_scale_att_trace_page_t page;
+    coffee_scale_att_trace_record_t out;
+    portENTER_CRITICAL(&owner_mux);
+    assert(coffee_scale_att_trace_read(1, 0, &out, &page) && !page.has_record);
+    portEXIT_CRITICAL(&owner_mux);
+    memcpy(destination, packet, count);
+    return copy_ok;
+}
+int32_t coffee_trace_terminate(uint16_t handle, uint8_t reason) {
+    assert(!owner_mux && handle == 0x77 && reason == 19);
+    return 17;
+}
 bool coffee_scale_send_callback(const callback_event_t *event) {
     assert(!owner_mux && event->kind == EVENT_CONNECT);
     if (event->generation == 30)
@@ -62,9 +84,15 @@ int main(void) {
     assert(coffee_scale_lifecycle_transition_locked(COFFEE_SCALE_CONNECTING,
         COFFEE_SCALE_STAGE_CONNECT, 11));
     assert(coffee_scale_lifecycle_begin_attempt_locked(30));
-    coffee_scale_att_trace_init();
-    assert(coffee_scale_att_trace_set_storage(records, 4));
-    assert(coffee_scale_att_trace_arm(1, 100, 45000));
+    now = 100;
+    coffee_trace_receipt_t reply;
+    coffee_trace_arm(45, &reply);
+    assert(!reply.available && reply.failed && !reply.id && !signals);
+    coffee_trace_arm(45, &reply);
+    assert(reply.available && !reply.failed && reply.id == 1 && signals == 1);
+    coffee_trace_arm(45, &reply);
+    assert(!reply.id && reply.available && !reply.failed && signals == 1 && allocations == 2);
+    assert(read_trace().arm_deadline_us == now + 45000000);
     now = 101;
     coffee_ble_diag_att_trace_connection_birth(0x77, 29);
     coffee_ble_diag_att_trace_connection_birth(BLE_HS_CONN_HANDLE_NONE, 30);
@@ -92,5 +120,35 @@ int main(void) {
     assert(link->data.actual.security_flags == COFFEE_SCALE_LINK_DIAG_SECURITY_ENCRYPTED);
     assert(queued == 2 && read_trace().connection_birth_at_us == 105);
     assert(coffee_scale_lifecycle_take_connection_attempt_locked(30, true));
+    uint8_t bytes[600];
+    memset(bytes, 0x5a, sizeof(bytes));
+    copy_ok = true;
+    const uint64_t rx = coffee_trace_packet(1, 0x77, 4, bytes, sizeof(bytes));
+    copy_ok = false;
+    const uint64_t tx = coffee_trace_packet(2, 0x77, 4, bytes, sizeof(bytes));
+    assert(rx && tx && tx != rx);
+    coffee_trace_finish(tx, 51);
+    coffee_trace_finish(rx, 29);
+    assert(coffee_trace_fault(0x77, 4, 33));
+    assert(coffee_trace_timeout(0x77, 4, 22, 99, 19) == 17);
+    coffee_scale_att_trace_snapshot_t captured = read_trace();
+    assert(captured.record_count == 3 && captured.copy_failures == 2 && captured.truncated_packets == 2);
+    assert(captured.gattc_timeout_seen && captured.terminate_result == 17);
+    assert(captured.gattc_timeout_status == 99 && captured.gattc_timeout_generation == 30);
+    coffee_scale_att_trace_page_t page;
+    coffee_scale_att_trace_record_t out;
+    portENTER_CRITICAL(&owner_mux);
+    assert(coffee_scale_att_trace_read(1, 0, &out, &page) && page.has_record);
+    assert(out.direction == 1 && out.result == 29 && out.captured_length == 527);
+    assert(!memcmp(out.pdu, bytes, 527) && out.flags == COFFEE_SCALE_ATT_TRACE_FLAG_TRUNCATED);
+    assert(coffee_scale_att_trace_read(1, 1, &out, &page) && out.result == 51);
+    assert(out.direction == 2 && !out.captured_length && (out.flags & COFFEE_SCALE_ATT_TRACE_FLAG_COPY_FAILED));
+    assert(coffee_scale_att_trace_read(1, 2, &out, &page) && out.result == 33);
+    assert((out.flags & COFFEE_SCALE_ATT_TRACE_FLAG_NO_PDU) && page.at_end);
+    portEXIT_CRITICAL(&owner_mux);
+    coffee_trace_stop(&reply);
+    assert(reply.stopped && reply.state == COFFEE_SCALE_ATT_TRACE_STOPPED && signals == 4);
+    coffee_trace_arm(1, &reply);
+    assert(reply.id == 2 && signals == 5 && allocations == 2);
     return 0;
 }

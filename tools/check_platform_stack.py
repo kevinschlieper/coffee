@@ -131,7 +131,24 @@ WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_stop
 # the space at entry, including when that caller is the NimBLE host.
 RADIO_INGRESS = {"coffee_scale_receive", "coffee_scale_queue_callback",
                  "coffee_scale_scan", "coffee_scale_select"}
-DIAGNOSTIC_CLIENTS = {"coffee_scale_probe"}
+# These roots acquire the lock themselves. Follow each direct driver
+# through the platform graph, including both success and rollback paths.
+_RADIO_LOCK = {"coffee_scale_lifecycle_enter", "coffee_scale_leave"}
+_RADIO_CLOCK = _RADIO_LOCK | {"coffee_scale_received_us"}
+_RADIO_WAKE = _RADIO_CLOCK | {"coffee_scale_signal_manager"}
+DIAGNOSTIC_IMPORTS = {
+    "coffee_scale_probe": _RADIO_LOCK | {"coffee_scale_request_queue_ready",
+        "coffee_scale_send_request_locked", "coffee_scale_signal_manager"},
+    "coffee_scale_birth": _RADIO_CLOCK,
+    "coffee_trace_arm": _RADIO_WAKE | {"coffee_trace_allocate", "coffee_trace_release"},
+    "coffee_trace_stop": _RADIO_WAKE,
+    "coffee_trace_status": _RADIO_LOCK,
+    "coffee_trace_packet": _RADIO_CLOCK | {"coffee_scale_packet_copy"},
+    "coffee_trace_fault": _RADIO_CLOCK,
+    "coffee_trace_finish": _RADIO_LOCK,
+    "coffee_trace_timeout": _RADIO_CLOCK | {"coffee_trace_terminate"},
+}
+DIAGNOSTIC_CLIENTS = set(DIAGNOSTIC_IMPORTS)
 IO_CLIENTS = ({"coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
               | HISTORY | FLOW | WORKSPACE | {"coffee_command_submit",
                   "coffee_scale_tare", "coffee_scale_configure", "coffee_scale_timer_event"})
