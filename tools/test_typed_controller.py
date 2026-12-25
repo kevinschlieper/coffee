@@ -480,9 +480,15 @@ class TypedControllerHTTPTests(unittest.TestCase):
                          "invalid_graph_settings_request")
 
     def test_browser_graph_settings_client_request_reaches_production_route(self):
+        from tools.browser_source import assemble_browser_app
         project_root = Path(__file__).resolve().parents[1]
+        # Compose the production bundle once in the test process. Parsing
+        # its modules in a nested Python process used up the client's
+        # five-second execution budget before the request was made.
+        bundle = self.ui_root / "app.js"
+        bundle.write_bytes(assemble_browser_app())
         script = r'''const {createGraphSettingsClient} =
-  require("./tools/browser_app_loader").loadBrowserApp().exports;
+  require("./tools/browser_app_loader").loadBrowserApp(process.argv[1]).exports;
 let body;
 const api = async (path, options = {}) => {
   if (!options.method) return {status: 200, value: {
@@ -501,7 +507,7 @@ const api = async (path, options = {}) => {
 })().catch(error => { console.error(error); process.exit(1); });'''
         node = shutil.which("node")
         self.assertIsNotNone(node, "the browser client integration needs Node.js")
-        result = subprocess.run([node, "-e", script], cwd=project_root,
+        result = subprocess.run([node, "-e", script, str(bundle)], cwd=project_root,
             check=True, capture_output=True, text=True, timeout=5)
         payload = json.loads(result.stdout)
         self.assertEqual(set(payload), {
