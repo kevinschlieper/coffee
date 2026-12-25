@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    pump::coffee_pump_flow_model_zero_flow_drive,
-    snapshots::{Preinfusion as Projection, PumpRecipe},
-};
+use crate::snapshots::{Preinfusion as Projection, PumpRecipe};
 
 impl Workspace {
     pub(super) fn calculate(&mut self, s: &Snapshot) {
@@ -86,7 +83,7 @@ impl State {
         }
         result.started = 1;
         if self.preinfusion.enabled != 0 && recipe.pressurized_bloom_duration_s > 0.0 {
-            self.preinfusion.zero_flow = coffee_pump_flow_model_zero_flow_drive(model);
+            self.preinfusion.zero_flow = model.zero_flow_drive();
         }
         if staged {
             self.flow.enabled = 0;

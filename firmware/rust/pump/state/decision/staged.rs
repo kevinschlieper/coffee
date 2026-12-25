@@ -91,13 +91,8 @@ impl Runtime {
         } else if self.next_profile.off != 0 || drive == 0.0 {
             0.0
         } else {
-            crate::pump::coffee_pump_flow_model_predict(
-                Some(&self.model),
-                drive,
-                pressure,
-                settings.exponent,
-                settings.coefficient,
-            )
+            self.model
+                .predict(drive, pressure, settings.exponent, settings.coefficient)
         };
         Observation {
             now: i.now,

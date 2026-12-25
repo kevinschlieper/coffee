@@ -1,11 +1,8 @@
 //! Pressure guard and scale-driven pump tracking. Pressure samples can
 //! reduce the requested drive even with normal flow regulation suspended.
 #![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
-use super::{
-    Error, Model, Settings, coffee_pump_flow_model_effective_pressure_limit_mbar,
-    coffee_pump_flow_model_estimated_opv_mbar, coffee_pump_flow_model_predict,
-    coffee_pump_flow_model_target_drive, expf,
-};
+use super::{Error, Model, Settings};
+use crate::math::expf;
 use core::mem::{MaybeUninit, offset_of};
 
 const FRESH: u64 = 500_000;
@@ -459,15 +456,13 @@ struct Pressure<'a> {
     at: u64,
     valid: bool,
     acknowledged: Option<u8>,
-    model: Option<&'a Model>,
+    model: &'a Model,
 }
 
 impl Controller {
-    fn limits(&mut self, model: Option<&Model>) {
-        self.opv = coffee_pump_flow_model_estimated_opv_mbar(model) as u16;
-        self.limit =
-            coffee_pump_flow_model_effective_pressure_limit_mbar(model, self.settings.max_pressure)
-                as u16;
+    fn limits(&mut self, model: &Model) {
+        self.opv = model.ceiling() as u16;
+        self.limit = model.pressure_limit(self.settings.max_pressure) as u16;
     }
 
     fn limit_drive(&mut self, p: &Pressure, current: u8) {
@@ -501,8 +496,8 @@ impl Controller {
         if let Some(percent) = p.acknowledged {
             drive = drive.min(f32::from(percent));
         }
-        if let Some(model) = p.model.filter(|m| m.pressure_valid != 0) {
-            drive = drive.min(model.inverse(trigger as f32, true));
+        if p.model.pressure_valid != 0 {
+            drive = drive.min(p.model.pressure_drive(trigger as f32));
         }
         self.drive = (drive - 1.0).max(0.0);
     }
@@ -556,20 +551,13 @@ impl Controller {
             1.0
         };
         let (exponent, coefficient) = (self.settings.exponent, self.settings.coefficient);
-        self.predicted = coffee_pump_flow_model_predict(
-            p.model,
-            f32::from(current),
-            pressure,
-            exponent,
-            coefficient,
-        ) * correction;
-        let target = coffee_pump_flow_model_target_drive(
-            p.model,
-            self.target / correction,
-            pressure,
-            exponent,
-            coefficient,
-        );
+        self.predicted = p
+            .model
+            .predict(f32::from(current), pressure, exponent, coefficient)
+            * correction;
+        let target =
+            p.model
+                .target_drive(self.target / correction, pressure, exponent, coefficient);
         self.limits(p.model);
         if !self.predicted.is_finite() || !target.is_finite() {
             self.status(UNCALIBRATED);
@@ -653,7 +641,7 @@ pub extern "C" fn coffee_pump_flow_controller_observe(
             now,
             m: &m,
             pressure_fresh,
-            model,
+            model: model.unwrap_or(&Model::default()),
             ramp: ramp.then_some(handoff),
             acknowledged: accepted_valid.then_some(accepted),
             normal,
@@ -671,7 +659,7 @@ pub(super) struct Regulation<'a> {
     pub(super) now: u64,
     pub(super) m: &'a crate::snapshots::Measurements,
     pub(super) pressure_fresh: bool,
-    pub(super) model: Option<&'a Model>,
+    pub(super) model: &'a Model,
     pub(super) ramp: Option<u64>,
     pub(super) acknowledged: Option<u8>,
     pub(super) normal: bool,
@@ -765,7 +753,7 @@ pub(super) fn regulate(f: &mut Controller, t: &Regulation<'_>) -> u8 {
         f.status(STALE);
         return requested;
     }
-    if f.limited == 0 && !model.is_some_and(Model::valid) {
+    if f.limited == 0 && !model.valid() {
         f.status(UNCALIBRATED);
         return requested;
     }

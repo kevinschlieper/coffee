@@ -4,7 +4,7 @@ use super::{
     ABORT, ACTUAL, ADVANCE, CUP_WEIGHT, DRIVE, Exit, FINISH, FLOW, FROM_STAGE, HOLD, LITERAL,
     PRESSURE, PREVIOUS, Program, SHOT_WATER, STAGE_TIME, STAGE_WATER, Stage, TIME,
 };
-use crate::pump::{Model, coffee_pump_flow_model_predict};
+use crate::pump::Model;
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 use core::mem::offset_of;
@@ -234,13 +234,9 @@ impl State {
             ) {
                 return value;
             }
-            let full = coffee_pump_flow_model_predict(
-                Some(c.model),
-                100.0,
-                c.pressure,
-                c.exponent,
-                c.coefficient,
-            );
+            let full = c
+                .model
+                .predict(100.0, c.pressure, c.exponent, c.coefficient);
             return if full.is_finite() {
                 full
             } else {

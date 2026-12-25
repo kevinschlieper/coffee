@@ -73,7 +73,7 @@ impl Runtime {
                 now: i.now,
                 m,
                 pressure_fresh: i.fresh,
-                model: Some(&self.model),
+                model: &self.model,
                 ramp,
                 acknowledged: (p.acknowledged_valid != 0).then_some(p.acknowledged_percent),
                 normal,

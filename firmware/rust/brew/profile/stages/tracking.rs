@@ -4,10 +4,6 @@ use super::{
     DRIVE, FLOW, HOLD, Model, Observation, PRESSURE, SHOT_TIME, STAGE_TIME, Stage, State, TIME,
     seconds,
 };
-use crate::pump::{
-    coffee_pump_flow_model_pressure_drive, coffee_pump_flow_model_target_drive,
-    coffee_pump_flow_model_zero_flow_drive,
-};
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 
@@ -134,7 +130,7 @@ impl State {
         }
         self.pressure_at = at;
         self.pressure = pressure;
-        let zero = coffee_pump_flow_model_zero_flow_drive(model);
+        let zero = model.zero_flow_drive();
         let floor = if zero < 100 { f32::from(zero) } else { 0.0 };
         let fill_end = 0.5f32.min(target * 0.25);
         if previous == 0 {
@@ -146,7 +142,7 @@ impl State {
             if self.filling != 0 {
                 return floor + 10.0;
             }
-            let seed = coffee_pump_flow_model_pressure_drive(Some(model), target * 1000.0);
+            let seed = model.pressure_drive(target * 1000.0);
             return if seed.is_finite() { seed } else { current };
         }
         if self.filling != 0 && pressure < fill_end {
@@ -203,9 +199,7 @@ pub extern "C" fn coffee_profile_drive(
         s.pressure_at = 0;
         return fallback;
     }
-    let flow_drive = |value| {
-        coffee_pump_flow_model_target_drive(Some(model), value, pressure, exponent, coefficient)
-    };
+    let flow_drive = |value| model.target_drive(value, pressure, exponent, coefficient);
     if matches!(stage.pump, FLOW | TIME) {
         if target == 0.0 {
             return 0.0;
@@ -246,5 +240,5 @@ pub extern "C" fn coffee_profile_shadow_drive(
     if stage.limited != 0 {
         required = required.min(stage.limit);
     }
-    coffee_pump_flow_model_target_drive(Some(model), required, pressure, exponent, coefficient)
+    model.target_drive(required, pressure, exponent, coefficient)
 }
