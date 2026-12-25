@@ -1,6 +1,7 @@
 //! Interpolate the monotone envelope of the two measured pump curves.
 //! A pressure plateau saturates at its first drive. A requested flow above
 //! the achievable maximum instead uses the entire drive range.
+mod buffer_adapter;
 mod controller;
 pub(crate) mod learn;
 mod port;
@@ -28,6 +29,22 @@ pub struct Error {
     log_ratio: f32,
     variance: f32,
     received: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            enabled: 1,
+            delay: 2750,
+            exponent: 1.7822627,
+            coefficient: 0.1591696,
+            rate: 0.1,
+            noise: 0.08,
+            window: 10,
+            max_pressure: 9000,
+            handoff_pressure: 4000,
+        }
+    }
 }
 
 impl Settings {

@@ -49,7 +49,7 @@ impl Owner {
         }
         let drive = &mut self.drive;
         let generation = drive.desired_generation;
-        let mut defaults = *Settings::defaults(&mut MaybeUninit::uninit());
+        let mut defaults = Settings::default();
         defaults.enabled = 0;
         if drive.flow_settings != defaults {
             drive.configure(&defaults, drive.flow_revision);

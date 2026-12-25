@@ -1,7 +1,9 @@
 //! Shot-local pump learning. Pressure and drive use separate bounded
 //! histories. All 21 candidate delays must admit an observation before
 //! any QR accumulator changes.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 use super::{Error, Model, Settings};
+#[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
 
 use crate::math::{hypotf, logf};
@@ -142,6 +144,7 @@ pub extern "C" fn coffee_pump_flow_learning_state_valid(s: Option<&Learning>) ->
     s.is_some_and(Learning::valid)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_pump_flow_learning_state_default(
     s: Option<&Settings>,
@@ -185,9 +188,7 @@ impl Learner {
         s: Option<&Settings>,
     ) {
         // Reset the owner's bounded history in place, never via a stack copy.
-        unsafe {
-            core::ptr::write_bytes(self, 0, 1);
-        }
+        self.clear_storage();
         if let Some(prior) = prior.filter(|p| p.valid()) {
             self.candidate = *prior;
         } else if let Some(s) = s {

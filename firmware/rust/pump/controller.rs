@@ -1,5 +1,6 @@
 //! Pressure guard and scale-driven pump tracking. Pressure samples can
 //! reduce the requested drive even with normal flow regulation suspended.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 use super::{
     Error, Model, Settings, coffee_pump_flow_model_effective_pressure_limit_mbar,
     coffee_pump_flow_model_estimated_opv_mbar, coffee_pump_flow_model_predict,
@@ -157,33 +158,15 @@ pub extern "C" fn coffee_pump_flow_handoff_observe(
     true
 }
 
-impl Settings {
-    pub(super) fn defaults(out: &mut MaybeUninit<Self>) -> &mut Self {
-        // Zero the C padding too, as in the wire-facing initializer.
-        let s = unsafe {
-            out.as_mut_ptr().write_bytes(0, 1);
-            out.assume_init_mut()
-        };
-        s.enabled = 1;
-        s.delay = 2750;
-        s.exponent = 1.7822627;
-        s.coefficient = 0.1591696;
-        s.rate = 0.1;
-        s.noise = 0.08;
-        s.window = 10;
-        s.max_pressure = 9000;
-        s.handoff_pressure = 4000;
-        s
-    }
-}
-
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_pump_flow_settings_default(out: Option<&mut MaybeUninit<Settings>>) {
     if let Some(out) = out {
-        Settings::defaults(out);
+        out.write(Settings::default());
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn coffee_pump_flow_settings_equal(
     a: Option<&Settings>,
@@ -198,10 +181,9 @@ impl Controller {
         self.reason = reason;
     }
     pub(super) fn initialize(&mut self) {
-        // The entire controller is numeric. Zero inactive fields and padding.
-        unsafe { core::ptr::write_bytes(self, 0, 1) };
+        self.clear_storage();
         self.ceiling = u8::MAX;
-        self.settings = *Settings::defaults(&mut MaybeUninit::uninit());
+        self.settings = Settings::default();
         self.status(DISABLED);
     }
 

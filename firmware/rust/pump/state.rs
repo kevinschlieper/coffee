@@ -153,7 +153,7 @@ impl State {
         self.selected_percent = DEFAULT;
         self.desired_percent = DEFAULT;
         self.desired_valid = 1;
-        self.flow_settings = *Settings::defaults(&mut MaybeUninit::uninit());
+        self.flow_settings = Settings::default();
         self.flow_enabled = self.flow_settings.enabled;
         self.flow_delay_ms = self.flow_settings.delay;
         self.flow.initialize();

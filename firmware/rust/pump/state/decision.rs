@@ -1,5 +1,6 @@
 //! Exclusive brew-task workspace. A pending fit belongs to its original
 //! shot, even across a rejected close and a later prepare.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 use super::*;
 use crate::{
     brew::profile::{
@@ -46,7 +47,7 @@ fn nearest(value: f32) -> u32 {
 }
 
 #[repr(C)]
-struct Result {
+pub(in crate::pump) struct Result {
     status: PumpDecision,
     debug: PumpDebug,
     trace: TraceEntry,
@@ -73,8 +74,7 @@ impl Result {
     }
 
     fn reset(&mut self) {
-        // Numeric fields only. Keep the 288-byte result in PSRAM.
-        unsafe { core::ptr::write_bytes(self, 0, 1) };
+        self.clear_storage();
         self.completed_revision = u32::MAX;
         self.pre_enabled = 1;
     }
