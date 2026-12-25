@@ -85,6 +85,7 @@ unsafe extern "C" fn coffee_commands_settled(mask: u8) -> bool {
     unsafe { locked(|state| state.settled(mask)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_command_pending(port: u8) -> u8 {
     unsafe { locked(|state| state.pending(usize::from(port))) }

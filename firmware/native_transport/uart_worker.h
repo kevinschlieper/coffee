@@ -123,8 +123,8 @@ void coffee_machine_boot(void);
 void coffee_uart_supervisor_task(void *arg);
 int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
                                uint32_t timeout_ms);
-void coffee_uart_lifecycle_locked(coffee_lifecycle_t *out);
 #ifndef ESP_PLATFORM
+void coffee_uart_lifecycle_locked(coffee_lifecycle_t *out);
 typedef int (*coffee_uart_supervisor_fn)(uint8_t, unsigned, uint32_t,
                                          const coffee_lifecycle_t *);
 void coffee_test_uart_supervisor(coffee_uart_supervisor_fn service);

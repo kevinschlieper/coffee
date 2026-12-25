@@ -1,7 +1,7 @@
 //! One UART service survives every VM. All access to its client occurs
 //! inside the UART state lock. No identity borrow survives a driver call.
 use crate::client::{Id, Session, session_id, workspace::Client};
-use core::{cell::UnsafeCell, mem::MaybeUninit};
+use core::cell::UnsafeCell;
 
 struct Shared(UnsafeCell<Client>);
 // SAFETY: the binding holds the UART state lock, including for reads.
@@ -48,6 +48,7 @@ unsafe extern "C" fn coffee_client_opened(session: &Session) {
     unsafe { locked(|client| client.opened(session)) }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_client_running() -> bool {
     unsafe { crate::transport::run_adapter::locked(|run| locked(|client| client.running(run))) }
@@ -63,9 +64,4 @@ pub(crate) unsafe fn admission_locked(port: u8, generation: &mut u32) -> u8 {
             crate::transport::submit::admission(live, run.worker(port))
         })
     }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_client_snapshot(out: &mut MaybeUninit<Id>) {
-    out.write(unsafe { locked(|client| client.snapshot()) });
 }

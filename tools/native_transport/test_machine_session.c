@@ -398,6 +398,12 @@ static void change_client(void) {
     profile_before_detach(first);
     assert(coffee_identity_matches_locked(first));
     assert(coffee_machine_detach());
+    coffee_lifecycle_t live;
+    char detached[65];
+    uint8_t queued[2];
+    coffee_uart_traffic_t counts;
+    assert(!coffee_client_snapshot(&live, &counts, queued, detached));
+    assert(!detached[0] && live.state == COFFEE_STATE_RUNNING && !queued[0] && !queued[1]);
     assert(!coffee_identity_matches_locked(first));
     assert(!active_run());
 #ifdef COFFEE_SHOT_REPLAY
@@ -425,6 +431,8 @@ static void change_client(void) {
 #endif
     // The new client may attach before the remaining stock bytes arrive.
     assert(coffee_machine_attach(second, profile) == MACHINE_ATTACHED);
+    assert(coffee_client_snapshot(&live, NULL, NULL, NULL));
+    assert(live.state == COFFEE_STATE_RUNNING && !detached[0]);
     profile_after_attach(second);
     assert(coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
     coffee_command_submitted(returning, true, &failed);
@@ -493,6 +501,13 @@ int main(void) {
     const uint32_t previous = receipt.id;
     assert(coffee_command_submit(0, bytes, 1, &receipt, coffee_uart_command_io) == COFFEE_ISSUE_ACCEPTED);
     assert(receipt.id && receipt.id != previous && receipt.error == COFFEE_ERR_BUSY);
+    coffee_lifecycle_t run_view;
+    coffee_uart_traffic_t counters;
+    uint8_t waiting[2];
+    char id[65];
+    assert(coffee_client_snapshot(&run_view, &counters, waiting, id));
+    assert(run_view.state == COFFEE_STATE_RUNNING && !strcmp(id, first));
+    assert(!waiting[0] && waiting[1] == COFFEE_ISSUE_LIMIT && !counters.worker_errors);
     assert(submissions == 3 && !coffee_commands_settled(3) && coffee_commands_settled(1));
     coffee_command_receipt_t failed;
     for (unsigned i = 0; i < COFFEE_ISSUE_LIMIT; ++i) {

@@ -1,7 +1,9 @@
 //! Snapshot values cross the binding. The worker borrows the live
 //! counters only while its platform holds the UART state lock.
 use crate::snapshots::UartTraffic;
-use core::{cell::UnsafeCell, mem::MaybeUninit};
+use core::cell::UnsafeCell;
+#[cfg(not(target_arch = "xtensa"))]
+use core::mem::MaybeUninit;
 struct Shared(UnsafeCell<UartTraffic>);
 // SAFETY: supervisor reset, both directions, and the binding all use
 // the same lock. No borrowed data crosses a lock release.
@@ -12,6 +14,7 @@ pub(super) unsafe fn locked<T>(apply: impl FnOnce(&mut UartTraffic) -> T) -> T {
     apply(unsafe { &mut *STATE.0.get() })
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_traffic_snapshot_locked(out: &mut MaybeUninit<UartTraffic>) {
     unsafe { locked(|state| state.snapshot(out)) }

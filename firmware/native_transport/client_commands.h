@@ -1,4 +1,6 @@
 #pragma once
+#include "transport_core.h"
+#include "coffee_profile_metrics.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -23,7 +25,11 @@ enum {
 machine_attach_result_t coffee_machine_attach(const char id[65], const char expected[65]);
 bool coffee_machine_detach(void);
 
-// Every coffee_client_* operation runs under the UART state lock.
+// A live query requests only the lifecycle and availability. All
+// supplied outputs come from one short Rust-owned UART state lock.
+bool coffee_client_snapshot(coffee_lifecycle_t *lifecycle,
+                            coffee_uart_traffic_t *traffic,
+                            uint8_t pending[2], char id[65]);
 #ifndef ESP_PLATFORM
 bool coffee_uart_commit_run(void);
 #endif
@@ -33,6 +39,5 @@ bool coffee_session_id_valid(const char session[64]);
 bool coffee_client_may_open(const char session[64], const char profile[65],
                             const char id[65], const char expected[65]);
 void coffee_client_opened(const char session[64]);
-#endif
 bool coffee_client_running(void);
-void coffee_client_snapshot(char id[65]);
+#endif

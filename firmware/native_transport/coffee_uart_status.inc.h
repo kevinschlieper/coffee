@@ -66,15 +66,19 @@ static mp_obj_t coffee_uart_rx_to_tx_histogram_dict(
 
 static mp_obj_t coffee_uart_status_dict(void) {
     coffee_lifecycle_t lifecycle;
-    mp_obj_t result = mp_obj_new_dict(0);
     uint32_t capture_dropped = 0;
     uint32_t capture_queued = 0;
     coffee_uart_traffic_t traffic;
-    uint32_t generated_pending_lcc = 0, generated_pending_gicar = 0;
-    uint32_t generated_pending_total = 0;
-    coffee_error_t last_error;
-    bool drained, completion_unknown, command_available;
+    uint8_t pending[2];
     char identity[65];
+    coffee_uart_storage_queue_snapshot(&capture_queued, NULL, &capture_dropped);
+    const bool command_available = coffee_client_snapshot(
+        &lifecycle, &traffic, pending, identity);
+    const coffee_state_t state = lifecycle.state;
+    const coffee_error_t last_error = lifecycle.last_error;
+    const bool drained = lifecycle.tx_drain_complete;
+    const bool completion_unknown = lifecycle.tx_wire_completion_unknown;
+    mp_obj_t result = mp_obj_new_dict(0);
 
 #if ( configUSE_TRACE_FACILITY == 1 ) && \
     ( configGENERATE_RUN_TIME_STATS == 1 )
@@ -82,21 +86,6 @@ static mp_obj_t coffee_uart_status_dict(void) {
 #else
     dict_store(result, MP_QSTR_runtime_profile_available, mp_const_false);
 #endif
-
-    coffee_uart_storage_queue_snapshot(&capture_queued, NULL, &capture_dropped);
-    state_lock();
-    coffee_uart_lifecycle_locked(&lifecycle);
-    coffee_uart_traffic_snapshot_locked(&traffic);
-    generated_pending_lcc = coffee_command_pending(COFFEE_DIR_LCC_TO_GICAR);
-    generated_pending_gicar = coffee_command_pending(COFFEE_DIR_GICAR_TO_LCC);
-    generated_pending_total = generated_pending_lcc + generated_pending_gicar;
-    coffee_client_snapshot(identity);
-    command_available = coffee_client_running();
-    state_unlock();
-    coffee_state_t state = lifecycle.state;
-    last_error = lifecycle.last_error;
-    drained = lifecycle.tx_drain_complete;
-    completion_unknown = lifecycle.tx_wire_completion_unknown;
 
     dict_store(result, MP_QSTR_state,
                mp_obj_new_str(state_name(state), strlen(state_name(state))));
@@ -140,11 +129,11 @@ static mp_obj_t coffee_uart_status_dict(void) {
     dict_store(result, MP_QSTR_generated_command_count,
                mp_obj_new_int_from_uint(traffic.generated_command_count));
     dict_store(result, MP_QSTR_generated_queue_pending_total,
-                     mp_obj_new_int_from_uint(generated_pending_total));
+                     mp_obj_new_int_from_uint(pending[0] + pending[1]));
     dict_store(result, MP_QSTR_generated_queue_pending_lcc_to_gicar,
-                     mp_obj_new_int_from_uint(generated_pending_lcc));
+                     mp_obj_new_int_from_uint(pending[COFFEE_DIR_LCC_TO_GICAR]));
     dict_store(result, MP_QSTR_generated_queue_pending_gicar_to_lcc,
-                     mp_obj_new_int_from_uint(generated_pending_gicar));
+                     mp_obj_new_int_from_uint(pending[COFFEE_DIR_GICAR_TO_LCC]));
     dict_store(result, MP_QSTR_generated_bytes_requested_lcc_to_gicar,
                mp_obj_new_int_from_uint(traffic.generated_bytes_requested[0]));
     dict_store(result, MP_QSTR_generated_bytes_requested_gicar_to_lcc,
@@ -189,10 +178,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(coffee_uart_status_obj, coffee_uart_status);
 
 static mp_obj_t coffee_uart_live_status(void) {
     coffee_lifecycle_t lifecycle;
-    state_lock();
-    coffee_uart_lifecycle_locked(&lifecycle);
-    bool command_available = coffee_client_running();
-    state_unlock();
+    const bool command_available = coffee_client_snapshot(&lifecycle, NULL, NULL, NULL);
     mp_obj_t result = mp_obj_new_dict(0);
     const char *state = state_name(lifecycle.state);
     dict_store(result, MP_QSTR_state,

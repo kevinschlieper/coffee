@@ -26,7 +26,38 @@ pub(super) fn publish(view: &super::lifecycle::Lifecycle) {
     }
 }
 
+// The live view only needs the lifecycle and availability. A full query
+// also detaches the identity, counters and queue depths at the same instant.
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_client_snapshot(
+    lifecycle: &mut core::mem::MaybeUninit<super::lifecycle::Lifecycle>,
+    traffic: Option<&mut core::mem::MaybeUninit<crate::snapshots::UartTraffic>>,
+    pending: Option<&mut core::mem::MaybeUninit<[u8; 2]>>,
+    identity: Option<&mut core::mem::MaybeUninit<crate::client::Id>>,
+) -> bool {
+    crate::client_adapter::workspace::with_run(|client, run| {
+        lifecycle.write(run.snapshot());
+        if let Some(out) = identity {
+            out.write(client.snapshot());
+        }
+        if let Some(out) = pending {
+            // SAFETY: with_run holds the same UART state lock used for
+            // both disjoint slots. Neither borrow crosses a driver call.
+            unsafe {
+                super::with_commands_locked(|ledger| {
+                    out.write([ledger.pending(0), ledger.pending(1)]);
+                })
+            };
+        }
+        if let Some(out) = traffic {
+            unsafe { traffic_adapter::locked(|counters| counters.snapshot(out)) };
+        }
+        client.running(run)
+    })
+}
+
+#[cfg(all(not(target_arch = "xtensa"), feature = "workspace-host"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_lifecycle_locked(
     out: &mut core::mem::MaybeUninit<super::lifecycle::Lifecycle>,
