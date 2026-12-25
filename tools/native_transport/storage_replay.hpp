@@ -63,7 +63,7 @@ static int esp_vfs_fat_sdspi_mount(const char *path, const sdmmc_host_t *host, s
         esp_vfs_fat_mount_config_t *options, sdmmc_card_t **out) {
     assert(!strcmp(path, "/sd") && host->max_freq_khz == 10000 &&
            !options->format_if_mount_failed && options->max_files == 8);
-    if (++mount_attempts == 1 && !cold_start) return ESP_FAIL;
+    if (++mount_attempts == 1 && !cold_start && !machine_storage) return ESP_FAIL;
     *out = &test_card;
     return ESP_OK;
 }

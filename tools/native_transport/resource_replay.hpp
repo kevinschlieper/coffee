@@ -187,6 +187,7 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *owner) {
         startup_events.capacity = 16;
         return &startup_events;
     }
+    if (kind == COFFEE_BOOT_JOBS && machine_storage) return sd_requests;
     if (kind == COFFEE_BOOT_CAPTURES) return &inputs;
     if (kind == COFFEE_BOOT_TELEMETRY) return calloc(1, coffee_telemetry_bytes());
     if (kind == COFFEE_BOOT_SHOTS) return &storage;
@@ -199,7 +200,11 @@ extern "C" void coffee_start_release(uint8_t kind, void *handle) {
     if (kind == COFFEE_BOOT_SHOTS) storage.json = nullptr;
     reserved[kind] = false;
 }
-extern "C" void coffee_start_bind(void *events, void *, void *, void *) {
+extern "C" void coffee_start_bind(void *events, void *jobs, void *, void *) {
+    if (machine_storage) {
+        assert(jobs == sd_requests && !s_shot_job_queue && !sd_pending);
+        s_shot_job_queue = sd_requests;
+    }
     assert(events == &startup_events && !s_shot_event_queue && !pool_blocks);
     s_shot_event_queue = &startup_events;
     portENTER_CRITICAL(&s_lock);
@@ -211,6 +216,7 @@ extern "C" void coffee_start_unbind() {
     assert(!pool_blocks && check_pool);
     check_pool = false;
     s_shot_event_queue = nullptr;
+    s_shot_job_queue = nullptr;
 }
 extern "C" bool coffee_start_storage(void *owner) {
     assert(owner == &storage && check_pool);

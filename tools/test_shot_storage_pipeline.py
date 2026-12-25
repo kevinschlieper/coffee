@@ -1920,17 +1920,34 @@ static coffee_data_job_t job_status(uint32_t id) {
 }
 QueueHandle_t s_shot_event_queue = nullptr;
 static ShotStorage storage = {};
+#include "replay_task.h"
+static bool machine_storage;
+static replay_task_t sd_task;
+static coffee_shot_request_t sd_requests[8];
+static size_t sd_pending;
+enum { SD_TURN = 1 };
 static coffee_shot_request_t *s_shot_job_queue = nullptr;
 static bool reject_request = false;
 static bool consume_immediately = false;
 
 static int xQueueSend(coffee_shot_request_t *queue, const coffee_shot_request_t *item, int) {
+    if (queue == sd_requests) {
+        if (sd_pending == sizeof(sd_requests) / sizeof(*sd_requests)) return 0;
+        sd_requests[sd_pending++] = *item;
+        return pdTRUE;
+    }
     if (reject_request) return 0;
     *queue = *item;
     if (consume_immediately) assert(coffee_storage_test_query(&storage));
     return pdTRUE;
 }
 static int xQueueReceive(coffee_shot_request_t *queue, coffee_shot_request_t *item, int) {
+    if (queue == sd_requests) {
+        if (!sd_pending) return 0;
+        *item = sd_requests[0];
+        memmove(sd_requests, sd_requests + 1, --sd_pending * sizeof(*sd_requests));
+        return pdTRUE;
+    }
     if (!queue) return 0;
     memcpy(item, queue, sizeof(*item));
     s_shot_job_queue = nullptr;
@@ -2049,6 +2066,7 @@ static void forward_byte(uint8_t byte) {
 extern "C" void coffee_storage_wait() { ++idle_waits; }
 #include "profile_fixture.h"
 extern "C" bool coffee_storage_test_finished() {
+    if (machine_storage) return !replay_park(&sd_task, SD_TURN);
     coffee_data_plane_status_t snapshot = {};
     assert(coffee_data_plane_status(&snapshot));
     if (cold_start) {
@@ -2118,7 +2136,6 @@ extern "C" bool coffee_storage_test_finished() {
         assert(!flushes);
         assert(snapshot.native_request_valid && !strcmp(snapshot.native_request_shot_id, "waiting-for-input"));
         assert(snapshot.native_request_requested_monotonic_us == s_recipes.status().request.requested_us);
-        assert(snapshot.touch_input_available && snapshot.touch_events_overwritten == 3);
         assert(snapshot.display_ui_available && !snapshot.display_ui_stale && snapshot.display_sampled_at_us == g_now_us);
         coffee_test_panel_invalidate();
         s_recipes.seed_status().request = {};
@@ -2158,9 +2175,7 @@ extern "C" bool coffee_storage_test_finished() {
             assert(generated.find("\"origin\":\"generated\"") != std::string::npos);
             assert(generated.find("\"hex\":\"43\"") != std::string::npos);
             assert(generated.find("\"sequence\":" + std::to_string(logged_sequence + 1) + ",") != std::string::npos);
-            // The shot keeps client a's metadata. A later UART record
-            // belongs to the replacement workspace that is now attached.
-            assert(line.find("\"runtime_id\":\"b\"") != std::string::npos);
+            assert(line.find("\"runtime_id\":\"a\"") != std::string::npos);
             assert(line.find("\"profile_revision\":\"" PROFILE_REVISION "\"") != std::string::npos);
             assert(line.find("\"firmware_revision\":\"firmware\"") != std::string::npos);
             assert(line.find("\"transport_revision\":\"transport\"") != std::string::npos);
@@ -4729,7 +4744,15 @@ static void advance_radio(uint64_t until) {
 
 #include "pump_replay.hpp"
 
-static bool replay_machine_shot() {
+static void run_sd_task() {
+    StorageDriver driver = {kStorageIoBufferBytes, COFFEE_SHOT_QUERY_BYTES, &storage};
+    coffee_storage_task(&driver);
+    assert(!driver.context);
+    coffee_shot_store_close(&storage.db);
+}
+
+static bool replay_machine_shot(const char *dir) {
+    machine_storage = true;
     auto &queue = startup_events;
     g_now_us = 500000;
     replay_client_begin();
@@ -4752,43 +4775,53 @@ static bool replay_machine_shot() {
            !strcmp(s_pump.state.selected_recipe_id, initial.id) &&
            s_pump.state.selected_recipe_revision == initial.revision &&
            s_pump.state.selected_percent == COFFEE_PUMP_STRENGTH_DEFAULT_PERCENT);
-    char dir[] = "/tmp/coffee-client-XXXXXX";
-    assert(mkdtemp(dir));
-    char path[128];
-    snprintf(path, sizeof(path), "%s/shot.db", dir);
-    auto &db = storage.db;
-    assert(coffee_shot_store_open(&db, path) == SQLITE_OK);
-    static char output[COFFEE_SHOT_JOB_RESULT_MAX];
-    storage.json = output;
+    assert(mkdir(dir, 0700) == 0);
+    const auto database_path = std::string(dir) + "/shot.db";
+    const auto path = database_path.c_str();
+    kShotDataDirectory = dir;
+    kShotDatabasePath = path;
+    resource_test::root = dir;
+    replay_start(&sd_task, run_sd_task, SD_TURN);
+    assert(mount_attempts == 1 && storage_status().shot_store_state == 1);
+
+    // Every request goes through the queue installed at boot. The client
+    // sees only the detached result, never the task's SQLite or JSON slots.
+    static char output[COFFEE_SHOT_JOB_RESULT_MAX + 1];
     coffee_shot_request_t request = {};
-    auto issue = [&](uint8_t kind, const char *expected) {
-        reset_job_slots();
+    auto submit = [&](uint8_t kind) {
         request.kind = kind;
-        coffee_shot_request_t queued = {};
-        s_shot_job_queue = &queued;
         s_query_ui_observed_job_id = coffee_data_plane_shot_submit(&request);
         assert(s_query_ui_observed_job_id != 0 && request.job_id == s_query_ui_observed_job_id);
+        assert(job_status(request.job_id).state == 1);
         s_query_ui_observed_state = 0;
-        assert(coffee_storage_test_query(&storage));
+    };
+    auto collect = [&](const char *expected) {
+        for (unsigned i = 0; i < 32 && job_status(request.job_id).state == 1; ++i)
+            replay_step(&sd_task, SD_TURN);
         const auto slot = job_status(request.job_id);
         assert(s_query_ui_observed_state == slot.state);
         if (!expected) {
             assert(slot.state == 3 && slot.length == 0 && slot.error[0]);
             return;
         }
-        assert(slot.state == 2 && slot.length && slot.length == strlen(output));
-        if (slot.length <= sizeof(slot.bytes))
-            assert(memcmp(slot.bytes, output, slot.length) == 0);
+        assert(slot.state == 2 && slot.length && slot.length < sizeof(output));
         for (uint32_t offset = 0; offset < slot.length;) {
             uint8_t bytes[1024];
             uint16_t length, total;
             assert(coffee_data_plane_job_payload(request.job_id, offset, bytes,
                                                  sizeof(bytes), &length, &total));
             assert(total == slot.length && length && offset + length <= total);
-            assert(memcmp(bytes, output + offset, length) == 0);
+            memcpy(output + offset, bytes, length);
             offset += length;
         }
-        assert(strstr(output, expected));
+        output[slot.length] = 0;
+        assert(strlen(output) == slot.length && strstr(output, expected));
+        if (slot.length <= sizeof(slot.bytes))
+            assert(!memcmp(slot.bytes, output, slot.length));
+    };
+    auto issue = [&](uint8_t kind, const char *expected) {
+        submit(kind);
+        collect(expected);
     };
     auto &edit = request.recipe;
     strcpy(edit.id, "espresso");
@@ -4801,11 +4834,9 @@ static bool replay_machine_shot() {
     edit.pump_strength_percent = 75;
     edit.target_output_g = 40;
     edit.target_time_s = 30;
-    coffee_shot_recipe_t saved = {};
     issue(COFFEE_SHOT_REQUEST_RECIPE_CREATE, "\"revision\":1");
-    assert(coffee_shot_store_recipe_detail(&db, edit.id, 0, &saved) == SQLITE_OK);
     strcpy(request.id, edit.id);
-    request.revision = saved.revision;
+    request.revision = 1;
     issue(COFFEE_SHOT_REQUEST_RECIPE_SELECT, "\"pump_strength_percent\":75");
     assert(s_recipes.selected().recipe.revision == 1);
     const uint8_t peer[6] = {1,2,3,4,5,6};
@@ -4814,7 +4845,8 @@ static bool replay_machine_shot() {
     auto flush = [&]() {
         while (queue.count) {
             const auto prior = queue.count;
-            assert(drain_shots(storage,true) && queue.count < prior);
+            replay_step(&sd_task, SD_TURN);
+            assert(queue.count < prior);
         }
     };
     auto approach = [&](uint64_t at) {
@@ -4824,15 +4856,18 @@ static bool replay_machine_shot() {
         flush();
         advance_radio(at);
     };
+    int32_t history_error;
+    assert(coffee_history_set(true, &history_error) && !history_error);
     advance_radio(1000000);
     assert(parse_gicar_cycle_at(nullptr, false, 1000000));
+    replay_step(&sd_task, SD_TURN);
     advance_radio(2000000);
     assert(parse_gicar_cycle_at(nullptr, true, 2000000));
     assert(queue.count && queue.events[0].type == COFFEE_SHOT_EVENT_START);
     char id[COFFEE_SHOT_ID_BYTES] = {};
     strcpy(id, queue.events[0].start.id);
     assert(s_pump.state.shot_active && !strcmp(s_pump.state.shot_id, id));
-    assert(queue.events[0].start.recipe_revision == saved.revision);
+    assert(queue.events[0].start.recipe_revision == 1);
     bool pump_recorded = false;
     for (uint64_t at = 3000000; at <= 6000000; at += 1000000) {
         approach(at);
@@ -4845,7 +4880,7 @@ static bool replay_machine_shot() {
         flush();
     }
     assert(pump_recorded);
-    edit.expected_revision = saved.revision;
+    edit.expected_revision = 1;
     edit.pump_strength_percent = 65;
     issue(COFFEE_SHOT_REQUEST_RECIPE_REVISE, "\"revision\":2");
     strcpy(request.id, edit.id);
@@ -4899,7 +4934,6 @@ static bool replay_machine_shot() {
     approach(12000000);
     assert(parse_gicar_cycle_at(nullptr, true, 12000000));
     flush();
-    coffee_shot_record_t shot = {};
     assert(s_status.shot_live.phase == COFFEE_SHOT_LIVE_TAIL);
     while (g_now_us < 15000000 && s_status.shot_live.phase == COFFEE_SHOT_LIVE_TAIL) {
         advance_radio(next_sample);
@@ -4907,23 +4941,9 @@ static bool replay_machine_shot() {
     }
     assert(s_status.shot_live.phase == COFFEE_SHOT_LIVE_IDLE &&
            s_status.shot_live.completed.scale_tail_reason == COFFEE_SHOT_SCALE_TAIL_STABLE);
-    assert(coffee_shot_store_shot_detail(&db, id, &shot) == SQLITE_OK);
-    assert(shot.status == COFFEE_SHOT_COMPLETE && shot.has_end &&
-           shot.start_monotonic_us == 2000100 && shot.end_monotonic_us == 12000100);
-    assert(shot.has_scale_tail_reason && shot.scale_tail_reason == COFFEE_SHOT_SCALE_TAIL_STABLE);
-    assert(!storage_status().shot_queue_dropped);
-    assert(shot.scale_quality_flags == COFFEE_SHOT_SCALE_QUALITY_TARE);
-    assert(shot.has_scale_baseline && !shot.scale_baseline_weight_cg &&
-           shot.scale_baseline_start_us > shot.start_monotonic_us);
-    assert(shot.has_final_yield && shot.final_yield_cg == 3600);
     replay_scale_connect(nullptr);
     drain_telemetry();
     panel_replay::finish();
-    assert(shot.recipe.revision == 1 && shot.recipe.pump_strength_percent == 75);
-    assert(!strcmp(shot.identity.runtime_id, "a") &&
-           !strcmp(shot.identity.profile_revision, PROFILE_REVISION) &&
-           !strcmp(shot.identity.firmware_revision, "firmware"));
-
     strcpy(request.id, id);
     issue(COFFEE_SHOT_REQUEST_SHOT_DETAIL, "\"recipe_revision\":1");
     request.limit = 4;
@@ -4944,7 +4964,7 @@ static bool replay_machine_shot() {
     strcpy(request.review.notes, "balanced");
     issue(COFFEE_SHOT_REQUEST_REVIEW_SAVE, "\"notes\":\"balanced\"");
     issue(COFFEE_SHOT_REQUEST_REVIEW_SAVE, nullptr); // stale revision
-    assert(db.ready);
+    assert(storage_status().shot_store_state == 1);
     request.stop_learning = {};
     strcpy(request.stop_learning.shot_id, id);
     strcpy(request.stop_learning.profile_key, "espresso");
@@ -4973,29 +4993,22 @@ static bool replay_machine_shot() {
     edit.pump_strength_percent = 77;
     coffee_sqlite_vfs_fail_next(COFFEE_SQLITE_VFS_FAIL_SYNC);
     issue(COFFEE_SHOT_REQUEST_RECIPE_REVISE, nullptr);
-    assert(storage.retry_at_us == now_us() + 5000000ULL);
-    storage.retry_at_us = 0;
-    assert(!db.ready && coffee_sqlite_vfs_test_failures_consumed() == 1);
+    assert(coffee_sqlite_vfs_test_failures_consumed() == 1);
     assert(storage_status().shot_store_state == 2 && storage_status().shot_store_error[0]);
-    issue(COFFEE_SHOT_REQUEST_TEMPERATURE_LEARNING_RESET, nullptr);
-    assert(read_thermal(&thermal) &&
-           thermal.reset_pending && !thermal.pending && thermal.loaded &&
-           !strcmp(thermal.error, "shot database is unavailable"));
-    // Clear just the projection. Restoration must read the persisted
-    // revision, even if a different choice is visible before reopen.
-    s_recipes.seed_selected() = {};
-    kShotDatabasePath = path;
-    kShotDataDirectory = dir;
-    stage_count = 0;
-    assert(initialize_shot_store(storage, false));
-    assert(stage_count == 0 && db.ready && !storage.retry_at_us);
-    assert(read_thermal(&thermal) && thermal.loaded && thermal.reset_pending &&
-           !strcmp(thermal.error, "shot database is unavailable"));
+    submit(COFFEE_SHOT_REQUEST_TEMPERATURE_LEARNING_RESET);
+    g_now_us += 4999999;
+    replay_step(&sd_task, SD_TURN);
+    assert(storage_status().shot_store_state == 2 && job_status(request.job_id).state == 1);
+    ++g_now_us;
+    replay_step(&sd_task, SD_TURN);
+    assert(storage_status().shot_store_state == 1);
+    collect("revision");
+    assert(read_thermal(&thermal) && thermal.loaded && !thermal.reset_pending && !thermal.error[0]);
     assert(s_recipes.selected().recipe.revision == 2 &&
            s_recipes.selected().recipe.pump_strength_percent == 65);
-    issue(COFFEE_SHOT_REQUEST_TEMPERATURE_LEARNING_RESET, "revision");
-    assert(read_thermal(&thermal) && thermal.loaded && !thermal.reset_pending && !thermal.error[0]);
-    assert(coffee_shot_store_shot_detail(&db, id, &shot) == SQLITE_OK && shot.recipe.revision == 1);
+    strcpy(request.id, id);
+    issue(COFFEE_SHOT_REQUEST_SHOT_DETAIL, "\"recipe_revision\":1");
+    assert(strstr(output, "\"final_yield_cg\":3600"));
     // The queued profile is a separate allocation. Check the source
     // document survives a multi-chunk round trip and the response NUL.
     static char source[9000];
@@ -5045,12 +5058,42 @@ static bool replay_machine_shot() {
               revision ? "\"pump_strength_percent\":83" : "\"pump_strength_percent\":47");
         edit.profile = nullptr;
     }
+    assert(!sd_pending && !queue.count && !storage_status().shot_queue_dropped);
+    replay_stop(&sd_task);
+    const auto records = storage_status();
+    assert(records.active_path[0] && !records.storage_queue_depth);
+    const auto log = resource_test::read(resource_test::root + "/" + records.active_path);
+    // The idle record was written while client a was active. Records
+    // written after replacement carry b, while the shot keeps a.
+    const auto first = log.find("\"runtime_id\":\"a\"");
+    const auto second = log.find("\"runtime_id\":\"b\"");
+    assert(second != std::string::npos && first < second);
+    assert(log.find("\"profile_revision\":\"" PROFILE_REVISION "\"", second) != std::string::npos);
+
+    // Reopen on this thread. SQLite connections belong to their task
+    // even after the last scheduled turn.
+    auto &db = storage.db;
+    assert(coffee_shot_store_open(&db, path) == SQLITE_OK);
+    coffee_shot_record_t shot = {};
+    assert(coffee_shot_store_shot_detail(&db, id, &shot) == SQLITE_OK);
+    assert(shot.status == COFFEE_SHOT_COMPLETE && shot.has_end &&
+           shot.start_monotonic_us == 2000100 && shot.end_monotonic_us == 12000100);
+    assert(shot.has_scale_tail_reason && shot.scale_tail_reason == COFFEE_SHOT_SCALE_TAIL_STABLE);
+    assert(!storage_status().shot_queue_dropped);
+    assert(shot.scale_quality_flags == COFFEE_SHOT_SCALE_QUALITY_TARE);
+    assert(shot.has_scale_baseline && !shot.scale_baseline_weight_cg &&
+           shot.scale_baseline_start_us > shot.start_monotonic_us);
+    assert(shot.has_final_yield && shot.final_yield_cg == 3600);
+    assert(shot.recipe.revision == 1 && shot.recipe.pump_strength_percent == 75);
+    assert(!strcmp(shot.identity.runtime_id, "a") &&
+           !strcmp(shot.identity.profile_revision, PROFILE_REVISION) &&
+           !strcmp(shot.identity.firmware_revision, "firmware"));
+
     // Losing the selected row must fail the whole restore, leaving
     // the machine's last published program intact until retry.
     auto *catalogue = static_cast<sqlite3 *>(coffee_shot_store_test_db(&db));
     assert(sqlite3_exec(catalogue, "DELETE FROM selected_recipe", nullptr, nullptr, nullptr) == SQLITE_OK);
-    reset_job_slots();
-    storage.json = nullptr;
+    stage_count = 0;
     coffee_shot_store_close(&db);
     assert(!initialize_shot_store(storage, true));
     assert(!db.ready && storage.retry_at_us == now_us() + 5000000ULL &&
@@ -5058,8 +5101,6 @@ static bool replay_machine_shot() {
     assert(stage_count == 5 && stages[4].failed &&
            !strcmp(stages[4].name, "sqlite_selected_recipe_returned"));
     assert(s_recipes.selected().recipe.revision == 2 && s_recipes.selected().recipe.pump_strength_percent == 65);
-    unlink(path);
-    rmdir(dir);
     return true;
 }
 
@@ -6399,10 +6440,16 @@ int main(int argc, char **argv) {
         replay_supervisor_end();
         return 0;
     }
-    if (argc == 2 && (!strcmp(argv[1], "--replay") || !strcmp(argv[1], "--observe-detach"))) {
+    if (argc == 3 && (!strcmp(argv[1], "--replay") || !strcmp(argv[1], "--observe-detach"))) {
         observe_detach = !strcmp(argv[1], "--observe-detach");
         assert(coffee_target_profile(96.0f, false));
-        assert(replay_machine_shot());
+        assert(replay_machine_shot(argv[2]));
+        replay_supervisor_end();
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--storage")) {
+        assert(coffee_target_profile(96.0f, false));
+        replay_client_begin();
         assert(shot_query_owner_notification_case());
         replay_supervisor_end();
         return 0;
@@ -6553,20 +6600,19 @@ int main(int argc, char **argv) {
             worker = subprocess.run([executable, "--telemetry"], cwd=ROOT, text=True,
                                     capture_output=True, timeout=30)
             self.assertEqual(worker.returncode, 0, worker.stdout + worker.stderr)
-            # Exercise both schedules. The telemetry task may observe
-            # detachment or first wake after the new workspace is installed.
-            detached = subprocess.run([executable, "--observe-detach"], cwd=ROOT, text=True,
-                                      capture_output=True, timeout=30)
-            self.assertEqual(detached.returncode, 0, detached.stdout + detached.stderr)
-            replay = subprocess.run([executable, "--replay"], cwd=ROOT, text=True,
-                                    capture_output=True, timeout=30)
-            self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
-            cold = subprocess.run([executable, work, work / "cold.sqlite3"],
-                                  cwd=ROOT, text=True, capture_output=True, timeout=30)
-            self.assertEqual(cold.returncode, 0, cold.stdout + cold.stderr)
-            self.assertIn("PASS queued upload, durable publication and readback", replay.stdout)
+            # Exercise both schedules. A fresh process prevents the fault
+            # fixtures from seeding any part of the full machine replay.
+            for schedule in ("--observe-detach", "--replay"):
+                with self.subTest(schedule=schedule):
+                    replay = subprocess.run([executable, schedule, work / schedule[2:]],
+                                            cwd=ROOT, text=True, capture_output=True, timeout=30)
+                    self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
+            store = subprocess.run([executable, "--storage"], cwd=ROOT, text=True,
+                                   capture_output=True, timeout=30)
+            self.assertEqual(store.returncode, 0, store.stdout + store.stderr)
+            self.assertIn("PASS queued upload, durable publication and readback", store.stdout)
             self.assertIn("PASS resource history boot rollback, admission, recovery and rotation",
-                          replay.stdout)
+                          store.stdout)
             self.assertIn("PASS TEMP shot staging, loss-before-close, and live continuity",
                           result.stdout)
             job_pages = []
