@@ -131,7 +131,7 @@ pub(super) fn published(generation: u32, count: u16) {
     locked(|state| state.ui.publish(generation, count, now));
 }
 
-#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub(crate) extern "C" fn coffee_data_plane_display_ui_error() {

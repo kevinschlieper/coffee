@@ -56,8 +56,11 @@ class EmbeddedReleaseTests(unittest.TestCase):
             build = root / "build"
             command = ["make", "-C", str(micropython / "ports" / "unix"),
                 "-j4", "BUILD=" + str(build), "VARIANT=standard",
+                # The shared display records include forward typedefs
+                # repeated in their C11 definitions.
+                "CFLAGS_EXTRA=-std=gnu11",
                 "USER_C_MODULES=" + str(root / "modules"),
-                "LDFLAGS_EXTRA=" + " ".join(rust_link_args(feature="scale-host", discard_unused=True)),
+                "LDFLAGS_EXTRA=" + " ".join(rust_link_args(feature="scale-host,screen-host,requests-host", discard_unused=True)),
                 "FROZEN_MANIFEST=" + str(manifest),
                 "MICROPY_PY_BTREE=0", "MICROPY_PY_FFI=0", "MICROPY_PY_SSL=0"]
             compiled = subprocess.run(command, capture_output=True, text=True,
@@ -73,6 +76,30 @@ class EmbeddedReleaseTests(unittest.TestCase):
 sys.path.insert(0, ".frozen")
 import coffee_release, release_assets
 import coffee_vm_test as native, gc
+# Release the parser and the GIL before boxing or raising, including
+# on semantic rejection after the full command list has been decoded.
+assert native.open_panel()
+frame = [["fillScreen", 4258], ("when", "brew", True),
+         ["drawString", "".join(("Pull", "ing")), 8, 24], ("endWhen",)]
+assert native.ui_validate(frame) and native.ui_publish(frame)
+frame[2][1] = "edited"
+gc.collect()
+assert native.panel_text() == "Pulling"
+for bad in (frame[1:], frame[:-1], [frame[0], ("when", "brew" + chr(0) + "tail", True),
+                                   frame[2], frame[3]]):
+    assert not native.ui_validate(bad)
+    try:
+        native.ui_publish(bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid layout accepted")
+    assert native.panel_text() == "Pulling"
+    assert native.ui_validate(frame)
+assert native.ui_publish(frame)
+frame.clear()
+gc.collect()
+assert native.panel_text() == "edited"
 # Confirm exact-width copies, including padding in a fixed native field.
 assert native.identity(False, "!~") == b"!~" + bytes(63)
 assert native.identity(True, "A9" * 32) == b"A9" * 32 + bytes(1)

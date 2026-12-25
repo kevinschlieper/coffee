@@ -1,6 +1,15 @@
 // Unix MicroPython fixture. Import the same functions as coffee_uart
 // and replace only the clock, locks, wake signal and radio event queue.
 #include "py/runtime.h"
+#include "py/objint.h"
+#include "py/objlist.h"
+#include "py/objtuple.h"
+#include "py/objstr.h"
+#include "py/mpthread.h"
+#include "ready_graph.h"
+#include "display_ui_contract.h"
+#include "coffee_vm_handoff.inc.h"
+#include "coffee_uart_layout.inc.h"
 #include "builtin_protocol.h"
 #include "bookoo_scale.h"
 #include <stdlib.h>
@@ -53,8 +62,44 @@ bool coffee_sensor_send_scale(const coffee_shot_scale_event_t *event, uint32_t *
 static mp_obj_t observed_peer(void) { return mp_obj_new_bytes(peer, sizeof(peer)); }
 static MP_DEFINE_CONST_FUN_OBJ_0(observed_peer_obj, observed_peer);
 
+// Only the platform mutex, clock and PSRAM allocator are substituted.
+// The parser and publication guard are the firmware owners.
+static bool display_lock;
+void *coffee_layout_allocate(size_t size) { return calloc(1, size); }
+bool coffee_layout_lock(void *mutex, bool wait) {
+    if (mutex != &display_lock || display_lock || slot || radio) abort();
+    if (coffee_test_vm_pending() != (uint32_t)wait) abort();
+    display_lock = true;
+    return true;
+}
+void coffee_layout_unlock(void *mutex) {
+    if (mutex != &display_lock || !display_lock || slot || radio) abort();
+    display_lock = false;
+}
+uint64_t coffee_slot_clock(void) { return 10000; }
+static mp_obj_t open_panel(void) {
+    coffee_test_install_ui(&display_lock);
+    return mp_obj_new_bool(coffee_layout_open());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(open_panel_obj, open_panel);
+
+static mp_obj_t panel_text(void) {
+    static coffee_display_layout_t snapshot;
+    if (coffee_test_vm_pending() || display_lock) abort();
+    if (!coffee_layout_snapshot(&snapshot) || snapshot.count != 4 ||
+        snapshot.commands[2].opcode != COFFEE_DISPLAY_UI_TEXT) return mp_const_none;
+    const char *text = snapshot.commands[2].payload.text;
+    return mp_obj_new_str(text, strlen(text));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(panel_text_obj, panel_text);
+
 static const mp_rom_map_elem_t functions[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_coffee_vm_test) },
+    { MP_ROM_QSTR(MP_QSTR_open_panel), MP_ROM_PTR(&open_panel_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ui_validate), MP_ROM_PTR(&coffee_uart_display_ui_validate_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ui_publish), MP_ROM_PTR(&coffee_uart_display_ui_publish_obj) },
+    { MP_ROM_QSTR(MP_QSTR_panel_text), MP_ROM_PTR(&panel_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ready_graph), MP_ROM_PTR(&coffee_uart_display_ready_graph_obj) },
     { MP_ROM_QSTR(MP_QSTR_identity), MP_ROM_PTR(&identity_obj) },
     { MP_ROM_QSTR(MP_QSTR_make), MP_ROM_PTR(&coffee_uart_protocol_make_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_validate), MP_ROM_PTR(&coffee_uart_protocol_validate_frame_obj) },
