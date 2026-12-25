@@ -5,7 +5,23 @@ use super::{
     projection_adapter,
 };
 use crate::snapshots::{DisplayLayout, DisplayProjection, DisplayScratch, UploadStatus};
-use core::mem::MaybeUninit;
+use core::{ffi::c_void, mem::MaybeUninit, ptr::NonNull};
+
+// M5 returns three disjoint regions. Consume the Rust allocation exactly
+// once. Borrow the Wi-Fi and canvas regions only between driver calls.
+#[repr(C)]
+#[derive(Default)]
+pub(super) struct Resources {
+    storage: Option<NonNull<Buffers>>,
+    network: Option<NonNull<c_void>>,
+    surface: Option<NonNull<canvas::Canvas<'static>>>,
+}
+
+impl Resources {
+    pub(super) fn has_storage(&self) -> bool {
+        self.storage.is_some()
+    }
+}
 
 pub(super) struct Buffers {
     pub(super) projection: DisplayProjection,
@@ -50,20 +66,17 @@ impl Panel<'_> {
         // only numeric storage and unions. Zero is also a valid false flag.
         // Consume the sole pointer before the next driver call. The display
         // task retains this allocation for the rest of its lifetime.
-        let storage = core::mem::take(&mut self.turn.storage);
-        let Some(buffers) = (unsafe { storage.cast::<Buffers>().as_mut() }) else {
+        let Some(mut slot) = self.turn.resources.storage.take() else {
             return;
         };
+        let buffers = unsafe { slot.as_mut() };
         model::initialize(&mut buffers.projection.model);
         let mut owner = Owner::default();
         while owner.cycle(self, buffers).is_some() {}
     }
 
     pub(super) fn refresh(&mut self, projection: &mut DisplayProjection) -> Option<()> {
-        let network = self.turn.network;
-        if network.is_null() {
-            return None;
-        }
+        let network = self.turn.resources.network?.as_ptr();
         // SAFETY: network is the driver's separate wifi_ap_record_t buffer.
         unsafe { projection_adapter::coffee_display_refresh(projection, network) };
         Some(())
@@ -72,7 +85,7 @@ impl Panel<'_> {
     pub(super) fn surface(&mut self) -> Option<&mut canvas::Canvas<'static>> {
         // SAFETY: Allocate supplies a surface over the task's private sprite.
         // This borrow ends before any operation on the driver.
-        unsafe { self.turn.surface.as_mut() }
+        Some(unsafe { self.turn.resources.surface.as_mut()?.as_mut() })
     }
 
     pub(super) fn capture(&mut self) -> Option<()> {

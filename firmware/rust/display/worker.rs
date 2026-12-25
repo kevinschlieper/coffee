@@ -83,9 +83,7 @@ struct Exchange {
     orientation: orientation::Turn,
     last_frame: u32,
     storage_size: u16,
-    storage: Context,
-    network: Context,
-    surface: *mut canvas::Canvas<'static>,
+    resources: buffers::Resources,
 }
 
 const _: () = assert!(
@@ -139,7 +137,7 @@ impl<'a> Panel<'a> {
             service,
             turn,
         };
-        let has_storage = !panel.turn.storage.is_null();
+        let has_storage = panel.turn.resources.has_storage();
         if has_storage {
             panel.perform(Allocate)?;
         }
