@@ -100,6 +100,16 @@ assert native.ui_publish(frame)
 frame.clear()
 gc.collect()
 assert native.panel_text() == "edited"
+# The chart spans several native batches. A partially absent channel
+# exercises the same time and sample window as panel rendering.
+series = [90 + (i & 3) for i in range(60)]
+landscape = native.ready_graph(series, [None, 0, 50], 93, 320, 240)
+assert len(landscape) > 32
+series.clear()
+gc.collect()
+assert landscape == native.ready_graph([90 + (i & 3) for i in range(60)],
+                                        [None, 0, 50], 93, 320, 240)
+assert native.ready_graph([91], [], 93, 240, 320)
 # Confirm exact-width copies, including padding in a fixed native field.
 assert native.identity(False, "!~") == b"!~" + bytes(63)
 assert native.identity(True, "A9" * 32) == b"A9" * 32 + bytes(1)

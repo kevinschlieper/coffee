@@ -4,6 +4,7 @@ mod admit_adapter;
 mod bindings;
 pub(crate) mod calendar;
 mod canvas;
+mod canvas_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 mod capture;
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]

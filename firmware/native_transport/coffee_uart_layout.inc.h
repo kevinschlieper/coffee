@@ -210,7 +210,7 @@ static mp_obj_t coffee_uart_display_ready_graph(size_t n_args, const mp_obj_t *a
     const double target = coffee_ready_number(args[2]);
     const coffee_chart_readings_t data = {
         target, 0, temperatures, heaters, NULL, NULL, (uint16_t)counts[0],
-        (uint16_t)counts[1], counts[0] || isfinite(target), counts[1] != 0};
+        (uint16_t)counts[1], false, false};
     coffee_chart_preview_t *batch = m_new(coffee_chart_preview_t, 1);
     batch->offset = 0;
     do {

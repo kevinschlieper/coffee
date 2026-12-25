@@ -162,7 +162,7 @@ impl Canvas<'_> {
     }
 
     #[inline(never)]
-    fn overlay(&mut self, status: &UploadStatus, view: View) {
+    pub(in crate::display) fn overlay(&mut self, status: &UploadStatus, view: View) {
         use Phase::*;
         let failed = view.phase == Failed;
         self.shape(Op::Clear, (0, 0), (0, 0), BACKGROUND);
@@ -225,13 +225,5 @@ impl Canvas<'_> {
             self.color(TEXT);
         }
         self.wrap(&mut line, 216, 12, 4);
-    }
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_test_overlay(canvas: &mut Canvas<'_>, status: &UploadStatus) {
-    if let Some(view) = status.view() {
-        canvas.overlay(status, view);
     }
 }

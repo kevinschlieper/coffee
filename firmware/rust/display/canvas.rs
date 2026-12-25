@@ -1,11 +1,10 @@
 //! Paint a detached frame on the panel. A paint operation borrows
 //! one fixed-width primitive. Editor previews use batches so a MicroPython
 //! allocation or exception can never unwind across a live Rust call.
+#![forbid(unsafe_code)]
+use super::canvas_adapter::Driver;
 use super::{admit::op, field as f, render::Pass, text::Buffer};
-use crate::{
-    Context,
-    snapshots::{Cursor, Frame, Goal, Model, UiPayload},
-};
+use crate::snapshots::{Cursor, Frame, Goal, Model, UiPayload};
 use core::mem::MaybeUninit;
 
 mod axes;
@@ -43,7 +42,7 @@ enum Op {
 
 #[derive(Clone, Copy)]
 #[repr(C)]
-struct Mark {
+pub(super) struct Mark {
     x: i16,
     y: i16,
     x2: i16,
@@ -64,17 +63,10 @@ struct Preview {
 
 #[repr(C)]
 pub struct Canvas<'a> {
-    pub(super) context: Context,
-    #[cfg(not(target_arch = "xtensa"))]
-    emit: Option<extern "C" fn(Context, &Mark, *const u8) -> i32>,
+    pub(super) driver: Driver,
     preview: Option<&'a mut Preview>,
     width: u16,
     height: u16,
-}
-
-#[cfg(target_arch = "xtensa")]
-unsafe extern "C" {
-    fn coffee_canvas_draw(context: Context, mark: &Mark, caption: *const u8) -> i32;
 }
 
 impl Canvas<'_> {
@@ -104,18 +96,7 @@ impl Canvas<'_> {
             batch.total += 1;
             return 0;
         }
-        let caption = caption.map_or(core::ptr::null(), |line| line.as_ptr());
-        #[cfg(not(target_arch = "xtensa"))]
-        {
-            self.emit
-                .map_or(0, |emit| emit(self.context, mark, caption))
-        }
-        #[cfg(target_arch = "xtensa")]
-        // SAFETY: the display owns the canvas for this call. The fixed
-        // M5 adapter consumes the mark immediately and retains no pointer.
-        unsafe {
-            coffee_canvas_draw(self.context, mark, caption)
-        }
+        self.driver.draw(mark, caption)
     }
 
     fn shape(&mut self, op: Op, from: (i32, i32), to: (i32, i32), color: u16) {
@@ -216,50 +197,38 @@ impl Chart {
     }
 }
 
-#[inline(never)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn coffee_display_paint(
-    canvas: &mut Canvas<'_>,
-    pass: Option<&Pass<'_>>,
-    cursor: Option<&Cursor>,
-    thermal: Option<&thermal::Readings<'_>>,
-) {
-    if !matches!((canvas.width, canvas.height), (320, 240) | (240, 320)) {
-        return;
+impl Canvas<'_> {
+    pub(super) fn begin(&mut self) -> bool {
+        if let Some(batch) = self.preview.as_mut() {
+            batch.total = 0;
+        }
+        matches!((self.width, self.height), (320, 240) | (240, 320))
     }
-    if let Some(batch) = canvas.preview.as_mut() {
-        batch.total = 0;
-    }
-    if let (Some(pass), Some(cursor)) = (pass, cursor) {
+
+    pub(super) fn paint(&mut self, pass: &Pass<'_>, cursor: &Cursor) {
         match cursor.command.opcode {
             op::TASK_GRAPH => {
                 if let Some(graph) = pass.graph {
-                    canvas.task_plot(&cursor.command, graph);
+                    self.task_plot(&cursor.command, graph);
                 }
             }
-            op::LIVE_GRAPH => canvas.shot(pass.frame, pass.goal),
+            op::LIVE_GRAPH => self.shot(pass.frame, pass.goal),
             op::PLAN => {
                 if let Some(page) = pass.plan {
-                    canvas.plan(pass.frame, page, cursor);
+                    self.plan(pass.frame, page, cursor);
                 }
             }
             op::STATISTICS => {
                 if let Some(stats) = pass.statistics {
                     if pass.frame.view == 0 {
-                        canvas.summary(stats);
+                        self.summary(stats);
                     } else {
-                        canvas.statistics(stats);
+                        self.statistics(stats);
                     }
                 }
             }
-            op::TEXT | op::TEXT_RIGHT => canvas.panel_text(pass.frame, cursor),
+            op::TEXT | op::TEXT_RIGHT => self.panel_text(pass.frame, cursor),
             _ => (),
-        }
-    } else if let Some(readings) = thermal {
-        // SAFETY: valid for the duration of this call, each non-null
-        // sample source covers its count (times covers the larger count).
-        unsafe {
-            canvas.rolling(readings);
         }
     }
 }

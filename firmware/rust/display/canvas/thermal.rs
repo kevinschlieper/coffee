@@ -5,18 +5,16 @@ use super::{
     *,
 };
 
-#[repr(C)]
-pub struct Readings<'a> {
-    target: f64,
-    now: u64,
-    temperatures: *const f64,
-    heaters: *const f64,
-    timestamps: *const u64,
-    windows: Option<&'a Model>,
-    temperature_count: u16,
-    heater_count: u16,
-    temperature_axis: bool,
-    heat_axis: bool,
+pub(in crate::display) struct Readings<'a> {
+    pub(in crate::display) target: f64,
+    pub(in crate::display) now: u64,
+    pub(in crate::display) temperatures: &'a [f64],
+    pub(in crate::display) heaters: &'a [f64],
+    pub(in crate::display) timestamps: &'a [u64],
+    pub(in crate::display) windows: Option<&'a Model>,
+    pub(in crate::display) count: usize,
+    pub(in crate::display) temperature_axis: bool,
+    pub(in crate::display) heat_axis: bool,
 }
 
 fn time(age: u64) -> u32 {
@@ -84,15 +82,23 @@ impl Canvas<'_> {
         }
     }
 
-    pub(super) unsafe fn rolling(&mut self, data: &Readings) {
+    #[inline(never)]
+    pub(in crate::display) fn rolling(&mut self, data: &Readings) {
         let mut chart = Chart::new(self, Mode::Rolling, 60000, 60000);
-        if data.heat_axis {
-            chart.left = if data.temperature_axis { 55 } else { 22 };
+        let (temperature, heat) = if self.preview.is_some() {
+            (
+                !data.temperatures.is_empty() || data.target.is_finite(),
+                !data.heaters.is_empty(),
+            )
+        } else {
+            (data.temperature_axis, data.heat_axis)
+        };
+        if heat {
+            chart.left = if temperature { 55 } else { 22 };
             chart.width = i32::from(self.width) - chart.left - 55;
             chart.axis = chart.left + chart.width + 8;
         }
-        // SAFETY: all borrowed inputs remain valid until the last trace.
-        let lanes = unsafe { Self::thermal(data) };
+        let lanes = Self::thermal(data);
         self.windows(&chart, data, false);
         if lanes.0.is_some() || lanes.1.is_some() {
             self.chart(&chart, lanes.0.as_ref(), lanes.1.as_ref(), None);
@@ -101,32 +107,12 @@ impl Canvas<'_> {
     }
 
     #[inline(never)]
-    unsafe fn thermal<'a>(data: &'a Readings) -> (Option<Lane<'a>>, Option<Lane<'a>>) {
+    fn thermal<'a>(data: &Readings<'a>) -> (Option<Lane<'a>>, Option<Lane<'a>>) {
         let target = data.target;
-        let n = usize::from(data.temperature_count.min(60));
-        let m = usize::from(data.heater_count.min(60));
-        let count = n.max(m);
-        // SAFETY: the C bridge lends at most one minute of samples from
-        // arrays that outlive this pass. Empty streams may be null.
-        let (values, heaters, times) = unsafe {
-            (
-                if data.temperatures.is_null() {
-                    &[][..]
-                } else {
-                    core::slice::from_raw_parts(data.temperatures, n)
-                },
-                if data.heaters.is_null() {
-                    &[][..]
-                } else {
-                    core::slice::from_raw_parts(data.heaters, m)
-                },
-                if data.timestamps.is_null() {
-                    &[][..]
-                } else {
-                    core::slice::from_raw_parts(data.timestamps, count)
-                },
-            )
-        };
+        let count = data.count;
+        let values = data.temperatures;
+        let heaters = data.heaters;
+        let times = data.timestamps;
         let times = if times.last().copied().unwrap_or(0) != 0 {
             times
         } else {
@@ -189,16 +175,19 @@ impl Canvas<'_> {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
-impl<'a> Readings<'a> {
+impl Canvas<'_> {
     #[inline(never)]
     pub(in crate::display) fn panel(
-        out: &mut MaybeUninit<Self>,
-        pass: &Pass<'a>,
+        &mut self,
+        pass: &Pass<'_>,
         machine: &crate::snapshots::MachineSnapshot,
         temperatures: &mut [f64; 60],
         heaters: &mut [f64; 60],
         windows: bool,
     ) {
+        if !self.begin() {
+            return;
+        }
         let temperature = pass.frame.graph_mask & 1 != 0;
         let heat = pass.frame.graph_mask & 2 != 0;
         let count = usize::from(machine.graph_count).min(temperatures.len());
@@ -216,19 +205,18 @@ impl<'a> Readings<'a> {
                 f64::NAN
             };
         }
-        out.write(Self {
+        self.rolling(&Readings {
             target: if temperature {
                 pass.frame.value[f::DISPLAY_TARGET]
             } else {
                 f64::NAN
             },
             now: machine.graph_head_us,
-            temperatures: temperatures.as_ptr(),
-            heaters: heaters.as_ptr(),
-            timestamps: machine.graph_timestamps_us.as_ptr(),
+            temperatures: &temperatures[..count],
+            heaters: &heaters[..count],
+            timestamps: &machine.graph_timestamps_us[..count],
             windows: windows.then_some(pass.model),
-            temperature_count: count as u16,
-            heater_count: count as u16,
+            count,
             temperature_axis: temperature,
             heat_axis: heat,
         });

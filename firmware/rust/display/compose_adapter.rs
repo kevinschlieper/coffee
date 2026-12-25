@@ -1,22 +1,18 @@
 //! Use the same detached layout for signature calculation and painting.
 //! The driver only receives synchronous drawing commands.
 use super::{
-    canvas::{Canvas, coffee_display_paint, thermal::Readings},
+    canvas::Canvas,
+    canvas_adapter::coffee_display_paint,
     render::{Action, Pass, coffee_display_next},
     text::Words,
 };
-use crate::{
-    Context,
-    snapshots::{
-        Cursor, DisplayProjection, DisplayScratch, Graph, MachineSnapshot, UiCommand, UiPayload,
-    },
+use crate::snapshots::{
+    Cursor, DisplayProjection, DisplayScratch, Graph, MachineSnapshot, UiCommand, UiPayload,
 };
-use core::mem::MaybeUninit;
 
 struct Job<'a, 'canvas> {
     pass: Pass<'a>,
     cursor: Cursor,
-    chart: MaybeUninit<Readings<'a>>,
     machine: &'a MachineSnapshot,
     temperatures: &'a mut [f64; 60],
     heaters: &'a mut [f64; 60],
@@ -26,7 +22,6 @@ struct Job<'a, 'canvas> {
 }
 
 unsafe extern "C" {
-    fn coffee_display_primitive(context: Context, command: &UiCommand);
     static coffee_firmware_version: core::ffi::c_char;
 }
 
@@ -89,7 +84,6 @@ pub(super) fn render(
     coffee_display_compose(&mut Job {
         pass,
         cursor: Cursor::EMPTY,
-        chart: MaybeUninit::uninit(),
         machine: &state.machine,
         temperatures: &mut scratch.temperatures,
         heaters: &mut scratch.heaters,
@@ -121,8 +115,7 @@ fn coffee_display_compose(job: &mut Job<'_, '_>) -> u64 {
                     // only, without modifying the retained layout signature.
                     canvas.stale_marker(&mut job.cursor.command);
                 }
-                // SAFETY: the panel consumes the command synchronously.
-                unsafe { coffee_display_primitive(canvas.context, &job.cursor.command) };
+                canvas.driver.primitive(&job.cursor.command);
                 if last {
                     return job.cursor.signature;
                 }
@@ -132,19 +125,13 @@ fn coffee_display_compose(job: &mut Job<'_, '_>) -> u64 {
                 unsafe { coffee_display_paint(canvas, Some(&job.pass), Some(&job.cursor), None) };
             }
             (Action::Chart | Action::ChartWithWindows, Some(canvas)) => {
-                Readings::panel(
-                    &mut job.chart,
+                canvas.panel(
                     &job.pass,
                     job.machine,
                     job.temperatures,
                     job.heaters,
                     matches!(action, Action::ChartWithWindows),
                 );
-                // SAFETY: the chart borrows the initialized sample prefixes
-                // and timestamp array until paint returns, before reuse.
-                unsafe {
-                    coffee_display_paint(canvas, None, None, Some(job.chart.assume_init_ref()))
-                };
             }
         }
     }
