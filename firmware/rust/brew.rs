@@ -17,8 +17,6 @@ pub(crate) mod stop;
 ))]
 pub(crate) use observation_adapter::coffee_observation_changed as observation_changed;
 pub(crate) mod observations;
-#[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
-mod owner;
 #[cfg(any(
     target_arch = "xtensa",
     feature = "machine-host",
@@ -29,10 +27,12 @@ mod publication;
 mod recipe_adapter;
 pub(crate) mod recipes;
 
-#[cfg(any(target_arch = "xtensa", feature = "brew-host", feature = "pump-host"))]
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+type Scratch = crate::pump::state::decision::Workspace;
+
+#[cfg(all(feature = "brew-host", not(feature = "machine-host")))]
 struct Scratch {
-    workspace: core::ptr::NonNull<crate::pump::state::decision::Workspace>,
-    #[cfg(not(any(target_arch = "xtensa", feature = "pump-host")))]
+    workspace: core::ptr::NonNull<core::ffi::c_void>,
     simulated: snapshots::PumpDecision,
 }
 pub(crate) mod preinfusion;

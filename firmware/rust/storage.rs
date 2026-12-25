@@ -89,6 +89,8 @@ mod request;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 mod request_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+pub(crate) const JOB_BYTES: usize = size_of::<request_adapter::Request>();
+#[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 mod resource_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) mod resources;

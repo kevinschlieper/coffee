@@ -166,7 +166,7 @@ extern "C" void coffee_display_capture_unlock(void *mutex) {
     assert(mutex == &capture_mutex && capture_held);
     capture_held = false;
 }
-extern "C" void *coffee_start_reserve(uint8_t kind, void *owner) {
+extern "C" void *coffee_start_reserve(uint8_t kind, void *owner, size_t bytes) {
     assert(kind < sizeof(reserved) && !reserved[kind]);
     if (kind == COFFEE_BOOT_JSON) {
         assert(owner == &storage);
@@ -183,9 +183,12 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *owner) {
     if (kind == COFFEE_BOOT_LOGS) return &queued;
     if (kind == COFFEE_BOOT_JOBS) return sd_requests;
     if (kind == COFFEE_BOOT_CAPTURES) return &inputs;
-    if (kind == COFFEE_BOOT_TELEMETRY) return calloc(1, coffee_telemetry_bytes());
+    if (kind == COFFEE_BOOT_TELEMETRY) return calloc(1, bytes);
     if (kind == COFFEE_BOOT_SHOTS) return &storage;
-    if (kind == COFFEE_BOOT_BREW) return s_brew_pump_decision;
+    if (kind == COFFEE_BOOT_BREW) {
+        assert(bytes == sizeof(*s_brew_pump_decision));
+        return s_brew_pump_decision;
+    }
     return &reserved[kind];
 }
 extern "C" void coffee_start_release(uint8_t kind, void *handle) {

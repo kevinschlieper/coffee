@@ -41,11 +41,26 @@ pub(super) fn started() {
     crate::startup::started();
 }
 
-// Exactly one brew task can consume the PSRAM scratch, even if a workspace
-// is replaced between publication and the first task turn.
+// The successful claimant consumes the boot-lifetime PSRAM allocation.
+// Reattaching the VM cannot create a second workspace or borrow it.
+pub(crate) fn take_brew() -> Option<&'static mut crate::pump::state::decision::Workspace> {
+    let token = BREW_WORKSPACE.swap(ptr::null_mut(), Ordering::AcqRel);
+    // SAFETY: the allocator supplies a fresh, aligned, zero-filled block
+    // of exactly this size. Every field admits zero. Publication disarmed
+    // the destructor, and the atomic swap grants the only mutable borrow.
+    let workspace = unsafe {
+        token
+            .cast::<crate::pump::state::decision::Workspace>()
+            .as_mut()?
+    };
+    workspace.initialize();
+    Some(workspace)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_boot_take_brew() -> *mut c_void {
-    BREW_WORKSPACE.swap(ptr::null_mut(), Ordering::AcqRel)
+    take_brew().map_or(ptr::null_mut(), |w| ptr::from_mut(w).cast())
 }
 
 #[repr(C)]
@@ -63,7 +78,7 @@ unsafe extern "C" {
     fn coffee_slot_lock(enter: bool);
     fn coffee_start_capture_lock() -> Option<Handle>;
     fn coffee_start_ui_lock() -> Option<Handle>;
-    fn coffee_start_reserve(resource: u8, input: Option<Handle>) -> Option<Handle>;
+    fn coffee_start_reserve(resource: u8, input: Option<Handle>, bytes: usize) -> Option<Handle>;
     fn coffee_start_release(resource: u8, token: Handle);
     safe fn coffee_slot_clock() -> u64;
     safe fn coffee_start_storage() -> bool;
@@ -245,7 +260,18 @@ impl<const KIND: u8> Reservation<KIND> {
         let before = sample();
         // SAFETY: callers pair the static control block with its own item
         // array. Other constructors take no input and return a fresh token.
-        match unsafe { coffee_start_reserve(KIND, input) } {
+        let bytes = match KIND {
+            BREW => size_of::<crate::pump::state::decision::Workspace>(),
+            TELEMETRY => crate::recorder::mail_adapter::coffee_telemetry_bytes(),
+            CAPTURE_ITEMS | CAPTURES => {
+                crate::recorder::mail_adapter::coffee_telemetry_item_bytes()
+            }
+            EVENT_ITEMS | EVENTS => size_of::<crate::snapshots::ShotEvent>(),
+            JOB_ITEMS | JOBS => crate::storage::JOB_BYTES,
+            LOGS => size_of::<crate::snapshots::LogRequest>(),
+            _ => 0,
+        };
+        match unsafe { coffee_start_reserve(KIND, input, bytes) } {
             Some(handle) => Some(Self(handle)),
             None => {
                 failure(name, before);
@@ -349,7 +375,7 @@ impl Storage {
         let before = sample();
         // SAFETY: JSON is an owned suballocation of this exact storage
         // block. Its destructor releases both allocations on rollback.
-        if unsafe { coffee_start_reserve(JSON, Some(storage.0)) }.is_none() {
+        if unsafe { coffee_start_reserve(JSON, Some(storage.0), 0) }.is_none() {
             failure(name, before);
             return None;
         }

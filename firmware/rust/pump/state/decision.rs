@@ -153,6 +153,8 @@ struct Runtime {
 }
 
 const _: () = {
+    assert!(align_of::<Workspace>() <= 8);
+    #[cfg(not(target_arch = "xtensa"))]
     assert!(size_of::<Workspace>() == 8776);
     assert!(core::mem::offset_of!(Workspace, pending) == 288);
     assert!(core::mem::offset_of!(Workspace, runtime) == 752);
@@ -268,6 +270,23 @@ impl Workspace {
 #[cfg(not(target_arch = "xtensa"))]
 mod host {
     use super::*;
+    #[cfg(feature = "pump-host")]
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_data_plane_brew_pump_decision_step(
+        scratch: Option<&mut Workspace>,
+        input: Option<&Snapshot>,
+        out: Option<&mut PumpDecision>,
+    ) -> bool {
+        let (Some(scratch), Some(input), Some(out)) = (scratch, input, out) else {
+            return false;
+        };
+        let Some(status) = scratch.step(input) else {
+            return false;
+        };
+        *out = *status;
+        true
+    }
+
     #[unsafe(no_mangle)]
     extern "C" fn coffee_pump_prepare(
         w: &mut Workspace,

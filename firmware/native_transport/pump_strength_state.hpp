@@ -1,6 +1,8 @@
 #ifndef COFFEE_PUMP_STRENGTH_STATE_H
 #define COFFEE_PUMP_STRENGTH_STATE_H
 
+// Host replay inspects the individual phases of the Rust owner.
+#ifndef ESP_PLATFORM
 #include "coffee_text.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -12,14 +14,6 @@
 #include "pump_strength_status.h"
 #include "pump_flow_controller.hpp"
 
-#ifdef ESP_PLATFORM
-struct alignas(8) coffee_pump_strength_state_t {
-    uint8_t bytes[536];
-    coffee_pump_strength_state_t() = default;
-    coffee_pump_strength_state_t(const coffee_pump_strength_state_t &) = delete;
-    coffee_pump_strength_state_t &operator=(const coffee_pump_strength_state_t &) = delete;
-};
-#else
 #include "preinfusion_controller.hpp"
 // The host comparison harness also inspects the legacy field layout.
 typedef struct {
@@ -80,7 +74,6 @@ typedef struct {
 static_assert(sizeof(coffee_pump_strength_state_t) == 536 &&
               offsetof(coffee_pump_strength_state_t, flow) == 104 &&
               offsetof(coffee_pump_strength_state_t, shot_id) == 434, "Pump publication layout");
-#endif
 
 static inline void coffee_pump_strength_next_generation(uint32_t *generation) {
     if (generation == nullptr) return;
@@ -103,14 +96,12 @@ extern "C" {
 void coffee_pump_view(const coffee_pump_strength_state_t *, coffee_drive_view_t *,
     char * = nullptr, coffee_shot_preinfusion_t * = nullptr,
     coffee_drive_inlet_t * = nullptr, coffee_pump_flow_settings_t * = nullptr);
-#ifndef ESP_PLATFORM
 void coffee_pump_initialize(coffee_pump_strength_state_t *);
 bool coffee_pump_apply(coffee_pump_strength_state_t *, uint8_t,
     const coffee_drive_request_t *, const coffee_pump_flow_settings_t * = nullptr,
     const coffee_pump_flow_learning_state_t * = nullptr, coffee_drive_effects_t * = nullptr);
 int32_t coffee_pump_receipt(coffee_pump_strength_state_t *, uint8_t,
                             coffee_pump_turn_t *, bool idle = false);
-#endif
 }
 
 static inline coffee_drive_view_t pump_view(const coffee_pump_strength_state_t &state,
@@ -125,7 +116,6 @@ static inline bool pump_drive_id(char *out, const char *id) {
     return id == nullptr || !*id || coffee_pump_strength_copy_id(out, id);
 }
 
-#ifndef ESP_PLATFORM
 static inline void coffee_pump_strength_init(
     coffee_pump_strength_state_t *state) {
     if (state) coffee_pump_initialize(state);
@@ -355,16 +345,12 @@ static inline bool coffee_pump_strength_flow_configure(
     return coffee_pump_strength_flow_configure_settings(
         state, &settings, expected_revision);
 }
-#endif
 
 extern "C" {
-#ifndef ESP_PLATFORM
 bool coffee_identity_bind_locked(const char *runtime,
     const char *profile, const char *firmware, const char *transport);
-#endif
 }
 
-#ifndef ESP_PLATFORM
 struct alignas(8) PumpOwner {
     // Native comparisons can seed specific receipts without a physical pump.
     coffee_pump_strength_state_t state = {};

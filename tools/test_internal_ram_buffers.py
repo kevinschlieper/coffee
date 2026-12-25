@@ -536,7 +536,7 @@ int main() {
     assert(ring_calls == 1 && started == 1 && layouts == 1);
 #endif
     auto *brew = static_cast<BrewPumpDecisionScratch *>(coffee_boot_take_brew());
-    assert(brew && !coffee_boot_take_brew());
+    assert(brew && allocations.at(brew) == sizeof(*brew) && !coffee_boot_take_brew());
     assert(queues[0]->length == 128 && queues[0]->size == coffee_telemetry_item_bytes());
     assert(queues[1]->length == 128 && queues[1]->size == sizeof(coffee_shot_event_t));
     assert(queues[2]->length == 8 && queues[2]->size == sizeof(coffee_shot_request_t));
@@ -556,7 +556,7 @@ int main() {
         if (items) heap_caps_free(items);
     }
     coffee_start_release(COFFEE_BOOT_TELEMETRY, reader);
-    boot_release<BrewPumpDecisionScratch>(brew);
+    coffee_start_release(COFFEE_BOOT_BREW, brew);
     heap_caps_free(storage->json);
     boot_release<ShotStorage>(storage);
     assert(allocations.empty() && live_queues == 0);

@@ -1,5 +1,5 @@
 // The Rust owner selects an allocation and retains its token. Only item
-// arrays use PSRAM. FreeRTOS can access the control blocks with the flash
+// arrays and Rust task workspaces use PSRAM. FreeRTOS can access the control blocks with the flash
 // cache disabled, so they live in internal RAM for the entire boot.
 DRAM_ATTR StaticQueue_t telemetry_control = {};
 DRAM_ATTR StaticQueue_t event_control = {};
@@ -17,27 +17,27 @@ static void boot_release(void *p) {
     heap_caps_free(p);
 }
 
-extern "C" void *coffee_start_reserve(uint8_t kind, void *input) {
+extern "C" void *coffee_start_reserve(uint8_t kind, void *input, size_t bytes) {
     constexpr auto caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     auto *items = static_cast<uint8_t *>(input);
     switch (kind) {
     case COFFEE_BOOT_CAPTURE_ITEMS:
-        return heap_caps_malloc(kCaptureQueueDepth * coffee_telemetry_item_bytes(), caps);
+        return heap_caps_malloc(kCaptureQueueDepth * bytes, caps);
     case COFFEE_BOOT_CAPTURES:
-        return xQueueCreateStatic(kCaptureQueueDepth, coffee_telemetry_item_bytes(),
+        return xQueueCreateStatic(kCaptureQueueDepth, bytes,
                                   items, &telemetry_control);
     case COFFEE_BOOT_EVENT_ITEMS:
-        return heap_caps_malloc(kShotEventQueueDepth * sizeof(coffee_shot_event_t), caps);
+        return heap_caps_malloc(kShotEventQueueDepth * bytes, caps);
     case COFFEE_BOOT_EVENTS:
-        return xQueueCreateStatic(kShotEventQueueDepth, sizeof(coffee_shot_event_t),
+        return xQueueCreateStatic(kShotEventQueueDepth, bytes,
                                   items, &event_control);
     case COFFEE_BOOT_JOB_ITEMS:
-        return heap_caps_malloc(kShotJobQueueDepth * sizeof(coffee_shot_request_t), caps);
+        return heap_caps_malloc(kShotJobQueueDepth * bytes, caps);
     case COFFEE_BOOT_JOBS:
-        return xQueueCreateStatic(kShotJobQueueDepth, sizeof(coffee_shot_request_t),
+        return xQueueCreateStatic(kShotJobQueueDepth, bytes,
                                   items, &job_control);
     case COFFEE_BOOT_LOGS:
-        return xQueueCreate(kLogRequestQueueDepth, sizeof(coffee_log_request_t));
+        return xQueueCreate(kLogRequestQueueDepth, bytes);
     case COFFEE_BOOT_OTA:
         return xQueueCreate(kOtaQueueDepth, sizeof(OtaCommand));
     case COFFEE_BOOT_SHOTS:
@@ -48,9 +48,8 @@ extern "C" void *coffee_start_reserve(uint8_t kind, void *input) {
         return shots->json;
     }
     case COFFEE_BOOT_BREW:
-        return boot_construct<BrewPumpDecisionScratch>();
     case COFFEE_BOOT_TELEMETRY:
-        return heap_caps_calloc(1, coffee_telemetry_bytes(), caps);
+        return heap_caps_calloc(1, bytes, caps);
     default:
         return nullptr;
     }
@@ -77,8 +76,6 @@ extern "C" void coffee_start_release(uint8_t kind, void *token) {
         break;
     }
     case COFFEE_BOOT_BREW:
-        boot_release<BrewPumpDecisionScratch>(token);
-        break;
     case COFFEE_BOOT_TELEMETRY:
         heap_caps_free(token);
         break;

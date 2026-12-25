@@ -44,8 +44,8 @@ pub(crate) fn depth() -> i32 {
     queue().map_or(-1, |q| unsafe { coffee_telemetry_depth(q) as i32 })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn coffee_telemetry_item_bytes() -> usize {
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
+pub(crate) extern "C" fn coffee_telemetry_item_bytes() -> usize {
     size_of::<Item>()
 }
 
@@ -112,8 +112,8 @@ mod task {
     }
     const _: () = assert!(align_of::<Task>() <= 8);
 
-    #[unsafe(no_mangle)]
-    extern "C" fn coffee_telemetry_bytes() -> usize {
+    #[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
+    pub(crate) extern "C" fn coffee_telemetry_bytes() -> usize {
         size_of::<Task>()
     }
 
@@ -139,6 +139,6 @@ mod task {
     }
 }
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(crate) use task::{gate, wait};
+pub(crate) use task::{coffee_telemetry_bytes, gate, wait};
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) use task::{milestone, receive};

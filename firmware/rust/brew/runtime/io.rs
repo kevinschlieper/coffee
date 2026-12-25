@@ -50,7 +50,9 @@ unsafe extern "C" {
         limit: u8,
         batch: Option<&mut MaybeUninit<Batch>>,
     ) -> bool;
-    fn coffee_brew_take(uptime: &mut u32) -> *mut c_void;
+    safe fn coffee_brew_wake_tick() -> u32;
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+    fn coffee_boot_take_brew() -> *mut c_void;
     fn coffee_brew_wait(uptime: &mut u32) -> bool;
 }
 #[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
@@ -156,7 +158,7 @@ unsafe extern "C" {
         generation: u32,
         epoch: u32,
     ) -> bool;
-    #[cfg(not(any(target_arch = "xtensa", feature = "pump-host")))]
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     fn coffee_data_plane_brew_pump_decision_step(
         scratch: *mut c_void,
         input: &Snapshot,
@@ -168,7 +170,7 @@ pub(super) fn brew_pump_decision_step<'a>(
     scratch: &'a mut Scratch,
     input: &Snapshot,
 ) -> Option<&'a PumpDecision> {
-    #[cfg(not(any(target_arch = "xtensa", feature = "pump-host")))]
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     {
         scratch.simulated = PumpDecision::EMPTY;
         let ok = unsafe {
@@ -180,8 +182,8 @@ pub(super) fn brew_pump_decision_step<'a>(
         };
         ok.then_some(&scratch.simulated)
     }
-    #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
-    super::super::owner::step(scratch, input)
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    scratch.step(input)
 }
 
 pub(super) use super::mail_adapter::{
@@ -252,22 +254,29 @@ pub unsafe extern "C" fn coffee_brew_task(events: *mut c_void) {
     }
     let task = unsafe { &mut *TASK.0.get() };
     task.work.events = Events(NonNull::new(events.cast()));
-    let mut wake = 0;
-    let Some(token) = NonNull::new(unsafe { coffee_brew_take(&mut wake) }) else {
-        return;
+    let mut wake = coffee_brew_wake_tick();
+    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+    let scratch = {
+        let Some(workspace) = crate::boot_adapter::take_brew() else {
+            ACTIVE.store(false, Ordering::Release);
+            return;
+        };
+        task.runtime.initialize("awaiting_configuration");
+        workspace
     };
-    let mut scratch = Scratch {
-        workspace: token.cast(),
-        #[cfg(not(any(target_arch = "xtensa", feature = "pump-host")))]
+    #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+    let scratch = &mut Scratch {
+        workspace: match NonNull::new(unsafe { coffee_boot_take_brew() }) {
+            Some(handle) => handle,
+            None => {
+                ACTIVE.store(false, Ordering::Release);
+                return;
+            }
+        },
         simulated: PumpDecision::EMPTY,
     };
-    #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-    {
-        unsafe { scratch.workspace.as_mut() }.initialize();
-        task.runtime.initialize("awaiting_configuration");
-    }
     loop {
-        task.runtime.turn(&mut task.work, &mut scratch);
+        task.runtime.turn(&mut task.work, scratch);
         if !unsafe { coffee_brew_wait(&mut wake) } {
             break;
         }

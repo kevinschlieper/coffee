@@ -3,8 +3,10 @@
 
 // Only Rust knows the queue representation and the PSRAM owner layout.
 #include <stddef.h>
+#ifndef ESP_PLATFORM
 extern "C" size_t coffee_telemetry_item_bytes();
 extern "C" size_t coffee_telemetry_bytes();
+#endif
 extern "C" void coffee_telemetry_task(void *context);
 
 // Only the two immutable buffer sizes cross the task entry boundary.

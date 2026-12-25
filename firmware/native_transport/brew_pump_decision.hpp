@@ -1,19 +1,12 @@
 #ifndef COFFEE_BREW_PUMP_DECISION_HPP
 #define COFFEE_BREW_PUMP_DECISION_HPP
 
+#ifndef ESP_PLATFORM
 #include "data_plane.h"
 #include "pump_strength_state.hpp"
 #include "brew_profile.hpp"
 #include "brew_owner.h"
 
-#ifdef ESP_PLATFORM
-struct alignas(8) BrewPumpDecisionScratch {
-    uint8_t bytes[8776];
-    BrewPumpDecisionScratch() = default;
-    BrewPumpDecisionScratch(const BrewPumpDecisionScratch &) = delete;
-    BrewPumpDecisionScratch &operator=(const BrewPumpDecisionScratch &) = delete;
-};
-#else
 // The host replay and differential witnesses can inspect individual phases.
 struct BrewPumpDecisionResult {
     coffee_brew_pump_decision_status_t status = {};

@@ -29,9 +29,8 @@ static portMUX_TYPE s_identity_mux = portMUX_INITIALIZER_UNLOCKED;
 void coffee_mail_enter(void) { portENTER_CRITICAL(&s_identity_mux); }
 void coffee_mail_leave(void) { portEXIT_CRITICAL(&s_identity_mux); }
 
-void *coffee_brew_take(TickType_t *wake) {
-    *wake = xTaskGetTickCount();
-    return coffee_boot_take_brew();
+TickType_t coffee_brew_wake_tick(void) {
+    return xTaskGetTickCount();
 }
 
 uint64_t coffee_brew_tick(void) {
