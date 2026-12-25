@@ -3,6 +3,11 @@
 
 // The fake device responds on the wire. The real worker takes a target,
 // waits for the ACK, accounts for its generation and chooses the next SET.
+static coffee_pump_strength_status_t replay_pump() {
+    coffee_pump_strength_status_t state = {};
+    assert(coffee_data_plane_pump_strength_status(&state));
+    return state;
+}
 namespace replay_dimmer {
 static const char *shot;
 static unsigned writes;
@@ -29,9 +34,10 @@ static int32_t serial(uint8_t op, const uint8_t *bytes, uint32_t arg) {
             if (writes++ == 0) {
                 assert(level == 75);
             } else {
-                assert(level == 56 && s_pump.state.acknowledged_valid &&
-                       s_pump.state.acknowledged_percent == 75 &&
-                       s_pump.state.desired_generation == replacement);
+                const auto pending = replay_pump();
+                assert(level == 56 && pending.acknowledged_valid &&
+                       pending.acknowledged_percent == 75 &&
+                       pending.desired_generation == replacement);
             }
         }
         return 1;
@@ -40,11 +46,12 @@ static int32_t serial(uint8_t op, const uint8_t *bytes, uint32_t arg) {
         if (ack) {
             if (writes == 1 && !payload) {
                 // A workspace edit lands while the old SET is in transit.
-                const uint32_t old = s_pump.state.desired_generation;
+                const uint32_t old = replay_pump().desired_generation;
                 advance_radio(g_now_us + 40000);
                 assert(coffee_data_plane_pump_strength_override(56, shot, 0));
-                replacement = s_pump.state.desired_generation;
-                assert(replacement != old && s_pump.state.desired_percent == 56);
+                const auto latest = replay_pump();
+                replacement = latest.desired_generation;
+                assert(replacement != old && latest.desired_percent == 56);
             }
             ack = false;
             return 0;
@@ -90,7 +97,8 @@ static void replay_delayed_ack(const char *id) {
     };
     coffee_pump_task(&driver);
     replay_dimmer::shot = nullptr;
-    assert(replay_dimmer::writes == 2 && s_pump.state.desired_generation == replay_dimmer::replacement &&
-           s_pump.state.desired_percent == 56 && s_pump.state.acknowledged_percent == 56 &&
-           s_pump.state.shot_recipe_percent == 75);
+    const auto done = replay_pump();
+    assert(replay_dimmer::writes == 2 && done.desired_generation == replay_dimmer::replacement &&
+           done.desired_percent == 56 && done.acknowledged_valid && done.acknowledged_percent == 56 &&
+           done.shot_recipe_percent == 75);
 }
