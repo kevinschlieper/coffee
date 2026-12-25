@@ -8,6 +8,42 @@ static struct {
     bool interrupt;
 } wire;
 
+// The driver copies the submitted item exactly as a FreeRTOS queue
+// would. Let the actual worker drain it and publish the FIFO completion
+// before the sender resumes, including across one client exchange.
+static coffee_uart_transfer_t queued_command;
+static bool command_ready;
+static replay_task_t sender;
+enum { SEND_BLOCKED = 1 };
+static uint32_t delayed_id;
+static coffee_command_receipt_t late_reply;
+static uint8_t expected_command[COFFEE_BUILTIN_FRAME_LCC_COMMAND_LENGTH];
+
+static void submit_and_wait(void) {
+    assert(coffee_command_submit(0, expected_command, sizeof(expected_command), &late_reply)
+           == COFFEE_ISSUE_ACCEPTED);
+}
+
+static void deliver_command(const coffee_uart_transfer_t *item) {
+    assert(!wire.bytes && !command_ready && item->direction == 0);
+    assert(item->length == sizeof(expected_command));
+    assert(!memcmp(item->bytes, expected_command, item->length));
+    queued_command = *item;
+    command_ready = true;
+    wire.bytes = item->bytes;
+    wire.read = wire.count = item->length;
+    wire.sent = 0;
+    wire.clock = (uint64_t)esp_timer_get_time();
+    replay_step(&workers[0], WIRE_WAIT);
+    assert(!command_ready && wire.sent == item->length);
+    wire.bytes = NULL;
+    assert(coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
+    if (send_mode == DELAY_RETURN) {
+        delayed_id = item->id;
+        assert(!replay_park(&sender, SEND_BLOCKED));
+    }
+}
+
 static int wire_frame(unsigned direction, uint8_t op, coffee_uart_access_t *access) {
     (void)direction;
     switch (op) {
@@ -30,6 +66,7 @@ static int wire_tx(unsigned direction, uint8_t op, const coffee_uart_tx_t *tx,
                    const coffee_control_event_t *event) {
     (void)event;
     switch (op) {
+    case COFFEE_WORKER_IO_RUNNING: return generated_command_running();
     case COFFEE_WORKER_IO_TX_TICKS: return (int)tx->ticks;
     case COFFEE_WORKER_IO_TX_ENTER: state_lock(); return 1;
     case COFFEE_WORKER_IO_TX_LEAVE: state_unlock(); return 1;
@@ -62,9 +99,10 @@ void *coffee_uart_select(void *set, uint32_t wait_ms) {
     assert(!locked && set == &groups[direction] && groups[direction]);
     if (!wait_ms) return NULL;
     assert(wait_ms == 20);
-    if (!wire.bytes || wire.read == wire.count) {
+    if (!command_ready && (!wire.bytes || wire.read == wire.count)) {
         assert(replay_park(&workers[direction], WIRE_WAIT));
     }
+    if (command_ready) return &commands[direction];
     return wire.bytes ? &ports[direction] : NULL;
 }
 uint8_t coffee_uart_receive_event(void *queue, uint8_t *fault) {
@@ -74,8 +112,10 @@ uint8_t coffee_uart_receive_event(void *queue, uint8_t *fault) {
     return COFFEE_WORKER_IO_DATA;
 }
 bool coffee_uart_receive_command(void *queue, coffee_uart_transfer_t *transfer) {
-    (void)queue; (void)transfer;
-    abort();
+    assert(!locked && command_ready && queue == &commands[queued_command.direction]);
+    *transfer = queued_command;
+    command_ready = false;
+    return true;
 }
 #endif
 
@@ -89,6 +129,7 @@ static int wire_queue(unsigned direction, uint8_t op, coffee_uart_transfer_t *tr
         const int flags = coffee_uart_run_flags_locked();
         state_unlock();
         return flags;
+    case COFFEE_WORKER_IO_RUNNING: return generated_command_running();
     case COFFEE_WORKER_IO_SAMPLE: return 1;
     case COFFEE_WORKER_IO_STOP: {
         state_lock();
@@ -98,8 +139,14 @@ static int wire_queue(unsigned direction, uint8_t op, coffee_uart_transfer_t *tr
     }
 #ifndef COFFEE_SHOT_REPLAY
     case COFFEE_WORKER_IO_WAIT:
-        if (!wire.bytes || wire.read == wire.count) {
+        if (!command_ready && (!wire.bytes || wire.read == wire.count)) {
             assert(replay_park(&workers[direction], WIRE_WAIT));
+        }
+        if (command_ready) {
+            assert(direction == queued_command.direction);
+            *transfer = queued_command;
+            command_ready = false;
+            return COFFEE_WORKER_IO_COMMAND;
         }
         return wire.bytes ? COFFEE_WORKER_IO_DATA : COFFEE_WORKER_IO_IDLE;
     case COFFEE_WORKER_IO_POLL: return COFFEE_WORKER_IO_IDLE;

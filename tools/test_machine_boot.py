@@ -68,7 +68,7 @@ def replay_objects(path):
 
 
 class MachineBootTests(unittest.TestCase):
-    def test_vm_restart_during_frame(self):
+    def test_client_restart_during_frame(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work)
             executable = path / "session"

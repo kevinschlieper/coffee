@@ -1231,7 +1231,7 @@ and lifecycle checks from the repository root.
 
 ```sh
 python3 -m unittest \
-  tools.test_shot_storage_pipeline.ShotStoragePipelineTests.test_shot_queue_keeps_boundaries_and_history_after_reading_loss \
+  tools.test_shot_storage_pipeline.ShotStoragePipelineTests.test_machine_runtime_replay_and_storage_boundaries \
   tools.test_native_brew_data_plane tools.test_machine_boot tools.test_shot_store \
   tools.test_ota_batches tools.test_usb_ota_poc tools.test_recovery_image_verifier
 ```

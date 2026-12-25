@@ -1674,7 +1674,7 @@ int main() {
             self.assertIn("PASS native identity change clears target-flow state",
                           result.stdout)
 
-    def test_shot_queue_keeps_boundaries_and_history_after_reading_loss(self):
+    def test_machine_runtime_replay_and_storage_boundaries(self):
         compiler = shutil.which("c++") or shutil.which("clang++") or \
             shutil.which("g++")
         c_compiler = shutil.which("cc") or shutil.which("clang") or \

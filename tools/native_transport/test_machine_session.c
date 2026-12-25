@@ -204,21 +204,15 @@ static int64_t esp_timer_get_time(void) { return 1000; }
 uint64_t coffee_brew_tick(void) { return (uint64_t)esp_timer_get_time(); }
 #endif
 static unsigned submissions;
-static bool complete_during_submit;
+static enum { QUEUE_FULL, COMPLETE_ON_SEND, DELAY_RETURN } send_mode;
+static void deliver_command(const coffee_uart_transfer_t *item);
 static int xQueueSend(void *queue, const coffee_uart_transfer_t *item, int wait) {
     assert(queue && item->length && !locked && !wait);
     assert(item->direction<2 && queue == &commands[item->direction] && commands[item->direction]);
     assert(item->run_generation == 7);
     ++submissions;
-    if (complete_during_submit) {
-        assert(item->length==4 && !memcmp(item->bytes, "\x80\x11\x02\x03", 4));
-        state_lock();
-        assert(coffee_command_take(item->direction,item->id));
-        assert(!coffee_command_finish(item->direction,item->id,
-            COFFEE_FORWARD_COMPLETE,item->length,
-            (uint64_t)esp_timer_get_time()+50));
-        assert(coffee_command_drain(item->direction)==COFFEE_ISSUE_WAIT);
-        state_unlock();
+    if (send_mode != QUEUE_FULL) {
+        deliver_command(item);
         return pdTRUE;
     }
     return 0; // Simulate a full queue so the owner must unwind its reservation.
@@ -430,13 +424,13 @@ static void replay_client_begin(void) {
 
 #include "uart_replay.h"
 static struct {
-    uint32_t armed, epoch, returning, boundary;
+    uint32_t armed, epoch, boundary;
     coffee_command_receipt_t command;
 } pending;
 
 static void change_client(void) {
-    const uint32_t returning = pending.returning, boundary = pending.boundary;
-    coffee_command_receipt_t receipt = pending.command, failed;
+    const uint32_t boundary = pending.boundary;
+    coffee_command_receipt_t receipt = pending.command;
     const uint8_t bytes[] = {0x80};
 #ifdef COFFEE_SHOT_REPLAY
     const uint32_t armed = pending.armed, epoch = pending.epoch;
@@ -482,8 +476,8 @@ static void change_client(void) {
     assert(live.state == COFFEE_STATE_RUNNING && !detached[0]);
     profile_after_attach(second);
     assert(coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
-    coffee_command_submitted(returning, true, &failed);
-    assert(failed.id == returning && !failed.state);
+    replay_stop(&sender);
+    assert(late_reply.id == delayed_id && !late_reply.state);
     assert(coffee_command_drain(0) == COFFEE_ISSUE_DONE);
     assert(coffee_identity_matches_locked(second));
     assert(active_run() == 7 && current_run().capture_sequence_cutoff == boundary && coffee_control_owned_mask() == 1);
@@ -508,11 +502,17 @@ int main(void) {
 #else
     observe_byte();
 #endif
-    const uint32_t boundary = coffee_uart_capture_cutoff();
+    const uint32_t before_commands = coffee_uart_capture_cutoff();
     assert(coffee_machine_attach(first, profile) == MACHINE_ATTACHED && current_run().capture_sequence_cutoff == 50);
     assert(coffee_machine_attach(second, profile) == MACHINE_PROFILE_MISMATCH);
     coffee_command_receipt_t receipt;
-    const uint8_t bytes[] = {0x80, 0x11, 0x02, 0x03};
+    const coffee_builtin_frame_descriptor_t *frame = coffee_builtin_frame_descriptor(
+        COFFEE_BUILTIN_FRAME_LCC_COMMAND);
+    // Both generated writes are real frames. A truncated command would
+    // be a heater observation loss and correctly mark the shot incomplete.
+    uint8_t bytes[] = {COFFEE_BUILTIN_FRAME_LCC_COMMAND_HEADER, 0, 0, 0, 0};
+    bytes[frame->checksum_offset] = coffee_protocol_checksum(bytes, frame->checksum_start,
+        frame->checksum_end, frame->checksum_mask);
     uint8_t oversize[65] = {0};
     assert(coffee_command_submit(0, bytes, 0, &receipt) == COFFEE_ISSUE_INVALID);
     assert(coffee_command_submit(0, oversize, sizeof(oversize), &receipt) == COFFEE_ISSUE_INVALID);
@@ -567,20 +567,21 @@ int main(void) {
     uint32_t priming=0;
     assert(coffee_test_prime_claim(100000,&priming));
     assert(priming && coffee_control_owned_mask()==1);
-    complete_during_submit=true;
+    memcpy(expected_command, bytes, sizeof(bytes));
+    send_mode = COMPLETE_ON_SEND;
     assert(coffee_command_submit(0,bytes,sizeof(bytes),&receipt)==COFFEE_ISSUE_ACCEPTED);
-    complete_during_submit=false;
+    send_mode = QUEUE_FULL;
     assert(receipt.id && receipt.state==2 && !receipt.error && receipt.enqueued==sizeof(bytes));
     assert(!coffee_control_authority(&core).prime_held && !coffee_control_owned_mask());
     assert(coffee_command_drain(0)==COFFEE_ISSUE_DONE);
     // A worker can retire the command while the sender is still returning
     // from xQueueSend. Keep the queue alive across the client exchange.
-    uint32_t returning;
-    assert(coffee_command_begin(0, 1, 100, true, false, &returning, &failed)
-        == COFFEE_ISSUE_ACCEPTED);
-    assert(coffee_command_take(0, returning));
-    assert(!coffee_command_finish(0, returning, COFFEE_FORWARD_COMPLETE, 1, 200));
-    assert(coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
+    send_mode = DELAY_RETURN;
+    replay_start(&sender, submit_and_wait, SEND_BLOCKED);
+    send_mode = QUEUE_FULL;
+    assert(delayed_id && coffee_command_drain(0) == COFFEE_ISSUE_WAIT);
+    const uint32_t boundary = coffee_uart_capture_cutoff();
+    assert(boundary == before_commands + 2);
     const uint64_t now = esp_timer_get_time();
     static const char old[64] = "old", invalid[64] = "bad/id", next[64] = "new";
     coffee_uart_control_open_input_t open = {
@@ -607,8 +608,6 @@ int main(void) {
     open.session_id = old;
     coffee_control_plan_t plan = {0};
     plan.enabled[0] = true;
-    const coffee_builtin_frame_descriptor_t *frame = coffee_builtin_frame_descriptor(
-        COFFEE_BUILTIN_FRAME_LCC_COMMAND);
     coffee_control_descriptor_t *d = &plan.descriptors[0];
     d->length = frame->length;
     d->header = frame->header;
@@ -652,7 +651,6 @@ int main(void) {
     uint8_t original[5] = {d->header, 1, 2, 3, 0};
     original[4] = coffee_protocol_checksum(original, d->checksum_start,
                                             d->checksum_end, d->checksum_mask);
-    pending.returning = returning;
     pending.boundary = boundary;
     pending.command = receipt;
 #ifdef COFFEE_SHOT_REPLAY
