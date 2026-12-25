@@ -37,7 +37,6 @@ def session_object(path, *, replay=False):
     types = source[source.index("typedef struct {\n    QueueHandle_t events["):
                    source.index("static coffee_uart_state_t coffee_uart =")]
     functions = (
-        "static bool reset_run_counters(void) {",
         "void coffee_uart_lock_state(bool enter) {",
         "bool coffee_signal_take(",
         "void coffee_signal_give(",

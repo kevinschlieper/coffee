@@ -1,35 +1,9 @@
 //! Run both UARTs as a unit. The sole mutable lifecycle lives here, even
 //! during a failed join or rollback. Consumers only receive a published view.
-use super::*;
-
-pub(super) struct Board<'a> {
-    pair: &'a startup::Pair,
-    ports: [core::cell::Cell<port::Port>; 2],
-    #[cfg(not(target_arch = "xtensa"))]
-    direct: bool,
-    #[cfg(not(target_arch = "xtensa"))]
-    service: extern "C" fn(u8, u32, u32, Option<&Lifecycle>) -> i32,
-}
-#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
-unsafe extern "C" {
-    safe fn coffee_uart_supervisor_io(op: u8, port: u32, timeout_ms: u32) -> i32;
-}
+#![forbid(unsafe_code)]
+use super::{supervisor_adapter::Board, *};
 
 impl Board<'_> {
-    pub(super) fn io(&self, op: u8, port: u32, ms: u32) -> i32 {
-        #[cfg(not(target_arch = "xtensa"))]
-        return (self.service)(op, port, ms, None);
-        #[cfg(target_arch = "xtensa")]
-        coffee_uart_supervisor_io(op, port, ms)
-    }
-
-    fn publish(&self, view: &Lifecycle) {
-        #[cfg(target_arch = "xtensa")]
-        crate::transport::run_adapter::publish(view);
-        #[cfg(not(target_arch = "xtensa"))]
-        (self.service)(PUBLISH, 0, 0, Some(view));
-    }
-
     fn perform(&self, op: u8) -> i32 {
         self.command(op, 0, 0)
     }
@@ -42,6 +16,29 @@ impl Driver for Board<'_> {
         #[cfg(not(target_arch = "xtensa"))]
         if self.direct {
             return self.io(op, port, ms);
+        }
+        // The driver clears event bits only after a successful reset
+        // and wakes workers only after the new run becomes visible.
+        #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+        match op {
+            RESET => {
+                if !crate::transport::run_adapter::coffee_uart_reset_run() {
+                    return BUSY;
+                }
+            }
+            COMMIT => {
+                if !crate::client::workspace::commit() {
+                    return BUSY;
+                }
+            }
+            FAULT_CODE => {
+                return crate::client_adapter::workspace::with_run(|_, run| i32::from(run.fault()));
+            }
+            STOP_WORKERS => {
+                crate::client_adapter::workspace::coffee_uart_stop_workers(0);
+                return OK;
+            }
+            _ => {}
         }
         if op == RESERVE {
             return if self.pair.take() { OK } else { BUSY };
@@ -63,7 +60,7 @@ impl Driver for Board<'_> {
     }
 }
 
-struct Supervisor<'a> {
+pub(super) struct Supervisor<'a> {
     board: Board<'a>,
     state: Lifecycle,
 }
@@ -99,13 +96,22 @@ impl<'a> Supervisor<'a> {
     }
 
     fn run(&mut self) {
-        self.board.perform(RESET);
+        if self.board.perform(RESET) != OK {
+            self.state.fault(BUSY);
+            self.board.publish(&self.state);
+            return;
+        }
         self.board.publish(&self.state.starting_view());
         let result = self.state.start(&self.board);
         self.board.publish(&self.state);
         if result == OK {
-            self.board.perform(COMMIT);
-            let fault_event = self.board.perform(WAIT_OWNER);
+            // A stop can race the grants. No start notification was
+            // issued if commit lost, so join the leases without waiting.
+            let fault_event = if self.board.perform(COMMIT) == OK {
+                self.board.perform(WAIT_OWNER)
+            } else {
+                0
+            };
             let fault = self.board.perform(FAULT_CODE);
             if fault != OK || fault_event != 0 {
                 self.state.fault(if fault == OK { TX_IO } else { fault });
@@ -126,7 +132,7 @@ impl<'a> Supervisor<'a> {
         self.board.publish(&self.state);
     }
 
-    fn supervise(board: Board<'a>) {
+    pub(super) fn supervise(board: Board<'a>) {
         let mut owner = Self {
             board,
             state: Lifecycle::new(),
@@ -138,52 +144,4 @@ impl<'a> Supervisor<'a> {
             }
         }
     }
-}
-
-#[cfg(all(not(target_arch = "xtensa"), feature = "workspace-host"))]
-extern "C" fn board_service(op: u8, port: u32, ms: u32, view: Option<&Lifecycle>) -> i32 {
-    if let Some(view) = view {
-        crate::transport::run_adapter::publish(view);
-        return OK;
-    }
-    coffee_uart_supervisor_io(op, port, ms)
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_uart_supervisor_task(_: Context) {
-    Supervisor::supervise(Board {
-        pair: &startup::boot::PAIR,
-        #[cfg(not(target_arch = "xtensa"))]
-        service: board_service,
-        #[cfg(not(target_arch = "xtensa"))]
-        direct: false,
-        ports: Default::default(),
-    });
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_test_uart_supervisor(
-    service: extern "C" fn(u8, u32, u32, Option<&Lifecycle>) -> i32,
-) {
-    Supervisor::supervise(Board {
-        pair: &startup::Pair::preclaimed(),
-        service,
-        ports: Default::default(),
-        direct: true,
-    });
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_test_uart_supervisor_ports(
-    service: extern "C" fn(u8, u32, u32, Option<&Lifecycle>) -> i32,
-) {
-    Supervisor::supervise(Board {
-        pair: &startup::Pair::preclaimed(),
-        service,
-        ports: Default::default(),
-        direct: false,
-    });
 }

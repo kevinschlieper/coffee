@@ -330,12 +330,32 @@ static void replay_client_begin(void) {
     assert(coffee_test_control_ledger(&core) && coffee_uart.control_lock);
     assert(coffee_control_reset());
     state_lock();
-    for (unsigned i = 1; i <= 5; ++i)
+    for (unsigned i = 1; i <= 4; ++i)
         assert(coffee_uart_run_reset_locked() == i);
-    assert(coffee_uart_run_stop_locked(0) == 5);
+    assert(coffee_uart_run_stop_locked(0) == 4);
     state_unlock();
     assert(!coffee_uart_commit_run() && !active_run() && !generated_command_running());
-    replay_start(&supervisor, run_supervisor, OWNER_RUNNING);
+    // A failed control reset must not install a queue or grant a lease.
+    // Previously the supervisor ignored RESET's result and went on to start.
+    SemaphoreHandle_t control = coffee_uart.control_lock;
+    coffee_uart.control_lock = NULL;
+    replay_start(&supervisor, run_supervisor, OWNER_RETRY);
+    coffee_lifecycle_t view;
+    state_lock();
+    coffee_uart_lifecycle_locked(&view);
+    assert(coffee_uart_run_generation_locked() == 4);
+    state_unlock();
+    assert(view.state == COFFEE_STATE_FAULT && view.last_error == COFFEE_ERR_BUSY);
+    assert(!view.installed_mask && !view.worker_mask && !granted && !started);
+    coffee_uart.control_lock = control;
+
+    // Cancel after the second grant but before commit. No start wake
+    // should escape and no owner event is needed to join the two leases.
+    cancel_grant = true;
+    replay_step(&supervisor, OWNER_RETRY);
+    assert(granted == 2 && !started && !active_run());
+    replay_step(&supervisor, OWNER_RUNNING);
+    assert(granted == 4 && started == 1);
     assert(!active_run() && !generated_command_running());
     for (unsigned i = 0; i < 50; ++i) observe_byte();
     assert(coffee_machine_attach(first, other) == MACHINE_PROFILE_MISMATCH);

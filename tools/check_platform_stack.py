@@ -1165,7 +1165,8 @@ def verify(rust):
             raise ValueError(f"unverified UART port call to {entry}")
     required = {RING_CONSTRUCTOR, "coffee_uart_supervisor_io", "uart_port_io",
                 "coffee::transport::run_adapter::publish", "coffee_uart_lock_state",
-                "uart_lease_io", "idf_create_worker", "coffee_uart_commit_run",
+                "uart_lease_io", "idf_create_worker", "coffee::client::workspace::commit",
+                "coffee::transport::run_adapter::coffee_uart_reset_run",
                 "coffee::brew::stop::begin", "coffee::brew::stop::invalidate", "uart_driver_install",
                 "uart_driver_delete", "xTaskCreatePinnedToCoreWithCaps"}
     required.update(name for offset, methods in RING_METHODS.items()

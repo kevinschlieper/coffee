@@ -24,7 +24,9 @@ machine_attach_result_t coffee_machine_attach(const char id[65], const char expe
 bool coffee_machine_detach(void);
 
 // Every coffee_client_* operation runs under the UART state lock.
+#ifndef ESP_PLATFORM
 bool coffee_uart_commit_run(void);
+#endif
 bool coffee_client_retry(bool booted, const char id[65], const char expected[65]);
 bool coffee_session_id_valid(const char session[64]);
 #ifndef ESP_PLATFORM

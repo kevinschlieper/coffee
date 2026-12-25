@@ -46,6 +46,7 @@ mod startup;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 mod startup_adapter;
 mod supervisor;
+mod supervisor_adapter;
 
 trait Driver {
     fn command(&self, operation: u8, port: u32, timeout_ms: u32) -> i32;

@@ -271,8 +271,8 @@ COFFEE_CONTROL_SIZE(coffee_control_poll_t, 1544);
 extern "C" {
 #endif
 
-bool coffee_control_reset(void);
 #ifndef ESP_PLATFORM
+bool coffee_control_reset(void);
 void coffee_test_control_install(coffee_control_core_t *core);
 coffee_control_request_ledger_t *coffee_test_control_ledger(coffee_control_core_t *core);
 bool coffee_test_control_sync(void);

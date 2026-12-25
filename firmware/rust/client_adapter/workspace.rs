@@ -76,6 +76,7 @@ extern "C" fn coffee_uart_copy_current_stop_input(
     out.is_some_and(crate::client::workspace::read_stop_input)
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_uart_commit_run() -> bool {
     crate::client::workspace::commit()

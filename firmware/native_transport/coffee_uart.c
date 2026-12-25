@@ -116,7 +116,6 @@ static coffee_uart_state_t coffee_uart = {
     .capture_mux = portMUX_INITIALIZER_UNLOCKED,
 };
 
-static bool reset_run_counters(void);
 static const char *control_action_name(uint8_t action);
 static void dict_store_dynamic_key(mp_obj_t dict, const char *key, mp_obj_t value);
 static void dict_store(mp_obj_t dict, qstr key, mp_obj_t value);

@@ -34,6 +34,23 @@ unsafe extern "C" fn coffee_uart_lifecycle_locked(
     out.write(unsafe { locked(|run| run.snapshot()) });
 }
 
+// Only the supervisor can cross the generation boundary. A failed
+// reset leaves the previous generation and all its counters intact.
+#[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
+#[inline(never)]
+pub(super) extern "C" fn coffee_uart_reset_run() -> bool {
+    if !crate::control::signal_adapter::coffee_control_reset() {
+        return false;
+    }
+    crate::client_adapter::workspace::with_run(|_, run| {
+        // SAFETY: the UART state lock covers both run and traffic slots.
+        unsafe { traffic_adapter::locked(|counters| run.reset(counters)) };
+    });
+    true
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_run_reset_locked() -> u32 {
     unsafe { locked(|run| traffic_adapter::locked(|traffic| run.reset(traffic))) }
@@ -51,6 +68,7 @@ pub(crate) unsafe extern "C" fn coffee_uart_run_stop_locked(fault: u8) -> u32 {
 unsafe extern "C" fn coffee_uart_run_flags_locked() -> u8 {
     unsafe { locked(|run| run.flags()) }
 }
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_run_fault_locked() -> u8 {
     unsafe { locked(|run| run.fault()) }

@@ -118,6 +118,7 @@ fn cancel_run() {
         Boundary::Workspace,
     );
 }
+#[inline(never)]
 pub(crate) fn commit() -> bool {
     let (generation, attached) = port::with_run(|client, run| (run.commit(), client.present()));
     if generation == 0 {

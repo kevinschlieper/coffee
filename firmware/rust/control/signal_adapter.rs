@@ -69,8 +69,8 @@ pub(crate) fn transaction<T>(
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_control_reset() -> bool {
+#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
+pub(crate) extern "C" fn coffee_control_reset() -> bool {
     use super::Reset;
     transaction(|core, ledger| {
         core.clear();

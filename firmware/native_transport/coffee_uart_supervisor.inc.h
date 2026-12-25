@@ -1,23 +1,11 @@
-static uint8_t runtime_fault_code(void) {
-    uint8_t code;
-    state_lock();
-    code = coffee_uart_run_fault_locked();
-    state_unlock();
-    return code;
-}
-
 int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
                                uint32_t timeout_ms) {
     if (port >= COFFEE_TRANSPORT_PORTS) return ESP_ERR_INVALID_ARG;
     switch (operation) {
     case COFFEE_PAIR_RESET:
-        if (!reset_run_counters()) return ESP_ERR_INVALID_STATE;
         xEventGroupClearBits(coffee_uart.control_events,
             COFFEE_EVENT_WORKERS_START | COFFEE_EVENT_WORKERS_STOP |
             COFFEE_EVENT_OWNER_STOP | COFFEE_EVENT_OWNER_FAULT);
-        break;
-    case COFFEE_PAIR_STOP_WORKERS:
-        coffee_uart_stop_workers(0);
         break;
     case COFFEE_PAIR_ALLOC_START:
     case COFFEE_PAIR_ALLOC_DONE:
@@ -30,15 +18,12 @@ int coffee_uart_supervisor_io(uint8_t operation, unsigned port,
     case COFFEE_PAIR_DRAIN_PORT:
         return idf_drain_tx(NULL, port, timeout_ms);
     case COFFEE_PAIR_COMMIT:
-        if (coffee_uart_commit_run())
-            xEventGroupSetBits(coffee_uart.control_events, COFFEE_EVENT_WORKERS_START);
+        xEventGroupSetBits(coffee_uart.control_events, COFFEE_EVENT_WORKERS_START);
         break;
     case COFFEE_PAIR_WAIT_OWNER:
         return (xEventGroupWaitBits(coffee_uart.control_events,
             COFFEE_EVENT_OWNER_STOP | COFFEE_EVENT_OWNER_FAULT,
             pdTRUE, pdFALSE, portMAX_DELAY) & COFFEE_EVENT_OWNER_FAULT) != 0;
-    case COFFEE_PAIR_FAULT_CODE:
-        return runtime_fault_code();
     case COFFEE_PAIR_RETRY_CLEANUP:
         vTaskDelay(pdMS_TO_TICKS(timeout_ms));
         break;

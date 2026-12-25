@@ -1,11 +1,3 @@
-static bool reset_run_counters(void) {
-    if (!coffee_control_reset()) return false;
-    state_lock();
-    coffee_uart_run_reset_locked();
-    state_unlock();
-    return true;
-}
-
 #include "coffee_uart_boot.inc.h"
 
 static bool coffee_uart_retry(const char *runtime_id, const char *profile_revision) {

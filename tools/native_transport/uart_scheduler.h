@@ -2,13 +2,24 @@
 // rebuild the pair. Park only at the two normal supervisor waits.
 #include "replay_task.h"
 enum owner_phase { OWNER_RUNNING = 1, OWNER_RETRY };
+static unsigned granted, started;
+static bool cancel_grant;
 static replay_task_t supervisor;
 
 int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
     assert(port < 2 && !locked);
     switch (op) {
     case COFFEE_PAIR_RESET:
-        assert(reset_run_counters());
+#ifndef COFFEE_SHOT_REPLAY
+        if (!coffee_uart_reset_run()) return COFFEE_ERR_BUSY;
+#endif
+        break;
+    case COFFEE_PAIR_GRANT_WORKER:
+        ++granted;
+        if (cancel_grant && granted == 2) {
+            cancel_grant = false;
+            coffee_uart_stop_workers(0);
+        }
         break;
     case COFFEE_PAIR_ALLOC_COMMANDS:
         assert(!coffee_uart.command_queues[port]);
@@ -29,10 +40,14 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
     case COFFEE_PAIR_DRAIN_STATE:
         return COFFEE_ISSUE_DONE;
     case COFFEE_PAIR_COMMIT:
-        assert(coffee_uart_commit_run());
+#ifndef COFFEE_SHOT_REPLAY
+        if (!coffee_uart_commit_run()) return COFFEE_ERR_BUSY;
+#endif
+        ++started;
         break;
     case COFFEE_PAIR_WAIT_OWNER:
         return replay_park(&supervisor, OWNER_RUNNING);
+#ifndef COFFEE_SHOT_REPLAY
     case COFFEE_PAIR_FAULT_CODE: {
         state_lock();
         const int fault = coffee_uart_run_fault_locked();
@@ -42,6 +57,7 @@ int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t ms) {
     case COFFEE_PAIR_STOP_WORKERS:
         coffee_uart_stop_workers(0);
         break;
+#endif
     case COFFEE_PAIR_WAIT_RETRY:
         assert(ms && !coffee_uart.command_queues[0] && !coffee_uart.command_queues[1]);
         return replay_park(&supervisor, OWNER_RETRY);
