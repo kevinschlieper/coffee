@@ -4,6 +4,7 @@
 use super::{
     file_adapter::{Directory, File},
     log_adapter::{self as io, Arena, Line, locked},
+    ports_adapter::Logs,
 };
 use crate::{
     job_adapter::payload::{self, now},
@@ -391,7 +392,7 @@ impl Writer {
     }
     #[inline(never)]
     pub(super) fn range(&self, scratch: &mut Arena, mounted: bool) -> bool {
-        let Some(request) = io::receive() else {
+        let Some(request) = Logs::get().and_then(|queue| queue.receive()) else {
             return false;
         };
         super::health::operation(c"log-range");
@@ -441,13 +442,10 @@ impl Writer {
 }
 
 pub(super) fn request(bytes: &[u8], offset: u32, length: u16) -> u32 {
-    if length == 0
-        || length as usize > LOG_PAGE_MAX
-        || classify(bytes).is_none()
-        || !io::available()
-    {
+    if length == 0 || length as usize > LOG_PAGE_MAX || classify(bytes).is_none() {
         return 0;
     }
+    let Some(queue) = Logs::get() else { return 0 };
     let Some(name) = name(bytes) else { return 0 };
     if !locked(|p| {
         p.catalog
@@ -470,7 +468,7 @@ pub(super) fn request(bytes: &[u8], offset: u32, length: u16) -> u32 {
         offset,
         length,
     };
-    if !io::send(&request) {
+    if !queue.send(&request) {
         payload::error(id, b"log request queue is full")
     }
     id

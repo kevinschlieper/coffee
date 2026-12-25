@@ -2,7 +2,7 @@
 //! the writer and both workspaces. Other tasks may only copy the snapshot.
 use super::logs::{self, Catalog, Published, Writer};
 use crate::{
-    snapshots::{DataPlaneStatus, LogFile, LogRequest},
+    snapshots::{DataPlaneStatus, LogFile},
     transport::capture::Record,
 };
 use core::{
@@ -17,19 +17,6 @@ unsafe extern "C" {
     safe fn coffee_record_wall(seconds: &mut i64, micros: &mut i32) -> bool;
     #[cfg(not(any(target_arch = "xtensa", feature = "history-host")))]
     fn coffee_uart_storage_pop(out: &mut MaybeUninit<Record>) -> bool;
-    #[link_name = "coffee_log_available"]
-    pub(super) safe fn available() -> bool;
-    #[link_name = "coffee_log_send"]
-    pub(super) safe fn send(req: &LogRequest) -> bool;
-    fn coffee_log_receive(out: &mut MaybeUninit<LogRequest>) -> bool;
-}
-pub(super) fn receive() -> Option<LogRequest> {
-    let mut slot = MaybeUninit::uninit();
-    if unsafe { coffee_log_receive(&mut slot) } {
-        Some(unsafe { slot.assume_init() })
-    } else {
-        None
-    }
 }
 pub(super) fn wall() -> Option<i64> {
     let mut seconds = 0;

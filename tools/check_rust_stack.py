@@ -206,7 +206,7 @@ DIRECT_IMPORTS = {
     "coffee_sd_error_name",
     "coffee_dir_open", "coffee_dir_entry", "coffee_dir_close", "coffee_file_exists",
     "coffee_file_read", "coffee_file_write",
-    "coffee_log_available", "coffee_log_send", "coffee_log_receive",
+    "coffee_log_send", "coffee_log_receive",
     "sdmmc_get_status", "esp_vfs_fat_sdcard_unmount", "coffee_storage_parts",
     "coffee_file_size", "coffee_file_seek", "coffee_file_open", "coffee_file_remove",
     "fwrite", "fflush", "fileno", "fsync", "fclose", "ftell", "fgetc", "fputc", "rename",

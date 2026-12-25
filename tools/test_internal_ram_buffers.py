@@ -411,16 +411,17 @@ extern "C" uint32_t coffee_event_space(QueueHandle_t queue) {
     assert(!locked && queue && queue->items);
     return queue->length;
 }
-extern "C" void coffee_start_bind(void *logs, void *ota) {
+extern "C" void coffee_start_bind(void *ota) {
     assert(!bound && have_target && ready_queues);
     queues[1] = static_cast<QueueHandle_t>(coffee_test_bound_events());
     queues[2] = static_cast<QueueHandle_t>(coffee_test_bound_jobs());
-    queues[3] = static_cast<QueueHandle_t>(logs);
+    queues[3] = static_cast<QueueHandle_t>(coffee_test_bound_logs());
     queues[4] = static_cast<QueueHandle_t>(ota);
     bound = true;
 }
 extern "C" void coffee_start_unbind() {
     assert(bound && !storage_count && live_queues == 5 && !rows && !coffee_test_bound_events() && !coffee_test_bound_jobs());
+    assert(!coffee_test_bound_logs());
     bound = false;
 }
 extern "C" bool coffee_start_storage() {
@@ -511,6 +512,7 @@ int main() {
     assert(brew && !coffee_boot_take_brew());
     assert(queues[0]->length == 128 && queues[0]->size == coffee_telemetry_item_bytes());
     assert(queues[1]->length == 128 && queues[1]->size == sizeof(coffee_shot_event_t));
+    assert(queues[3]->length == 4 && queues[3]->size == sizeof(coffee_log_request_t));
     assert(queues[2]->length == 8 && queues[2]->size == sizeof(coffee_shot_request_t));
     assert(reader && allocations.at(reader) == coffee_telemetry_bytes());
     // The failed launch retains the same untouched owner for retry.

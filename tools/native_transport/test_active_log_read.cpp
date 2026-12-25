@@ -25,21 +25,23 @@ static char s_active_name[COFFEE_LOG_NAME_BYTES];
 static uint32_t job_ids[kJobSlots];
 static coffee_data_plane_status_t s_status;
 static bool locked;
+#include "boot_resources.h"
 static coffee_log_request_t queued;
 extern "C" bool coffee_log_start(void *);
 extern "C" void coffee_log_close(void *);
 extern "C" void coffee_log_scan(void *);
 extern "C" bool coffee_log_prune_oldest();
 extern "C" bool coffee_log_range(void *,void *,bool);
-extern "C" bool coffee_log_available(){return true;}
-extern "C" bool coffee_log_send(const coffee_log_request_t *req) {
+extern "C" bool coffee_log_send(void *handle, const coffee_log_request_t *req) {
     assert(!locked);
+    assert(handle == &queued);
     if (queued.job_id) return false;
     queued=*req;
     return true;
 }
-extern "C" bool coffee_log_receive(coffee_log_request_t *out) {
+extern "C" bool coffee_log_receive(void *handle, coffee_log_request_t *out) {
     assert(!locked);
+    assert(handle == &queued);
     if (!queued.job_id) return false;
     *out=queued;
     queued={};
@@ -242,6 +244,7 @@ static void assert_failed(uint32_t id, const char *error) {
 }
 
 int main() {
+    coffee_test_install_logs(&queued);
     static_assert(COFFEE_LOG_PAGE_MAX == 4096, "log page bound changed");
     char directory_template[] = "/tmp/coffee-active-log-XXXXXX";
     char *created_directory = mkdtemp(directory_template);

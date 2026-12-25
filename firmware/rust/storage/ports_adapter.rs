@@ -9,13 +9,16 @@ use core::{
 
 type Handle = NonNull<c_void>;
 static ONLINE: AtomicBool = AtomicBool::new(false);
+#[cfg(any(target_arch = "xtensa", feature = "logs-host"))]
+static LOGS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static EVENTS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 static JOBS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(crate) unsafe fn bind(events: Handle, jobs: Handle) {
+pub(crate) unsafe fn bind(events: Handle, jobs: Handle, logs: Handle) {
+    LOGS.store(logs.as_ptr(), Ordering::Release);
     JOBS.store(jobs.as_ptr(), Ordering::Release);
     EVENTS.store(events.as_ptr(), Ordering::Release);
 }
@@ -24,6 +27,7 @@ pub(crate) unsafe fn bind(events: Handle, jobs: Handle) {
 pub(crate) unsafe fn withdraw() {
     // No task was created. ONLINE is still false and no reader can hold a queue.
     JOBS.store(null_mut(), Ordering::Release);
+    LOGS.store(null_mut(), Ordering::Release);
     EVENTS.store(null_mut(), Ordering::Release);
 }
 
@@ -72,6 +76,37 @@ impl Jobs {
             ) -> bool;
         }
         unsafe { coffee_storage_receive(self.0, slot) }
+    }
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "logs-host"))]
+pub(super) struct Logs(Handle);
+
+#[cfg(any(target_arch = "xtensa", feature = "logs-host"))]
+impl Logs {
+    pub(super) fn get() -> Option<Self> {
+        endpoint(&LOGS).map(Self)
+    }
+
+    pub(super) fn send(&self, request: &crate::snapshots::LogRequest) -> bool {
+        unsafe extern "C" {
+            fn coffee_log_send(queue: Handle, request: &crate::snapshots::LogRequest) -> bool;
+        }
+        // SAFETY: queue entries are complete, pointer-free LogRequest copies.
+        unsafe { coffee_log_send(self.0, request) }
+    }
+
+    pub(super) fn receive(&self) -> Option<crate::snapshots::LogRequest> {
+        use core::mem::MaybeUninit;
+        unsafe extern "C" {
+            fn coffee_log_receive(
+                queue: Handle,
+                out: &mut MaybeUninit<crate::snapshots::LogRequest>,
+            ) -> bool;
+        }
+        let mut slot = MaybeUninit::uninit();
+        // SAFETY: only a successful receive initialized the whole slot.
+        unsafe { coffee_log_receive(self.0, &mut slot).then(|| slot.assume_init()) }
     }
 }
 
@@ -161,4 +196,17 @@ unsafe extern "C" fn coffee_test_install_jobs(queue: *mut c_void) {
 #[unsafe(no_mangle)]
 extern "C" fn coffee_test_bound_jobs() -> *mut c_void {
     JOBS.load(Ordering::Acquire)
+}
+
+#[cfg(all(not(target_arch = "xtensa"), feature = "logs-host"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_test_install_logs(queue: *mut c_void) {
+    LOGS.store(queue, Ordering::Release);
+    ONLINE.store(true, Ordering::Release);
+}
+
+#[cfg(all(not(target_arch = "xtensa"), feature = "logs-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_bound_logs() -> *mut c_void {
+    LOGS.load(Ordering::Acquire)
 }

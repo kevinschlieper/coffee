@@ -609,7 +609,7 @@ def verify(rust):
             ("coffee_data_plane_storage_failure_diagnostics", {"coffee_slot_lock"}),
             (REPORT_ERROR, {"coffee_slot_lock"}),
             ("coffee_data_plane_request_log_range", {
-                "coffee_log_available", "coffee_slot_lock", "coffee_slot_free", "coffee_log_send"})):
+                "coffee_slot_lock", "coffee_slot_free", "coffee_log_send"})):
         callers = reachable([roots[name]["address"]])
         imports = {target for pc in callers if pc in rust["functions"]
                    for target in rust["functions"][pc]["platform_callees"].values()}

@@ -101,7 +101,6 @@ constexpr uint32_t kStorageTaskStackBytes = 8192;
 constexpr char kStorageLogTag[] = "coffee_storage";
 
 using ShotRequestQueue = QueueHandle_t;
-QueueHandle_t s_log_queue = nullptr;
 QueueHandle_t s_ota_queue = nullptr;
 // Reserved under s_lock by the submitting caller, then owned by storage_task
 // until synchronization completes. Queue entries carry only small descriptors.
@@ -204,13 +203,12 @@ extern "C" int32_t coffee_start_target() {
     return result == ESP_OK ? value : -1;
 }
 
-extern "C" void coffee_start_bind(void *logs, void *ota) {
-    s_log_queue = static_cast<QueueHandle_t>(logs);
+extern "C" void coffee_start_bind(void *ota) {
     s_ota_queue = static_cast<QueueHandle_t>(ota);
 }
 
 extern "C" void coffee_start_unbind() {
-    s_log_queue = s_ota_queue = nullptr;
+    s_ota_queue = nullptr;
 }
 
 extern "C" bool coffee_start_storage() {

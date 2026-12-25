@@ -70,7 +70,7 @@ unsafe extern "C" {
     fn coffee_start_reserve(resource: u8, input: Option<Handle>) -> Option<Handle>;
     fn coffee_start_release(resource: u8, token: Handle);
     safe fn coffee_slot_clock() -> u64;
-    fn coffee_start_bind(logs: Handle, ota: Handle);
+    fn coffee_start_bind(ota: Handle);
     #[link_name = "coffee_start_unbind"]
     safe fn unbind();
     safe fn coffee_start_storage() -> bool;
@@ -294,8 +294,8 @@ impl Queues {
         unsafe {
             let events = self.events.control.0;
             let capacity = crate::storage::ports_adapter::coffee_event_space(events);
-            crate::storage::ports_adapter::bind(events, self.jobs.control.0);
-            coffee_start_bind(self.logs.0, self.ota.0);
+            crate::storage::ports_adapter::bind(events, self.jobs.control.0, self.logs.0);
+            coffee_start_bind(self.ota.0);
             let now = coffee_slot_clock();
             coffee_slot_lock(true);
             bind_locked(capacity, now);

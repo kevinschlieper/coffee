@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from tools.native_source import read_native_source
+from tools.native_source import extract_function, read_native_source
 from tools.rust_host import rust_link_args
 
 
@@ -14,27 +14,18 @@ NATIVE = ROOT / "firmware/native_transport"
 DATA_PLANE = NATIVE / "data_plane.cpp"
 
 
-def extract(source, first, following):
-    start = source.index(first)
-    end = source.index(following, start)
-    return source[start:end]
-
-
 class TargetMirrorNativeTests(unittest.TestCase):
     def test_production_fallback_and_mirror_are_read_only_and_atomic(self):
         compiler = shutil.which("c++") or shutil.which("clang++") or \
             shutil.which("g++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        helpers = "\n".join((
-            extract(source, 'extern "C" int32_t coffee_start_target() {',
-                    'extern "C" void coffee_start_bind('),
-            extract(source, 'extern "C" bool coffee_data_plane_set_target_profile(',
-                    'extern "C" uint32_t coffee_data_plane_set_target('),
-            extract(source, 'extern "C" uint32_t coffee_data_plane_set_target(',
-                    'extern "C" bool coffee_log_available('),
-            extract(source, 'extern "C" bool coffee_data_plane_job(',
-                    'extern "C" bool coffee_data_plane_job_payload('),
+        helpers = "\n".join(extract_function(source, signature) for signature in (
+            'extern "C" int32_t coffee_start_target(',
+            'extern "C" bool coffee_data_plane_set_target_profile(',
+            'extern "C" bool coffee_data_plane_set_steam_target_profile(',
+            'extern "C" uint32_t coffee_data_plane_set_target(',
+            'extern "C" bool coffee_data_plane_job(',
         ))
         harness = r'''
 #include "data_plane.h"

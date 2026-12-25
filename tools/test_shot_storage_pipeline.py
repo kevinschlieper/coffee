@@ -2054,19 +2054,20 @@ static const char *kShotDatabasePath;
 #include "storage_replay.hpp"
 static const char *repaired_directory;
 static uint32_t logged_sequence;
+static coffee_log_request_t queued;
 #include "resource_replay.hpp"
 static bool initialize_shot_store(ShotStorage &s, bool startup) {
     return coffee_db_start(&s.db, s.query, &s.retry_at_us, kShotDatabasePath, startup);
 }
 static uint32_t range_job;
-static coffee_log_request_t queued;
-extern "C" bool coffee_log_available(){return true;}
-extern "C" bool coffee_log_send(const coffee_log_request_t *in) {
+extern "C" bool coffee_log_send(void *handle, const coffee_log_request_t *in) {
+    assert(handle == &queued);
     if (queued.job_id) return false;
     queued=*in;
     return true;
 }
-extern "C" bool coffee_log_receive(coffee_log_request_t *out) {
+extern "C" bool coffee_log_receive(void *handle, coffee_log_request_t *out) {
+    assert(handle == &queued);
     if (!queued.job_id) return false;
     *out=queued;
     queued={};
