@@ -335,6 +335,20 @@ def _query_field_store(p, pc):
             and code.get(pc + 1) == (pc + 3, "movi.n", ["a4", "4"]))
 
 
+def _addba_cursor(p, pc):
+    """The tail of S32I.N and a reload can look like a shutdown L32R."""
+    base, size = p.by_name.get("ht_action_output", (0, 0))
+    start = base + 0xfc
+    end = start + 0x125
+    if (size != 37 or pc != start + 0x7f
+            or p.by_name.get("ieee80211_decap1") != (end + 7, 96)):
+        return False
+    code = _stripped_wifi_body(p, pc, start, end, "ht_send_action_ba_addba", 48, "shutdown")
+    return (code.get(pc - 3) == (pc - 1, "addi.n", ["a8", "a8", "2"])
+            and code.get(pc - 1) == (pc + 1, "s32i.n", ["a8", "a1", "0"])
+            and code.get(pc + 1) == (pc + 3, "l32i.n", ["a3", "a1", "0"]))
+
+
 def _scan_log_setup(p, pc):
     """Recognize the second byte of OR before a call to wifi_log."""
     base, size = p.by_name.get("scan_get_type", (0, 0))
@@ -540,11 +554,11 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
                 and _query_field_store(p, pc)):
             continue
         if (not owners and context == "shutdown" and target == "esp_register_shutdown_handler"
-                and _scan_log_setup(p, pc)):
+                and (_scan_log_setup(p, pc) or _addba_cursor(p, pc))):
             continue
         if (not owners and context == "shutdown"
                 and target in ("esp_register_shutdown_handler", "esp_unregister_shutdown_handler")
-                and sqlite.is_strftime_literal(p, pc)):
+                and (sqlite.is_strftime_literal(p, pc) or sqlite.is_integrity_literal(p, pc))):
             continue
         if len(owners) != 1:
             raise ValueError(f"unverified {context} reference to {target} at {pc:#x}"

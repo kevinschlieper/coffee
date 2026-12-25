@@ -432,12 +432,53 @@ def is_strftime_literal(owner, pc):
     matches = [data for at, data in strings.items() if literal(at, "a11") == word]
     if len(matches) != 1:
         return False
+    return _message(owner, word, matches[0])
+
+
+def _message(owner, word, value):
     address = owner._word(owner.elf, word)
-    expected = matches[0] + b"\x00"
+    expected = value + b"\x00"
     if not 0x3c000000 <= address <= 0x3e000000 - len(expected):
         return False
     data = owner.words(owner.elf, address & ~3, (address % 4 + len(expected) + 3) & ~3)
     return b"".join(x.to_bytes(4, "little") for x in data)[address % 4:].startswith(expected)
+
+
+def is_integrity_literal(owner, pc):
+    """A CALL8 can straddle two SQLite integrity message pointers.
+
+    Require the returning predecessor, an unowned literal pool and both
+    reachable checkAppendMsg argument loads, including their flash text.
+    """
+    prev, length = owner.by_name["checkList"]
+    start, size = owner.by_name["checkTreePage"]
+    word = pc - 2
+    if (word % 4 or word < prev + length or word + 8 > start
+            or any(a < start and a + n > prev + length
+                   for a, (n, _) in owner.symbols.items())
+            or any(prev + length <= a < start for a in owner.frames)):
+        return False
+
+    def decode(entry, extent):
+        frame, = owner.frames[entry]
+        block = owner._blocks(owner.elf, entry + extent)
+        return xt.decode(block(entry), entry, extent, frame, disassemble_at=block)
+
+    before = decode(prev, length)
+    if before.get(prev + length - 2, ())[:2] != (prev + length, "retw.n"):
+        return False
+    body = decode(start, size)
+    for offset, address, text in (
+            (0x30b, word, b"Child page depth differs"),
+            (0x40d, word + 4, b"Multiple uses for byte %u of page %u")):
+        site = start + offset
+        _, op, args = body.get(site, (None, None, None))
+        _, call, target = body.get(site + 8, (None, None, None))
+        if (op != "l32r" or args[0] != "a11" or int(args[1].split()[0], 16) != address
+                or call != "call8" or int(target[0].split()[0], 16) != owner.by_name["checkAppendMsg"][0]
+                or not _message(owner, address, text)):
+            return False
+    return True
 
 
 def _inside_instruction(owner, radio, pc):

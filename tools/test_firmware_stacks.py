@@ -177,6 +177,30 @@ class FirmwareReceiptTests(unittest.TestCase):
                 delta = int.from_bytes(raw[index:index + 2], "little") - 65536
                 return ((load + 3) & ~3) + delta * 4
 
+            # In 20261225221943 the second byte of an ADDBA cursor
+            # store looked like a shutdown load. Change the source
+            # register while keeping the apparent L32R bytes intact.
+            pc = owner.by_name["ht_action_output"][0] + 0x17b
+            self.assertTrue(radio._addba_cursor(owner, pc))
+            raw[offset(pc - 1)] ^= 0x10
+            copy.write_bytes(raw)
+            self.assertFalse(radio._addba_cursor(owner, pc))
+            raw[offset(pc - 1)] ^= 0x10
+            copy.write_bytes(raw)
+
+            # In 20261225222016 adjacent SQLite error pointers looked
+            # like a shutdown call. Change the second load, or the first
+            # string, without touching either message pointer.
+            tree, _ = owner.by_name["checkTreePage"]
+            word = literal_address(tree + 0x30b)
+            self.assertTrue(sqlite.is_integrity_literal(owner, word + 2))
+            for address in (tree + 0x40e, owner._word(copy, word)):
+                raw[offset(address)] ^= 1
+                copy.write_bytes(raw)
+                self.assertFalse(sqlite.is_integrity_literal(owner, word + 2))
+                raw[offset(address)] ^= 1
+            copy.write_bytes(raw)
+
             # In 20261225104530 an apparent netconn CALL8 straddled a
             # SQLite message pointer and its neighboring jump table.
             # Keep those three bytes intact while changing a consumer,
