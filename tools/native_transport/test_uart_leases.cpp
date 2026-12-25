@@ -22,7 +22,6 @@ static int finishes, reads, errors;
 static struct {
     SemaphoreHandle_t worker_start[2], worker_done[2], control_lock, tx_locks[2];
     bool *control_events;
-    TaskHandle_t supervisor;
 } coffee_uart;
 
 static int pdMS_TO_TICKS(unsigned ms) { return ms; }
@@ -148,7 +147,7 @@ extern "C" bool coffee_uart_pop_command(unsigned, uint32_t *) {
 }
 extern "C" int coffee_uart_supervisor_io(uint8_t op, unsigned port, uint32_t arg) {
     assert(!state_locked);
-    assert(reserved == COFFEE_PORT_MASK && coffee_uart.supervisor);
+    assert(reserved == COFFEE_PORT_MASK && launches == 2);
     auto &u = coffee_uart;
     switch (op) {
     case COFFEE_PAIR_RESET:
@@ -252,7 +251,7 @@ int main() {
     occupied = 0;
     no_task = true;
     coffee_machine_boot();
-    assert(launches == 1 && boot_releases == 1 && !reserved && !coffee_uart.supervisor);
+    assert(launches == 1 && boot_releases == 1 && !reserved);
     // The RTOS can run the new task before creation returns. Nine sessions
     // must use the original claim, even after allocation or join failures.
     no_task = false;

@@ -28,13 +28,13 @@ void coffee_uart_release(void) {
     coffee_machine_uart_release_native(COFFEE_PORT_MASK);
 }
 
-bool coffee_uart_spawn(void) {
+void *coffee_uart_spawn(void) {
+    TaskHandle_t task = NULL;
     const bool created = xTaskCreatePinnedToCoreWithCaps(
         coffee_uart_supervisor_task, "coffee_uart_owner", COFFEE_SUPERVISOR_STACK_BYTES,
-        NULL, ESP_TASKD_EVENT_PRIO, &coffee_uart.supervisor, tskNO_AFFINITY,
+        NULL, ESP_TASKD_EVENT_PRIO, &task, tskNO_AFFINITY,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
-    if (!created) coffee_uart.supervisor = NULL;
-    return created;
+    return created ? task : NULL;
 }
 
 // The port calls this only before the VM mounts /flash. Release the

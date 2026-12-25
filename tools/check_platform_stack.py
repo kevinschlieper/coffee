@@ -735,7 +735,7 @@ def verify(rust):
              "coffee_brew_unlock", "coffee_brew_pause", "coffee_control_wait_tick", "coffee_signal_take",
              "coffee_signal_give", "coffee::transport::receipt_adapter::publish_routes", "coffee::pump::state::commands::release"})):
         callers = reachable([roots[name]["address"]])
-        required = actions | {"coffee_uart_lock_state", "coffee_workspace_booted",
+        required = actions | {"coffee_uart_lock_state", "coffee::transport::lifecycle::startup_adapter::booted",
                               "coffee_workspace_firmware", "coffee_workspace_transport",
                               "coffee::identity_adapter::bind", "coffee::brew::stop::invalidate"}
         if missing := required - {graph[pc]["name"] for pc in callers}:
@@ -746,9 +746,9 @@ def verify(rust):
             ("coffee_uart_copy_current_stop_input",
              {"coffee_uart_lock_state", "coffee::brew::stop::read"}),
             ("coffee_client_retry",
-             {"coffee_uart_lock_state", "coffee_workspace_booted", "coffee_workspace_wake_retry"}),
+             {"coffee_uart_lock_state", "coffee::transport::lifecycle::startup_adapter::booted", "coffee_workspace_wake_retry"}),
             ("coffee_uart_request_stop",
-             {"coffee_workspace_booted", "coffee_workspace_wake_owner",
+             {"coffee::transport::lifecycle::startup_adapter::booted", "coffee_workspace_wake_owner",
               "coffee_uart_lock_state", "coffee::brew::stop::invalidate",
               "coffee_signal_take", "coffee_signal_give", "coffee::brew::runtime::mail::revoke",
               "coffee::transport::receipt_adapter::publish_routes", "coffee_uart_wake_stop"})):

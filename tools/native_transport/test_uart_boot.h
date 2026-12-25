@@ -28,7 +28,7 @@ static bool coffee_machine_uart_reserve_native(uint32_t mask) {
     return coffee_owner_claim_mask(reserved, occupied, mask, COFFEE_PORT_MASK, &reserved);
 }
 static void coffee_machine_uart_release_native(uint32_t mask) {
-    assert(reserved == mask && !coffee_uart.supervisor);
+    assert(reserved == mask);
     ++boot_releases;
     reserved = 0;
 }

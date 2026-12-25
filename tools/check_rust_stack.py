@@ -192,7 +192,7 @@ DIRECT_IMPORTS = {
     "coffee_net_alloc", "coffee_net_free", "coffee_net_queue", "coffee_net_delete_queue",
     "coffee_net_send", "coffee_net_receive", "coffee_net_select", "coffee_net_read",
     "coffee_net_spawn", "coffee_net_delete_task", "coffee_net_park",
-    "coffee_workspace_booted", "coffee_workspace_wake_owner", "coffee_workspace_wake_retry",
+    "coffee_workspace_wake_owner", "coffee_workspace_wake_retry",
     "coffee_workspace_firmware", "coffee_workspace_transport",
     "coffee_brew_spawn", "coffee_brew_create_mutex", "coffee_brew_delete_mutex", "coffee_uart_wake_stop",
     "coffee_brew_stack_free", "coffee_brew_try_lock", "coffee_brew_unlock", "coffee_brew_pause",

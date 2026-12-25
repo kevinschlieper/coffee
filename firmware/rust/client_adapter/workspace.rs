@@ -12,12 +12,12 @@ pub(crate) use crate::brew::{revoke, start_brew, submit_reset};
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use crate::boot_adapter::coffee_data_plane_start as start_data;
 
+pub(crate) use crate::transport::lifecycle::startup_adapter::{booted, wake_retry};
+
 unsafe extern "C" {
     fn coffee_uart_lock_state(enter: bool);
     fn coffee_workspace_firmware() -> *const core::ffi::c_char;
     fn coffee_workspace_transport() -> *const core::ffi::c_char;
-    #[link_name = "coffee_workspace_booted"]
-    pub(crate) safe fn booted() -> bool;
     #[link_name = "coffee_brew_tick"]
     pub(crate) safe fn clock() -> u64;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
@@ -26,8 +26,6 @@ unsafe extern "C" {
         reason: *const u8,
         source: *const u8,
     );
-    #[link_name = "coffee_workspace_wake_retry"]
-    pub(crate) safe fn wake_retry();
     #[link_name = "coffee_workspace_wake_owner"]
     pub(crate) safe fn wake_owner();
     #[link_name = "coffee_uart_wake_stop"]

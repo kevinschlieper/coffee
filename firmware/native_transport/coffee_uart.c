@@ -104,7 +104,6 @@ typedef struct {
     SemaphoreHandle_t worker_done[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t tx_locks[COFFEE_TRANSPORT_PORTS];
     SemaphoreHandle_t control_lock;
-    TaskHandle_t supervisor;
     EventGroupHandle_t control_events;
     SemaphoreHandle_t worker_start[COFFEE_TRANSPORT_PORTS];
     portMUX_TYPE state_mux;

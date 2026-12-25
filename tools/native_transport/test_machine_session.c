@@ -257,14 +257,14 @@ coffee_brew_command_result_t coffee_brew_runtime_command(
 }
 
 #endif
-static unsigned owner_stops;
+static unsigned owner_stops, launches;
 void coffee_workspace_wake_owner(void) {
-    assert(!locked && coffee_uart.supervisor && !active_run());
+    assert(!locked && launches && !active_run());
     ++owner_stops;
 }
 static unsigned retries;
 static void xTaskNotifyGive(void *task) {
-    assert(!locked && task == coffee_uart.supervisor);
+    assert(!locked && task == &launches);
     ++retries;
 }
 #include "owner.h"
@@ -331,8 +331,17 @@ static void replay_client_begin(void) {
     assert(!owner_stops);
     assert(coffee_machine_attach(first, profile) == MACHINE_BOOT_FAILED);
     assert(coffee_machine_detach());
+    // FreeRTOS may write an output handle even when creation fails.
+    // Neither attachment nor a stop may reach this rejected task.
+    no_task = true;
     coffee_machine_boot();
-    assert(reserved == COFFEE_PORT_MASK && launches == 1 && coffee_uart.supervisor);
+    assert(!reserved && launches == 1);
+    assert(coffee_machine_attach(first, profile) == MACHINE_BOOT_FAILED);
+    coffee_uart_request_stop();
+    assert(!owner_stops);
+    no_task = false;
+    coffee_machine_boot();
+    assert(reserved == COFFEE_PORT_MASK && launches == 2);
     assert(coffee_test_control_ledger(&core) && coffee_uart.control_lock);
     assert(coffee_control_reset());
     state_lock();

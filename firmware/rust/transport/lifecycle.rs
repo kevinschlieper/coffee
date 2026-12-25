@@ -44,7 +44,7 @@ mod host;
 mod port;
 mod startup;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
-mod startup_adapter;
+pub(crate) mod startup_adapter;
 mod supervisor;
 mod supervisor_adapter;
 
