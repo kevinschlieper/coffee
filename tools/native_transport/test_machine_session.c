@@ -110,6 +110,7 @@ static void vTaskDelay(int ticks) { assert(ticks == 1); }
 #ifdef COFFEE_SHOT_REPLAY
 extern int64_t esp_timer_get_time(void);
 #else
+void coffee_slot_free(uint8_t *block) { (void)block; assert(false); }
 static int64_t esp_timer_get_time(void) { return 1000; }
 uint64_t coffee_brew_tick(void) { return (uint64_t)esp_timer_get_time(); }
 #endif

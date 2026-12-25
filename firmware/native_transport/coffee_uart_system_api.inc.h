@@ -2,14 +2,6 @@
 // No new bridge call can enter. Let finite native calls finish without needing
 // to re-enter Python, then detach the client while the wire workers keep running.
 void coffee_uart_native_soft_reset_cleanup(void) {
-    TickType_t started = xTaskGetTickCount();
-    while (__atomic_load_n(&binding_calls, __ATOMIC_ACQUIRE)) {
-        if (xTaskGetTickCount() - started >= pdMS_TO_TICKS(COFFEE_OWNER_API_TIMEOUT_MS))
-            esp_restart();
-        vTaskDelay(1);
-    }
-    // No thread can still be writing a reply or start boxing it.
-    while (brew_replies) brew_release_reply(brew_replies);
     if (!coffee_machine_detach()) esp_restart();
 }
 

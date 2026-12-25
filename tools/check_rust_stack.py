@@ -373,6 +373,8 @@ ROOTS = OTA_COMMON | {
     "coffee_data_plane_start", "coffee_data_plane_started", "coffee_data_plane_start_error",
     "coffee_boot_take_brew", "coffee_boot_bind_locked",
     "coffee_data_plane_resource_submit",
+    "coffee_vm_call_begin", "coffee_vm_call_complete", "coffee_vm_reply_bytes",
+    "coffee_vm_reply_register", "coffee_vm_reply_release",
     "coffee_machine_attach", "coffee_machine_detach",
     "coffee_uart_commit_run", "coffee_client_retry", "coffee_client_running",
     "coffee_session_id_valid",

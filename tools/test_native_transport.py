@@ -1039,10 +1039,11 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source((CORE_DIR / "coffee_uart.c"))
-        adapter = source[source.index("static unsigned binding_calls;"):
-                         source.index("\nstatic void state_lock(void) {")]
+        adapter = "\n".join(extract_function(source, signature) for signature in (
+            "static void binding_leave_vm(", "static void binding_return_to_vm("))
         witness = r'''
 #include "transport_core.h"
+#include "coffee_vm.h"
 #include <cassert>
 #include <cstdint>
 static bool gil_held = true;
@@ -1066,10 +1067,10 @@ extern "C" void coffee_control_wait_tick() {
 int main() {
     assert(coffee_command_claim(1, true));
     binding_leave_vm();
-    assert(binding_calls == 1);
+    assert(coffee_test_vm_pending() == 1);
     assert(coffee_test_control_settle(1));
     binding_return_to_vm();
-    assert(binding_calls == 0);
+    assert(coffee_test_vm_pending() == 0);
     assert(gil_held && gil_exits == 1 && gil_enters == 1);
     assert(delay_calls == 0 && !state_locked);
     assert(coffee_command_claim(1, false));
@@ -1079,10 +1080,10 @@ int main() {
     coffee_command_submitted(id, true, &snapshot);
     assert(coffee_command_claim(1, true));
     binding_leave_vm();
-    assert(binding_calls == 1);
+    assert(coffee_test_vm_pending() == 1);
     assert(!coffee_test_control_settle(1));
     binding_return_to_vm();
-    assert(binding_calls == 0);
+    assert(coffee_test_vm_pending() == 0);
     assert(gil_held && gil_exits == 2 && gil_enters == 2);
     assert(delay_calls == 800 && !state_locked);
     assert(coffee_command_claim(1, false));

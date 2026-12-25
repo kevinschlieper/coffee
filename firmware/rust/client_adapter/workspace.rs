@@ -146,8 +146,3 @@ pub(crate) fn retire() -> bool {
 extern "C" fn coffee_machine_attach(id: &Id, expected: &Id) -> u8 {
     crate::client::workspace::attach(id, expected)
 }
-
-#[unsafe(no_mangle)]
-extern "C" fn coffee_machine_detach() -> bool {
-    crate::client::workspace::detach()
-}

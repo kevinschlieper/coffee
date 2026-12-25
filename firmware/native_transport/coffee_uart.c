@@ -185,15 +185,15 @@ static void copy_text_arg(char *destination, size_t destination_size,
 // Only finite Python calls that release the GIL can overlap VM teardown.
 // Complete their native work before waiting to re-enter the interpreter.
 // The UART workers and native control loop never enter this adapter.
-static unsigned binding_calls;
+#include "coffee_vm.h"
 
 static void binding_leave_vm(void) {
-    __atomic_add_fetch(&binding_calls, 1, __ATOMIC_ACQ_REL);
+    coffee_vm_call_begin();
     MP_THREAD_GIL_EXIT();
 }
 
 static void binding_return_to_vm(void) {
-    __atomic_sub_fetch(&binding_calls, 1, __ATOMIC_RELEASE);
+    coffee_vm_call_complete();
     MP_THREAD_GIL_ENTER();
 }
 

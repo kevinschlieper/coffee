@@ -44,6 +44,10 @@ mod control;
 mod id_adapter;
 mod job_adapter;
 mod jobs;
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+mod vm;
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+mod vm_adapter;
 
 #[cfg(not(test))]
 #[panic_handler]
