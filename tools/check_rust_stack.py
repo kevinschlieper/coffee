@@ -405,6 +405,8 @@ ROOTS = OTA_COMMON | {
     "coffee_uart_supervisor_task",
     "coffee_machine_event_frame", "coffee_data_plane_machine_events", "coffee_subscription_next",
     "coffee_owner_claim_mask", "coffee_uart_boot",
+    "coffee_release_asset_index", "coffee_release_identity_size",
+    "coffee_release_read_size", "coffee_release_seek",
     "coffee_scale_task",
     "coffee_brew_startup_prime_safe",
     "coffee_data_plane_pressure_status",

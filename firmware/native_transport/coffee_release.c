@@ -14,26 +14,23 @@ extern const char coffee_firmware_version[];
 extern const char coffee_firmware_version_marker[];
 
 static mp_obj_t coffee_release_version(void) {
-    // Reference the marker so the linker retains the packaging verification stamp.
-    if (strcmp(coffee_firmware_version_marker + sizeof("COFFEE_FIRMWARE_VERSION:") - 1,
-               coffee_firmware_version) != 0) {
+    size_t size = coffee_release_identity_size(true, coffee_firmware_version_marker,
+                                               coffee_firmware_version);
+    if (!size) {
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("firmware version is inconsistent"));
     }
-    return mp_obj_new_str(coffee_firmware_version, strlen(coffee_firmware_version));
+    return mp_obj_new_str(coffee_firmware_version, size);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(coffee_release_version_obj, coffee_release_version);
 
 static mp_obj_t coffee_release_id(void) {
-    static const char marker_prefix[] = "COFFEE_RELEASE_ID:";
-    if (strncmp(coffee_release_payload_identity_marker, marker_prefix,
-                sizeof(marker_prefix) - 1U) != 0 ||
-        strcmp(coffee_release_payload_identity_marker + sizeof(marker_prefix) - 1U,
-               coffee_release_payload_id) != 0) {
+    size_t size = coffee_release_identity_size(false, coffee_release_payload_identity_marker,
+                                               coffee_release_payload_id);
+    if (!size) {
         mp_raise_msg(&mp_type_RuntimeError,
                      MP_ERROR_TEXT("release identity marker is inconsistent"));
     }
-    return mp_obj_new_str(coffee_release_payload_id,
-                          strlen(coffee_release_payload_id));
+    return mp_obj_new_str(coffee_release_payload_id, size);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(coffee_release_id_obj, coffee_release_id);
 
@@ -45,12 +42,11 @@ static MP_DEFINE_CONST_FUN_OBJ_0(coffee_release_size_obj, coffee_release_size);
 static mp_obj_t coffee_release_read(mp_obj_t offset_obj, mp_obj_t length_obj) {
     mp_int_t offset = mp_obj_get_int(offset_obj);
     mp_int_t length = mp_obj_get_int(length_obj);
-    if (offset < 0 || length < 0 || length > 4096 ||
-        (size_t)offset > coffee_release_payload_size ||
-        (size_t)length > coffee_release_payload_size - (size_t)offset) {
+    size_t size = coffee_release_read_size(coffee_release_payload_size, offset, length, true);
+    if (size == SIZE_MAX) {
         mp_raise_ValueError(MP_ERROR_TEXT("release payload range is invalid"));
     }
-    return mp_obj_new_bytes(coffee_release_payload + offset, (size_t)length);
+    return mp_obj_new_bytes(coffee_release_payload + offset, size);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(coffee_release_read_obj, coffee_release_read);
 
@@ -69,8 +65,12 @@ static mp_uint_t coffee_release_file_read(mp_obj_t object, void *buffer,
         *error = MP_EBADF;
         return MP_STREAM_ERROR;
     }
-    size_t remaining = file->length - file->offset;
-    if (size > remaining) size = remaining;
+    size = coffee_release_read_size(file->length, file->offset, size, false);
+    if (size == SIZE_MAX) {
+        *error = MP_EINVAL;
+        return MP_STREAM_ERROR;
+    }
+    if (size == 0) return 0;
     memcpy(buffer, file->data + file->offset, size);
     file->offset += size;
     return size;
@@ -89,22 +89,13 @@ static mp_uint_t coffee_release_file_ioctl(mp_obj_t object, mp_uint_t request,
     }
     if (request == MP_STREAM_SEEK) {
         struct mp_stream_seek_t *seek = (struct mp_stream_seek_t *)argument;
-        mp_off_t base;
-        if (seek->whence == 0) base = 0;
-        else if (seek->whence == 1) base = file->offset;
-        else if (seek->whence == 2) base = file->length;
-        else {
+        size_t next = coffee_release_seek(file->length, file->offset, seek->whence, seek->offset);
+        if (next == SIZE_MAX) {
             *error = MP_EINVAL;
             return MP_STREAM_ERROR;
         }
-        // Validate before adding so neither a negative nor huge seek can wrap.
-        if (seek->offset < -base ||
-            seek->offset > (mp_off_t)file->length - base) {
-            *error = MP_EINVAL;
-            return MP_STREAM_ERROR;
-        }
-        file->offset = base + seek->offset;
-        seek->offset = file->offset;
+        file->offset = next;
+        seek->offset = next;
         return 0;
     }
     *error = MP_EINVAL;
@@ -133,19 +124,19 @@ static MP_DEFINE_CONST_OBJ_TYPE(
 );
 
 static mp_obj_t coffee_release_open(mp_obj_t path_object) {
-    const char *path = mp_obj_str_get_str(path_object);
-    const uint8_t *bytes;
     size_t length;
-    if (coffee_release_asset_find(path, &bytes, &length)) {
-        coffee_release_file_t *file = mp_obj_malloc(coffee_release_file_t,
-                                                   &coffee_release_file_type);
-        file->data = bytes;
-        file->length = length;
-        file->offset = 0;
-        file->closed = false;
-        return MP_OBJ_FROM_PTR(file);
-    }
-    mp_raise_OSError(MP_ENOENT);
+    const char *path = mp_obj_str_get_data(path_object, &length);
+    size_t index = coffee_release_asset_index(coffee_release_assets, coffee_release_asset_count,
+                                              coffee_release_payload_size, path, length);
+    if (index == SIZE_MAX) mp_raise_OSError(MP_ENOENT);
+
+    const coffee_release_asset_t *asset = &coffee_release_assets[index];
+    coffee_release_file_t *file = mp_obj_malloc(coffee_release_file_t, &coffee_release_file_type);
+    file->data = coffee_release_payload + asset->offset;
+    file->length = asset->length;
+    file->offset = 0;
+    file->closed = false;
+    return MP_OBJ_FROM_PTR(file);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(coffee_release_open_obj, coffee_release_open);
 

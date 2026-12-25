@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from tools import build_release_bundle as builder, release_payload
+from tools.rust_host import rust_link_args
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,10 +46,9 @@ class EmbeddedReleaseTests(unittest.TestCase):
                 '{ (void)p; }\n')
             (module / "micropython.mk").write_text(
                 'SRC_USERMOD_C += %s/coffee_release.c\n'
-                'SRC_USERMOD_LIB_C += %s/release_asset.c\n'
                 'SRC_USERMOD_LIB_C += $(USERMOD_DIR)/payload.c\n'
                 'SRC_USERMOD_LIB_C += $(USERMOD_DIR)/host_diagnostics.c\n'
-                'CFLAGS_USERMOD += -I%s\n' % (native, native, native))
+                'CFLAGS_USERMOD += -I%s\n' % (native, native))
             manifest = root / "manifest.py"
             manifest.write_text('freeze_as_mpy(%r, "release_assets.py")\n' %
                                 str(ROOT / "firmware"))
@@ -56,6 +56,7 @@ class EmbeddedReleaseTests(unittest.TestCase):
             command = ["make", "-C", str(micropython / "ports" / "unix"),
                 "-j4", "BUILD=" + str(build), "VARIANT=standard",
                 "USER_C_MODULES=" + str(root / "modules"),
+                "LDFLAGS_EXTRA=" + " ".join(rust_link_args(discard_unused=True)),
                 "FROZEN_MANIFEST=" + str(manifest),
                 "MICROPY_PY_BTREE=0", "MICROPY_PY_FFI=0", "MICROPY_PY_SSL=0"]
             compiled = subprocess.run(command, capture_output=True, text=True,
@@ -72,6 +73,15 @@ sys.path.insert(0, ".frozen")
 import coffee_release, release_assets
 assert coffee_release.release_id() == %r
 assert coffee_release.version() == "test"
+total = coffee_release.size()
+assert coffee_release.read(total, 0) == b""
+assert len(coffee_release.read(total - 4096, 4096)) == 4096
+for offset, count in ((-1, 0), (0, -1), (0, 4097), (total, 1), (total + 1, 0)):
+    try:
+        coffee_release.read(offset, count)
+        raise AssertionError("invalid payload read")
+    except ValueError:
+        pass
 for path, (size, digest) in %r.items():
     with coffee_release.open(path) as f:
         assert f.tell() == 0
@@ -89,11 +99,24 @@ for path, (size, digest) in %r.items():
         raise AssertionError("closed stream remained readable")
     except OSError:
         pass
-try:
-    coffee_release.open("browser/missing")
-    raise AssertionError("missing asset opened")
-except OSError:
-    pass
+# strcmp used to open the existing prefix of the NUL-containing path.
+sample = "controller/sample.bin"
+for invalid in ("browser/missing", sample + chr(0) + "truncated"):
+    try:
+        coffee_release.open(invalid)
+        raise AssertionError("missing asset opened")
+    except OSError:
+        pass
+with coffee_release.open(sample) as f:
+    f.seek(2)
+    f.seek(-1, 1)
+    for delta, origin in ((-2, 1), (1, 2), (-1, 0), (0, 3)):
+        try:
+            f.seek(delta, origin)
+            raise AssertionError("invalid seek")
+        except OSError:
+            assert f.tell() == 1
+    assert f.read(1) == bytes([0])
 for path, (size, digest) in %r.items():
     source = release_assets.source_bytes(path.split("/")[-1], size)
     assert len(source) == size

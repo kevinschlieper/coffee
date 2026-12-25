@@ -33,7 +33,6 @@ set_source_files_properties(
     ${CMAKE_CURRENT_LIST_DIR}/coffee_ota_bootwatch.c
     ${CMAKE_CURRENT_LIST_DIR}/coffee_panic_record.c
     ${CMAKE_CURRENT_LIST_DIR}/brew_runtime.c
-    ${CMAKE_CURRENT_LIST_DIR}/release_asset.c
     PROPERTIES COMPILE_OPTIONS "-Os"
 )
 
@@ -58,7 +57,6 @@ target_sources(usermod_coffee_uart INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/coffee_ota_bootwatch.c
     ${CMAKE_CURRENT_LIST_DIR}/coffee_panic_record.c
     ${CMAKE_CURRENT_LIST_DIR}/brew_runtime.c
-    ${CMAKE_CURRENT_LIST_DIR}/release_asset.c
 )
 
 # SQLite's target-independent engine configuration lives in
