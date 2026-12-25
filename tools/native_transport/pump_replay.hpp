@@ -41,7 +41,7 @@ static int32_t serial(uint8_t op, const uint8_t *bytes, uint32_t arg) {
             if (writes == 1 && !payload) {
                 // A workspace edit lands while the old SET is in transit.
                 const uint32_t old = s_pump.state.desired_generation;
-                g_now_us += 40000;
+                advance_radio(g_now_us + 40000);
                 assert(coffee_data_plane_pump_strength_override(56, shot, 0));
                 replacement = s_pump.state.desired_generation;
                 assert(replacement != old && s_pump.state.desired_percent == 56);
@@ -60,7 +60,7 @@ static int32_t serial(uint8_t op, const uint8_t *bytes, uint32_t arg) {
 static int32_t wait(uint8_t op, coffee_pump_turn_t *turn) {
     if (op == COFFEE_DIMMER_CLOCK_DELAY) {
         assert(turn->timeout_us && turn->timeout_us <= 100000);
-        g_now_us += turn->timeout_us;
+        advance_radio(g_now_us + turn->timeout_us);
         return 0;
     }
     assert(op == COFFEE_DIMMER_WAIT && writes == 2);

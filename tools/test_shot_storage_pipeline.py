@@ -1944,6 +1944,7 @@ static void *heap_caps_calloc(size_t count, size_t size, uint32_t) {
     ++capture_allocations;
     return calloc(count, size);
 }
+extern "C" void replay_scale_sample(uint16_t weight, uint32_t sequence);
 extern "C" void replay_scale_connect(const uint8_t *address);
 extern "C" bool coffee_test_timer_take(coffee_bookoo_timer_event_t *event);
 static uint32_t s_pump_worker_wakes;
@@ -4706,6 +4707,26 @@ extern "C" void replay_between_clients() {
 }
 
 #include "panel_replay.hpp"
+// Give the recorder an actual stable baseline, a 36 g pour and
+// fresh notifications throughout the two-second settling window.
+static uint64_t next_sample = 950000;
+static uint32_t radio_sequence;
+static void advance_radio(uint64_t until) {
+    assert(g_now_us <= until);
+    while (next_sample <= until) {
+        assert(next_sample >= g_now_us);
+        g_now_us = next_sample;
+        next_sample += 125000; // 8 Hz provides five readings in the baseline window.
+        // The scale returns to zero after the automatic tare. The first
+        // drops arrive two seconds into the shot, then 4.5 g per second.
+        const uint16_t weight = g_now_us < 4000000 ? 0 :
+            g_now_us >= 12000000 ? 3600 : (g_now_us - 4000000) * 450 / 1000000;
+        replay_scale_sample(weight, ++radio_sequence);
+        drain_telemetry();
+    }
+    g_now_us = until;
+}
+
 #include "pump_replay.hpp"
 
 static bool replay_machine_shot() {
@@ -4787,20 +4808,43 @@ static bool replay_machine_shot() {
     request.revision = saved.revision;
     issue(COFFEE_SHOT_REQUEST_RECIPE_SELECT, "\"pump_strength_percent\":75");
     assert(s_recipes.selected().recipe.revision == 1);
+    const uint8_t peer[6] = {1,2,3,4,5,6};
+    replay_scale_connect(peer);
+    drain_telemetry();
+    auto flush = [&]() {
+        while (queue.count) {
+            const auto prior = queue.count;
+            assert(drain_shots(storage,true) && queue.count < prior);
+        }
+    };
+    auto approach = [&](uint64_t at) {
+        // Drain storage independently of the 1 Hz machine traffic, leaving
+        // room for the four tare events in addition to the 8 Hz samples.
+        advance_radio(at - 500000);
+        flush();
+        advance_radio(at);
+    };
+    advance_radio(1000000);
     assert(parse_gicar_cycle_at(nullptr, false, 1000000));
+    advance_radio(2000000);
     assert(parse_gicar_cycle_at(nullptr, true, 2000000));
     assert(queue.count && queue.events[0].type == COFFEE_SHOT_EVENT_START);
     char id[COFFEE_SHOT_ID_BYTES] = {};
     strcpy(id, queue.events[0].start.id);
     assert(s_pump.state.shot_active && !strcmp(s_pump.state.shot_id, id));
-    for (uint64_t at = 3000000; at <= 6000000; at += 1000000)
+    assert(queue.events[0].start.recipe_revision == saved.revision);
+    bool pump_recorded = false;
+    for (uint64_t at = 3000000; at <= 6000000; at += 1000000) {
+        approach(at);
         assert(parse_gicar_cycle_at(nullptr, false, at));
-    assert(pump_sample_percent(queue, id, 0) == 75);
-    assert(queue.count && queue.events[0].start.recipe_revision == saved.revision);
-    while (queue.count) {
-        const auto count = queue.count;
-        assert(drain_shots(storage,true) && queue.count < count);
+        const int pump = pump_sample_percent(queue, id, 0);
+        if (pump != -2) {
+            assert(!pump_recorded && pump == 75);
+            pump_recorded = true;
+        }
+        flush();
     }
+    assert(pump_recorded);
     edit.expected_revision = saved.revision;
     edit.pump_strength_percent = 65;
     issue(COFFEE_SHOT_REQUEST_RECIPE_REVISE, "\"revision\":2");
@@ -4832,12 +4876,15 @@ static bool replay_machine_shot() {
     uint64_t deadline;
     assert(coffee_identity_matches_locked("b") && !coffee_wake_take_locked(&deadline));
     panel_replay::after_attach();
+    flush();
     assert(!s_pump.state.active_override && !s_pump.state.shot_active &&
         s_status.shot_live.phase == COFFEE_SHOT_LIVE_MACHINE && s_recipes.live().recipe.revision == 1);
     for (uint64_t at = 7000000; at < 12000000; at += 1000000) {
+        approach(at);
         assert(parse_gicar_cycle_at(nullptr, false, at));
         assert(s_status.shot_live.phase == COFFEE_SHOT_LIVE_MACHINE &&
                !strcmp(s_status.shot_live.shot_id,id) && s_snapshot.timer_state == COFFEE_MACHINE_TIMER_SHOT);
+        flush();
     }
     assert(coffee_uart_copy_current_stop_input(&renewed) && renewed.ready &&
            renewed.run_generation == prior.run_generation &&
@@ -4849,16 +4896,28 @@ static bool replay_machine_shot() {
            after.records[0].direction == COFFEE_DIR_LCC_TO_GICAR &&
            after.records[0].length == 5 && !memcmp(after.records[0].original, after.records[0].output,5) &&
            after.records[1].rx_us == 7000000 && after.newest_sequence == 12);
+    approach(12000000);
     assert(parse_gicar_cycle_at(nullptr, true, 12000000));
-    assert(s_status.shot_live.phase != COFFEE_SHOT_LIVE_MACHINE);
-    while (queue.count) {
-        const auto count = queue.count;
-        assert(drain_shots(storage,true) && queue.count < count);
-    }
+    flush();
     coffee_shot_record_t shot = {};
+    assert(s_status.shot_live.phase == COFFEE_SHOT_LIVE_TAIL);
+    while (g_now_us < 15000000 && s_status.shot_live.phase == COFFEE_SHOT_LIVE_TAIL) {
+        advance_radio(next_sample);
+        flush();
+    }
+    assert(s_status.shot_live.phase == COFFEE_SHOT_LIVE_IDLE &&
+           s_status.shot_live.completed.scale_tail_reason == COFFEE_SHOT_SCALE_TAIL_STABLE);
     assert(coffee_shot_store_shot_detail(&db, id, &shot) == SQLITE_OK);
     assert(shot.status == COFFEE_SHOT_COMPLETE && shot.has_end &&
            shot.start_monotonic_us == 2000100 && shot.end_monotonic_us == 12000100);
+    assert(shot.has_scale_tail_reason && shot.scale_tail_reason == COFFEE_SHOT_SCALE_TAIL_STABLE);
+    assert(!storage_status().shot_queue_dropped);
+    assert(shot.scale_quality_flags == COFFEE_SHOT_SCALE_QUALITY_TARE);
+    assert(shot.has_scale_baseline && !shot.scale_baseline_weight_cg &&
+           shot.scale_baseline_start_us > shot.start_monotonic_us);
+    assert(shot.has_final_yield && shot.final_yield_cg == 3600);
+    replay_scale_connect(nullptr);
+    drain_telemetry();
     panel_replay::finish();
     assert(shot.recipe.revision == 1 && shot.recipe.pump_strength_percent == 75);
     assert(!strcmp(shot.identity.runtime_id, "a") &&
