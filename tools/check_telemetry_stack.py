@@ -615,9 +615,9 @@ def _check_elf(elf, toolchain_dir, fixed_reserve, irq_admission, evidence_path=N
     watch_bytes = platform.tasks[io.WATCH]["bytes"] - fixed_reserve - irq_admission
     platform.charge(io.WATCH, platform.by_name[io.WATCH][0], 0, watch_bytes, paths)
     main_bytes = io.MAIN_BYTES - fixed_reserve - irq_admission
-    prefix = sum(platform.main_prefix.values())
+    main_prefix = sum(platform.main_prefix.values())
     for entry in io.STARTUP:
-        platform.charge(entry, platform.by_name[entry][0], prefix, main_bytes, paths)
+        platform.charge(entry, platform.by_name[entry][0], main_prefix, main_bytes, paths)
     # The pre-VM LittleFS and hashing driver was outside the earlier
     # Rust caller. Include its real entry, with a separate limit for its
     # descendants. No other root is permitted to reach this interface.
@@ -627,9 +627,9 @@ def _check_elf(elf, toolchain_dir, fixed_reserve, irq_admission, evidence_path=N
     entry = "coffee_machine_boot"
     platform.charge(entry, platform.by_name[entry][0], caller, boot_budget, paths)
     acquire = platform.by_name[check_platform_stack.PROFILE_ACQUIRE][0]
-    prefix = sum(platform.capture_boot_frames.values())
-    check_path(paths, "Cold boot hardware profile", prefix + platform.bound(acquire), boot_budget)
-    evidence["required_profile_subtree_limit_bytes"] = boot_budget - prefix - platform.sizes[acquire]
+    boot_prefix = sum(platform.capture_boot_frames.values())
+    check_path(paths, "Cold boot hardware profile", boot_prefix + platform.bound(acquire), boot_budget)
+    evidence["required_profile_subtree_limit_bytes"] = boot_budget - boot_prefix - platform.sizes[acquire]
     data = evidence["platform"] = platform.evidence()
     data["main_prefix"] = platform.main_prefix
     data["profile_boundary"] = profile
@@ -648,7 +648,7 @@ def _check_elf(elf, toolchain_dir, fixed_reserve, irq_admission, evidence_path=N
         print(f"Receiver requires {name} and all descendants to fit in {limit} B")
     data["storage_boundaries"] = boundaries
     for entry, label in io.STARTUP.items():
-        startup = io.requirements(data, main_bytes - prefix, entry)
+        startup = io.requirements(data, main_bytes - main_prefix, entry)
         evidence[f"required_{label}_subtree_limits_bytes"] = startup
         for name, limit in sorted(startup.items()):
             print(f"{entry} requires {name} and all descendants to fit in {limit} B")
