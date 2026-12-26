@@ -78,11 +78,22 @@ import coffee_release, release_assets
 import coffee_vm_test as native, gc
 # Use the production binding to cross the GIL boundary on publish and
 # service, and verify the same receipt ledger on retry and conflict.
-try:
-    native.control_open("guest", "unix", "a" * 64, 1000)
-    raise AssertionError("an unattached VM opened a control session")
-except RuntimeError:
-    pass
+# The optional role accepts only an actual bool. All well-formed calls
+# reach the real owner's attachment check. No UART workers have started.
+opening = ("guest", "unix", "a" * 64, 1000)
+for role in ((), (False,), (True,)):
+    try:
+        native.control_open(*(opening + role))
+        raise AssertionError("an unattached VM opened a control session")
+    except RuntimeError as err:
+        assert "running" in str(err)
+for invalid in (opening[:3], opening + (True, False),
+                opening + (1,), opening + (0,), opening + (None,)):
+    try:
+        native.control_open(*invalid)
+        raise AssertionError("invalid control role or arity was accepted")
+    except TypeError:
+        pass
 assert native.admit_control()
 descriptor = bytes((3, 16, 0, 1, 2, 255, 136, 19, 0, 0, 0, 255, 0))
 plan = b"CCP1" + bytes((1,)) + descriptor + bytes(2)

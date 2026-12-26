@@ -695,19 +695,6 @@ int main() {
             self.assertEqual(completed.returncode, 0,
                              completed.stdout + completed.stderr)
 
-    def test_control_open_service_role_is_optional_and_explicit(self):
-        uart = read_native_source((CORE_DIR / "coffee_uart.c"))
-        start = uart.index("static mp_obj_t coffee_uart_control_open(")
-        end = uart.index("\nstatic MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN("
-                         "coffee_uart_control_open_obj", start)
-        control_open = uart[start:end]
-        self.assertIn("if (n_args < 4 || n_args > 5)", control_open)
-        self.assertIn("if (!mp_obj_is_bool(args[4]))", control_open)
-        self.assertIn(".service_session = service_session", control_open)
-        self.assertIn("coffee_uart_control_open_native(&input, &opened)", control_open)
-        registration = uart[end:end + 150]
-        self.assertIn("coffee_uart_control_open_obj, 4, 5", registration)
-
     def test_typed_control_inject_owns_fingerprint_ledger_and_unknown_receipts(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
