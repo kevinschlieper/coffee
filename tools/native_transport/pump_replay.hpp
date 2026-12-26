@@ -12,7 +12,8 @@ namespace replay_dimmer {
 static const char *shot;
 static unsigned writes;
 static uint32_t replacement;
-static uint8_t level;
+static uint8_t level, delayed_ack;
+static uint64_t delay_us;
 static bool ack, payload;
 
 static int32_t serial(uint8_t op, const uint8_t *bytes, uint32_t arg) {
@@ -35,8 +36,8 @@ static int32_t serial(uint8_t op, const uint8_t *bytes, uint32_t arg) {
                 assert(level == 75);
             } else {
                 const auto pending = replay_pump();
-                assert(level == 56 && pending.acknowledged_valid &&
-                       pending.acknowledged_percent == 75 &&
+                delayed_ack = pending.acknowledged_percent;
+                assert(level == 56 && pending.acknowledged_valid && delayed_ack == 75 &&
                        pending.desired_generation == replacement);
             }
         }
@@ -47,7 +48,9 @@ static int32_t serial(uint8_t op, const uint8_t *bytes, uint32_t arg) {
             if (writes == 1 && !payload) {
                 // A workspace edit lands while the old SET is in transit.
                 const uint32_t old = replay_pump().desired_generation;
-                advance_radio(g_now_us + 40000);
+                const uint64_t before = g_now_us;
+                advance_radio(before + 40000);
+                delay_us = g_now_us - before;
                 assert(coffee_data_plane_pump_strength_override(56, shot, 0));
                 const auto latest = replay_pump();
                 replacement = latest.desired_generation;

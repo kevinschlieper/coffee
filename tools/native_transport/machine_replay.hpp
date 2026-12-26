@@ -418,9 +418,12 @@ static bool replay_machine_shot(const char *dir) {
     assert(!stage_count && boot_nvs::writes.size() == confirmed_at);
     const auto retained = replay_recipe();
     assert(retained.revision == 2 && retained.pump_strength_percent == 65);
-    printf("REPLAY shot_revision=%u selected_revision=%u pump_ack=%u%% "
+    printf("REPLAY shot_revision=%u selected_revision=%u "
+           "delayed_ack=%u%% delay_us=%llu final_ack=%u%% "
            "sync_failures=%u saved_yield=%.2fg\n",
-           unsigned(shot.recipe.revision), unsigned(retained.revision), unsigned(acknowledged),
+           unsigned(shot.recipe.revision), unsigned(retained.revision),
+           unsigned(replay_dimmer::delayed_ack),
+           static_cast<unsigned long long>(replay_dimmer::delay_us), unsigned(acknowledged),
            unsigned(sync_failures), shot.final_yield_cg / 100.0);
     return true;
 }
