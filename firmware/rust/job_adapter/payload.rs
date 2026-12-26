@@ -1,6 +1,6 @@
 //! The adapter lends the task's JSON prefix and transfers an owned
 //! copy to the directory. All allocation and release happens unlocked.
-use super::{Block, Jobs, NonNull, ptr};
+use super::{Block, NonNull, ptr};
 use crate::snapshots::JobDelivery;
 
 unsafe extern "C" {
@@ -61,7 +61,7 @@ extern "C" fn coffee_job_fixture(kind: u8, state: u8) -> u32 {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_job_json(id: u32, json: *const u8, reply: &JobDelivery, limit: u32) {
     let len = reply.length as usize;
-    let input = if json.is_null() || !Jobs::accepts(len, limit as usize) {
+    let input = if json.is_null() || !super::Jobs::accepts(len, limit as usize) {
         None
     } else {
         // SAFETY: the host fixture lends its initialized response for this copy.
