@@ -5,7 +5,6 @@
 #include "ota_journal.h"
 #include "network_stream.h"
 #include "data_plane.h"
-#include "data_job_slot.h"
 #include "ota_display.h"
 #include "coffee_text.h"
 
@@ -356,7 +355,7 @@ static void run_worker(const OtaCommand &command) {
     if (command.kind == kOtaCommandPocReceiveHttpStream) {
         s_http_job_id = command.job_id;
         coffee_data_job_t result;
-        assert(coffee_job_read(command.job_id, &result));
+        assert(coffee_data_plane_job(command.job_id, &result));
         s_http_job_state = result.state;
     }
 }
@@ -494,7 +493,7 @@ static uint32_t stream_http_body(const char *transaction_id, uint32_t offset,
 
 static unsigned state(uint32_t job) {
     coffee_data_job_t result;
-    assert(job && coffee_job_read(job,&result));
+    assert(job && coffee_data_plane_job(job,&result));
     return result.state;
 }
 
@@ -755,7 +754,7 @@ static void test_journal_upload() {
                              const char *error = nullptr) {
         const auto job = coffee_data_plane_ota_candidate_restore(kGoodSha, n, digest, release);
         coffee_data_job_t result;
-        assert(job && coffee_job_read(job, &result));
+        assert(job && coffee_data_plane_job(job, &result));
         assert(!hash_initialized && !s_usb_ota_poc_receive_file && !bounce);
         if (!error) {
             assert(result.state == 2 && status().state == kOtaStaged);

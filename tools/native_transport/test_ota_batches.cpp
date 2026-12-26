@@ -1,6 +1,5 @@
 // Exercise admission and queue refusal through the public update producers.
 #include "data_plane.h"
-#include "data_job_slot.h"
 #include "shot_storage.hpp"
 #include <cassert>
 #include <cstdio>
@@ -158,7 +157,7 @@ int main() {
     fail_enqueue = true;
     assert(!submit() && !coffee_update_streaming());
     coffee_data_job_t failure = {};
-    assert(coffee_job_read(queued.job_id, &failure));
+    assert(coffee_data_plane_job(queued.job_id, &failure));
     assert(failure.state == 3 && !strcmp(failure.error, "native OTA queue is full"));
     reset();
     assert(!coffee_data_plane_ota_upload_stream(transaction, 1, 12, nullptr, 0, 1));

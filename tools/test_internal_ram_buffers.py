@@ -46,8 +46,6 @@ class InternalRamBufferTests(unittest.TestCase):
             extract_function(source, 'extern "C" void coffee_slot_free('),
             extract_function(source, 'extern "C" void *coffee_slot_alloc('),
             extract_function(source, 'extern "C" uint64_t coffee_slot_clock('),
-            extract_function(source, 'extern "C" bool coffee_data_plane_job_payload('),
-            extract_function(source, 'extern "C" bool coffee_data_plane_job('),
         ))
         harness = r'''
 #include "data_plane.h"

@@ -417,7 +417,7 @@ static void accept_injected(TelemetryState *state, bool pressed, uint64_t at) {
     process_telemetry_record(state, record);
 }
 int main() {
-    assert(coffee_target_profile(96.0f, false));
+    assert(coffee_data_plane_set_target_profile(96.0f));
     TelemetryState state = {};
     Events events = {};
     assert(coffee_test_start_events());
@@ -427,13 +427,13 @@ int main() {
     // ADC 704 is 101.12194 C before the ten-degree offset.
     assert(fabsf(s_snapshot.temperature_c - 91.12194f) < 0.0001f &&
            s_snapshot.timer_state == COFFEE_MACHINE_TIMER_WARMING);
-    assert(coffee_target_profile(93.0f, false));
+    assert(coffee_data_plane_set_target_profile(93.0f));
     coffee_test_publish(&state, 1000200);
     assert(s_snapshot.timer_state == COFFEE_MACHINE_TIMER_READY);
-    assert(coffee_target_profile(88.0f, false));
+    assert(coffee_data_plane_set_target_profile(88.0f));
     coffee_test_publish(&state, 1000300);
     assert(s_snapshot.timer_state == COFFEE_MACHINE_TIMER_COOLING);
-    assert(coffee_target_profile(96.0f, false));
+    assert(coffee_data_plane_set_target_profile(96.0f));
     uint8_t split_start[18];
     frame(1, 2000000, split_start);
     accept_mirrored_chunk(&state, split_start, 7, 2000000, 2000100);
@@ -929,7 +929,7 @@ int main() {
             built = subprocess.run([
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(NATIVE), "-I", str(ROOT / "tools/native_transport"), str(source_file),
-                str(NATIVE / "shot_recorder.cpp"), *rust_link_args(feature="machine-events-host,pump-host", discard_unused=True), "-o", str(executable),
+                str(NATIVE / "shot_recorder.cpp"), *rust_link_args(feature="machine-events-host,pump-host,jobs-host", discard_unused=True), "-o", str(executable),
             ], cwd=ROOT, text=True, capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             result = subprocess.run([str(executable)], cwd=ROOT, text=True,
@@ -1684,7 +1684,6 @@ int main() {
         sqlite_dir = stage(SQLITE_STAGE)
         source = read_native_source("data_plane.cpp")
         production_helpers = "\n".join((
-            '#include "data_plane_ota_api.inc.hpp"',
             '#include "data_plane_record_clock.inc.hpp"',
             '#include "coffee_text.h"',
             extract_function(source, 'extern "C" void *coffee_query_allocate('),
@@ -6030,7 +6029,7 @@ static bool flow_debug_storage_roundtrip_case() {
 }
 
 static void run_telemetry() {
-    assert(coffee_target_profile(96.0f, false));
+    assert(coffee_data_plane_set_target_profile(96.0f));
     replay_client_begin();
     assert(telemetry_waits == 2 && telemetry_worker && coffee_test_telemetry_queue() == &inputs);
     while (inputs.count) telemetry_turn();
@@ -6092,7 +6091,7 @@ int main(int argc, char **argv) {
     }
     if (argc == 3 && (!strcmp(argv[1], "--replay") || !strcmp(argv[1], "--observe-detach"))) {
         observe_detach = !strcmp(argv[1], "--observe-detach");
-        assert(coffee_target_profile(96.0f, false));
+        assert(coffee_data_plane_set_target_profile(96.0f));
         assert(replay_machine_shot(argv[2]));
         boot_nvs::output();
         replay_brew_end();
@@ -6101,7 +6100,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "--storage")) {
-        assert(coffee_target_profile(96.0f, false));
+        assert(coffee_data_plane_set_target_profile(96.0f));
         replay_client_begin();
         assert(shot_query_owner_notification_case());
         replay_brew_end();
@@ -6140,7 +6139,7 @@ int main(int argc, char **argv) {
         const auto old=resource_test::root+"/"+resource_test::oversized_log;
         resource_test::seed(old,"old");
         assert(!truncate(old.c_str(),100ULL * 1024 * 1024 + 1));
-        assert(coffee_target_profile(96.0f, false));
+        assert(coffee_data_plane_set_target_profile(96.0f));
         replay_client_begin();
         assert(coffee_test_storage_pending() == &storage && storage.json);
         coffee_storage_task(nullptr);
@@ -6161,7 +6160,7 @@ int main(int argc, char **argv) {
         replay_supervisor_end();
         return 0;
     }
-    assert(coffee_target_profile(96.0f, false));
+    assert(coffee_data_plane_set_target_profile(96.0f));
     assert(coffee_test_wake_start());
     coffee_test_launch_pump();
     assert(native_preinfusion_flow_case());

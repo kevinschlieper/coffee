@@ -25,17 +25,14 @@ DATA_PLANE_OWNER_FILES = {
         "data_plane_ota_state.inc.hpp",
         "usb_receiver.inc.hpp",
         "data_plane_storage_worker.inc.hpp",
-        "data_plane_ota_api.inc.hpp",
     ),
     "telemetry": (
         "data_plane_record_clock.inc.hpp",
         "data_plane_telemetry_queue.inc.hpp",
         "data_plane_telemetry_wait.inc.hpp",
-        "data_plane_target_api.inc.hpp",
     ),
     "brew": (
         "data_plane_brew_api.inc.hpp",
-        "data_plane_target_api.inc.hpp",
     ),
     "pump": (
         "data_plane_pump_owner.inc.hpp",

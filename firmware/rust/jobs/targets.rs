@@ -29,6 +29,7 @@ impl Targets {
         self.brew = value as f32 / 10.0;
         c"legacy_nvs"
     }
+    #[cfg(any(feature = "jobs-host", feature = "queue-host", target_arch = "xtensa"))]
     pub(crate) fn set(&mut self, value: f32, steam: bool) -> Option<i16> {
         if !(0.0..=150.0).contains(&value) {
             return None;

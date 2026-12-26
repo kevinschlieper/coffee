@@ -67,8 +67,6 @@ extern "C" void *coffee_slot_alloc(uint32_t bytes) {
     return fail_psram_allocation ? nullptr : malloc(bytes);
 }
 extern "C" void coffee_slot_free(void *memory) { assert(!locked); free(memory); }
-#define portENTER_CRITICAL(lock) coffee_slot_lock(true)
-#define portEXIT_CRITICAL(lock) coffee_slot_lock(false)
 
 DIR *fixture_opendir(const char *path);
 int fixture_stat(const char *path, struct stat *info);
@@ -96,7 +94,6 @@ static int fixture_access(const char *,int);
 #define remove(path) fixture_remove(path)
 
 #include "resource_history.cpp"
-// COFFEE_FUNCTIONS
 
 #undef access
 #undef opendir

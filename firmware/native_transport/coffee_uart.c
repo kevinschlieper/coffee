@@ -62,7 +62,6 @@ extern size_t coffee_data_plane_log_files(coffee_log_file_t *files, size_t capac
 extern uint32_t coffee_data_plane_request_log_range(const char *name,
                                                      uint32_t offset,
                                                      uint16_t length);
-extern bool coffee_data_plane_job(uint32_t job_id, coffee_data_job_t *job);
 
 /* The pinned board build includes Cmodules in an unoptimized target as well. */
 #pragma GCC optimize ("Os")

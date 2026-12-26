@@ -5840,6 +5840,7 @@ uint64_t now_us() {
 ''' + profile_code + r'''
 extern "C" uint64_t coffee_brew_tick() { return now_us(); }
 extern "C" void coffee_brew_enter() {}
+extern "C" void coffee_slot_lock(bool enter) { if (!enter) fake_exit(&s_lock); }
 extern "C" void coffee_brew_leave() { fake_exit(&s_lock); }
 void fake_exit(int *lock) {
     (void)lock;
@@ -5868,7 +5869,7 @@ int main() {
     assert(snapshot.timer_state == COFFEE_MACHINE_TIMER_WARMING);
     assert(s_snapshot.sensor_temperature_c == 99.0f);
 
-    assert(coffee_target_profile(142.5f, true));
+    assert(coffee_data_plane_set_steam_target_profile(142.5f));
     s_snapshot.steam_mode_known = true;
     s_snapshot.steam_mode = true;
     s_snapshot.steam_mode_on_us = 800;
@@ -5880,7 +5881,7 @@ int main() {
     assert(steam_snapshot.display_offset_c == 0.0f);
     assert(steam_snapshot.steam_mode_on_us == 800);
     assert(steam_snapshot.timer_state == COFFEE_MACHINE_TIMER_READY);
-    assert(coffee_target_profile(140.0f, true));
+    assert(coffee_data_plane_set_steam_target_profile(140.0f));
     assert(coffee_data_plane_snapshot(&steam_snapshot));
     assert(steam_snapshot.timer_state == COFFEE_MACHINE_TIMER_COOLING);
     s_snapshot.sample_rx_us = 0;
@@ -5931,7 +5932,7 @@ int main() {
             binary = Path(directory) / "snapshot_pair"
             path.write_text(witness)
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
-                "-Werror", "-I", str(CORE_DIR), str(path), *rust_link_args(feature="workspace-host", discard_unused=True), "-o", str(binary)],
+                "-Werror", "-I", str(CORE_DIR), str(path), *rust_link_args(feature="workspace-host,jobs-host", discard_unused=True), "-o", str(binary)],
                 text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)

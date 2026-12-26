@@ -41,6 +41,14 @@ pub(super) fn started() {
     crate::startup::started();
 }
 
+// A component witness can exercise the same publication step as the
+// last successful boot operation without launching any platform tasks.
+#[cfg(all(feature = "machine-host", not(target_arch = "xtensa")))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_publish_started() {
+    started();
+}
+
 // The successful claimant consumes the boot-lifetime PSRAM allocation.
 // Reattaching the VM cannot create a second workspace or borrow it.
 pub(crate) fn take_brew() -> Option<&'static mut crate::pump::state::decision::Workspace> {

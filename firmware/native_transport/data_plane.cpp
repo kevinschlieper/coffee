@@ -16,7 +16,6 @@
 #include "resource_history.h"
 #include "shot_store.h"
 #include "coffee_sqlite_vfs.h"
-#include "data_job_slot.h"
 #include "brew_runtime.h"
 #include "brew_safety.h"
 #include "pump_strength_protocol.h"
@@ -251,9 +250,5 @@ extern "C" void coffee_wake_take(SemaphoreHandle_t handle, int32_t timeout_ms) {
 
 #include "data_plane_storage_status_api.inc.hpp"
 
-#include "data_plane_target_api.inc.hpp"
 
 #include "data_plane_shot_storage_api.inc.hpp"
-
-
-#include "data_plane_ota_api.inc.hpp"

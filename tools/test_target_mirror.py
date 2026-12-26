@@ -20,16 +20,11 @@ class TargetMirrorNativeTests(unittest.TestCase):
             shutil.which("g++")
         self.assertIsNotNone(compiler)
         source = read_native_source("data_plane.cpp")
-        helpers = "\n".join(extract_function(source, signature) for signature in (
-            'extern "C" int32_t coffee_start_target(',
-            'extern "C" bool coffee_data_plane_set_target_profile(',
-            'extern "C" bool coffee_data_plane_set_steam_target_profile(',
-            'extern "C" uint32_t coffee_data_plane_set_target(',
-            'extern "C" bool coffee_data_plane_job(',
-        ))
+        helpers = extract_function(source, 'extern "C" int32_t coffee_start_target(')
         harness = r'''
 #include "data_plane.h"
 #include "data_job_slot.h"
+#include <atomic>
 #include "pump_strength_protocol.h"
 #include <array>
 #include <cassert>
@@ -48,22 +43,33 @@ static const int ESP_OK = 0;
 static const int ESP_ERR_NVS_NOT_FOUND = -1;
 static const int NVS_READONLY = 0;
 static std::mutex s_lock;
-#define portENTER_CRITICAL(mux) ((mux)->lock())
-#define portEXIT_CRITICAL(mux) ((mux)->unlock())
 #include "../../tools/native_transport/machine_fixture.hpp"
-bool s_started = false;
-#define coffee_data_plane_started() s_started
+extern "C" void coffee_test_publish_started();
+extern "C" void coffee_startup_diagnostics_started() {}
 extern "C" const char *coffee_target_restore();
+static thread_local bool holding_slot;
+static std::atomic<unsigned> retired{0};
 extern "C" void coffee_slot_lock(bool enter) {
+    assert(holding_slot != enter);
     if (enter) s_lock.lock();
     else s_lock.unlock();
+    holding_slot = enter;
+}
+extern "C" uint64_t coffee_slot_clock() { return 1; }
+extern "C" void *coffee_slot_alloc(uint32_t bytes) {
+    assert(!holding_slot);
+    return std::malloc(bytes);
 }
 static float read_target() {
     float brew;
     coffee_target_read(&brew, nullptr);
     return brew;
 }
-static void heap_caps_free(void *memory) { std::free(memory); }
+extern "C" void coffee_slot_free(uint8_t *memory) {
+    assert(!holding_slot && memory);
+    ++retired;
+    std::free(memory);
+}
 
 static int nvs_open_result = ESP_OK;
 static int nvs_get_result = ESP_OK;
@@ -168,7 +174,8 @@ int main() {
     assert(read_target() == 101.2f);
 
     // Once started, the mirror and completed receipt are one atomic update.
-    s_started = true;
+    coffee_test_publish_started();
+    assert(coffee_data_plane_started());
     uint32_t first_id = coffee_data_plane_set_target(98.2f);
     assert(first_id != 0);
     coffee_data_job_t first = {};
@@ -184,6 +191,15 @@ int main() {
 
     // Concurrent callers keep unique receipt identity and the matching target
     // value in each job, while the shared mirror reflects one complete update.
+    // Fill one slot with an owned JSON block. The eight successful
+    // target updates must retire that receipt exactly once, unlocked.
+    const uint32_t previous = coffee_job_fixture(5, 1);
+    coffee_job_delivery_t page = {};
+    page.length = 2;
+    coffee_job_json(previous, "{}", &page, 2);
+    coffee_data_job_t receipt = {};
+    assert(coffee_data_plane_job(previous, &receipt) && receipt.length == 2);
+    assert(retired == 0);
     const std::array<float, 8> targets = {
         90.0f, 90.1f, 90.2f, 90.3f, 91.0f, 91.1f, 91.2f, 91.3f};
     std::array<uint32_t, 8> ids = {};
@@ -197,6 +213,7 @@ int main() {
         });
     }
     for (std::thread &thread : threads) thread.join();
+    assert(retired == 1 && !coffee_data_plane_job(previous, &receipt));
     std::set<uint32_t> unique(ids.begin(), ids.end());
     assert(unique.size() == ids.size());
     bool mirror_matches_completed_job = false;

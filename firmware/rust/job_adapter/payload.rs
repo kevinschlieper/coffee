@@ -6,7 +6,6 @@ use crate::snapshots::JobDelivery;
 unsafe extern "C" {
     fn coffee_slot_alloc(length: u32) -> Option<NonNull<u8>>;
     fn coffee_slot_free(block: NonNull<u8>);
-    fn coffee_slot_lock(enter: bool);
     safe fn coffee_slot_clock() -> u64;
 }
 
@@ -14,14 +13,7 @@ pub(crate) fn now() -> u64 {
     coffee_slot_clock()
 }
 
-pub(crate) fn locked<T>(f: impl FnOnce(&mut Jobs) -> T) -> T {
-    // SAFETY: this is the same lock as the binding readers. Only
-    // synchronous directory operations run within these closures.
-    unsafe { coffee_slot_lock(true) }
-    let result = unsafe { super::locked(f) };
-    unsafe { coffee_slot_lock(false) }
-    result
-}
+pub(crate) use super::access as locked;
 
 pub(crate) fn fail(id: u32, too_large: bool) {
     locked(|jobs| jobs.failed_copy(id, too_large))

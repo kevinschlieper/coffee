@@ -3,13 +3,9 @@
 
 #include "data_plane.h"
 
-// Hold the data-plane lock over directory operations.
-// Ownership transfers on successful completion only. Release any retired
-// block after leaving the critical section.
+// Only host fixtures can seed a directory slot directly. The workspace
+// reads receipts through data_plane.h on both host and device.
 extern "C" {
-bool coffee_job_read(uint32_t id, coffee_data_job_t *result);
-bool coffee_job_page(uint32_t id, uint32_t offset, uint8_t *bytes, uint16_t capacity,
-                     uint16_t *length, uint16_t *total);
 #ifndef ESP_PLATFORM
 uint32_t coffee_job_fixture(uint8_t kind, uint8_t state);
 void coffee_job_counter(uint32_t next);

@@ -1039,8 +1039,6 @@ uint32_t coffee_pump_flow_commit(const char *shot_id,
 // The return value indicates a brew profile installed by the workspace.
 bool coffee_target_read(float *brew, float *steam);
 #endif
-bool coffee_target_profile(float celsius, bool steam);
-uint32_t coffee_target_begin(float celsius, bool started, uint8_t **retired);
 
 bool coffee_data_plane_job(uint32_t job_id, coffee_data_job_t *job);
 bool coffee_data_plane_job_payload(uint32_t job_id, uint32_t offset,
