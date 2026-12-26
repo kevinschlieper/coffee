@@ -60,7 +60,7 @@ class EmbeddedReleaseTests(unittest.TestCase):
                 # repeated in their C11 definitions.
                 "CFLAGS_EXTRA=-std=gnu11",
                 "USER_C_MODULES=" + str(root / "modules"),
-                "LDFLAGS_EXTRA=" + " ".join(rust_link_args(feature="scale-host,screen-host,workspace-host,brew-host", discard_unused=True)),
+                "LDFLAGS_EXTRA=" + " ".join(rust_link_args(feature="scale-host,screen-host,workspace-host,brew-host,logs-host", discard_unused=True)),
                 "FROZEN_MANIFEST=" + str(manifest),
                 "MICROPY_PY_BTREE=0", "MICROPY_PY_FFI=0", "MICROPY_PY_SSL=0"]
             compiled = subprocess.run(command, capture_output=True, text=True,
@@ -130,7 +130,43 @@ assert native.control_publish("guest", 1, 4, b"CCP1" + bytes(2))["generation"] =
 assert native.control_service("guest", 5, claim)["state"] == "accepted"
 assert native.control_service("guest", 5, claim)["duplicate"]
 assert native.control_receipt("guest", 5)["state"] == "accepted"
-assert native.control_poll("guest", 1)["records"] == []
+# Deny individual native heaps, then fail the interpreter allocation
+# after the real Rust owner returned its detached result. Changing the
+# fault mask also checks that no native scratch survives the call.
+import micropython
+external, internal = 1, 2
+both = external | internal
+native.scratch_faults(0)
+try:
+    native.control_poll("stale", 1)
+    raise AssertionError("a stale control session could poll the current session")
+except ValueError:
+    pass
+assert native.scratch_faults(0) == external
+def poll():
+    return native.control_poll("guest", 1)["records"]
+for read in (native.log_files, poll):
+    native.scratch_faults(both)
+    try:
+        read()
+        raise AssertionError("read succeeded without native scratch")
+    except MemoryError:
+        pass
+    assert native.scratch_faults(external) == both
+    assert read() == []
+    assert native.scratch_faults(0) == both
+    micropython.heap_lock()
+    try:
+        read()
+    except MemoryError:
+        pass
+    else:
+        raise AssertionError("boxing succeeded with the heap locked")
+    finally:
+        micropython.heap_unlock()
+    assert native.scratch_faults(0) == external
+    assert read() == []
+    assert native.scratch_faults(0) == external
 assert native.control_close("guest", 6)["state"] == "closed"
 
 # Release the parser and the GIL before boxing or raising, including

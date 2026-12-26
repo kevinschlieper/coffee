@@ -2647,40 +2647,6 @@ int main() {
             self.assertEqual(completed.returncode, 0,
                              completed.stdout + completed.stderr)
 
-    def test_python_bindings_use_per_call_scratch_with_exception_cleanup(self):
-        source = read_native_source((CORE_DIR / "coffee_uart.c"))
-        log_start = source.index("static mp_obj_t coffee_uart_log_files(void)")
-        log_end = source.index("\nstatic MP_DEFINE_CONST_FUN_OBJ_0(coffee_uart_log_files_obj",
-                                log_start)
-        log_files = source[log_start:log_end]
-        poll_start = source.index("static mp_obj_t coffee_uart_control_poll(")
-        poll_end = source.index(
-            "\nstatic MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(coffee_uart_control_poll_obj",
-            poll_start)
-        poll = source[poll_start:poll_end]
-        scratch_start = source.index(
-            "static void *coffee_uart_binding_scratch_alloc(")
-        scratch_end = source.index(
-            "\nstatic mp_obj_t coffee_uart_log_files(", scratch_start)
-        scratch_allocator = source[scratch_start:scratch_end]
-
-        self.assertNotIn("coffee_log_file_t files[", log_files)
-        self.assertIn("coffee_uart_binding_scratch_alloc(", log_files)
-        self.assertIn("nlr_push(&nlr)", log_files)
-        self.assertIn("heap_caps_free(files)", log_files)
-        self.assertIn("nlr_jump(exception)", log_files)
-
-        self.assertNotIn("coffee_control_poll_t poll =", poll)
-        self.assertIn("coffee_uart_binding_scratch_alloc(sizeof(*poll))", poll)
-        self.assertLess(poll.index("coffee_uart_binding_scratch_alloc(sizeof(*poll))"),
-                        poll.index("coffee_uart_control_poll_native("))
-        self.assertLess(poll.index("coffee_uart_control_poll_native("),
-                        poll.index("nlr_push(&nlr)"))
-        self.assertIn("nlr_jump(exception)", poll)
-        self.assertIn("heap_caps_free(poll)", poll)
-        self.assertIn("MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT", scratch_allocator)
-        self.assertIn("MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT", scratch_allocator)
-
     def _display_layout(self, *scenarios):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)

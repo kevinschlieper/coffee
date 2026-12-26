@@ -74,18 +74,41 @@ static MP_DEFINE_CONST_FUN_OBJ_1(timestamp_obj, timestamp);
 #include "client_commands.h"
 #include "lib/crypto-algorithms/sha256.h"
 
+// Let the real binding choose between external and internal RAM. Keep
+// both native heaps separate from the interpreter heap that boxes results.
+#include "data_plane.h"
+enum { MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_INTERNAL = 2, MALLOC_CAP_8BIT = 4 };
 static void *scratch;
-static void *coffee_uart_binding_scratch_alloc(size_t bytes) {
+static unsigned unavailable, attempted;
+static void *heap_caps_calloc(size_t count, size_t bytes, unsigned caps) {
     if (scratch || coffee_test_vm_pending()) VM_FAILURE();
-    scratch = calloc(1, bytes);
+    unsigned region = caps & ~MALLOC_CAP_8BIT;
+    if (!(caps & MALLOC_CAP_8BIT) ||
+        (region != MALLOC_CAP_SPIRAM && region != MALLOC_CAP_INTERNAL)) VM_FAILURE();
+    attempted |= region;
+    if (region & unavailable) return NULL;
+    scratch = calloc(count, bytes);
     if (!scratch) VM_FAILURE();
     return scratch;
 }
+static mp_obj_t scratch_faults(mp_obj_t mask) {
+    if (scratch || coffee_test_vm_pending()) VM_FAILURE();
+    unsigned prior = attempted;
+    attempted = 0;
+    unavailable = mp_obj_get_int(mask);
+    return mp_obj_new_int(prior);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(scratch_faults_obj, scratch_faults);
 static void heap_caps_free(void *block) {
     if (!scratch || block != scratch) VM_FAILURE();
     free(block);
     scratch = NULL;
 }
+#include "coffee_uart_target_logs.inc.h"
+// The device registers this sibling from the same include. There is
+// no history queue in this VM fixture.
+static __attribute__((unused)) MP_DEFINE_CONST_FUN_OBJ_1(
+    coffee_uart_resource_history_submit_obj, coffee_uart_resource_history_submit);
 #include "coffee_uart_control_binding.inc.h"
 
 // No workers in this fixture. Install native storage and admit the
@@ -253,6 +276,8 @@ static const mp_rom_map_elem_t functions[] = {
     { MP_ROM_QSTR(MP_QSTR_control_close), MP_ROM_PTR(&coffee_uart_control_close_obj) },
     { MP_ROM_QSTR(MP_QSTR_control_status), MP_ROM_PTR(&coffee_uart_control_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_control_receipt), MP_ROM_PTR(&coffee_uart_control_receipt_obj) },
+    { MP_ROM_QSTR(MP_QSTR_log_files), MP_ROM_PTR(&coffee_uart_log_files_obj) },
+    { MP_ROM_QSTR(MP_QSTR_scratch_faults), MP_ROM_PTR(&scratch_faults_obj) },
     { MP_ROM_QSTR(MP_QSTR_control_poll), MP_ROM_PTR(&coffee_uart_control_poll_obj) },
     { MP_ROM_QSTR(MP_QSTR_make), MP_ROM_PTR(&coffee_uart_protocol_make_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_validate), MP_ROM_PTR(&coffee_uart_protocol_validate_frame_obj) },
