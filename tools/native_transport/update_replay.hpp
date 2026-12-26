@@ -45,7 +45,7 @@ static int esp_image_verify(int, const esp_partition_pos_t *, esp_image_metadata
 static void esp_restart() { abort(); }
 extern "C" int nvs_set_u64(uint32_t, const char *, uint64_t) { abort(); }
 extern "C" bool coffee_rtc_context_commit(const coffee_panic_context_t *) { abort(); }
-static uint64_t coffee_usb_ota_poc_main_boot_elapsed_us() { abort(); }
+extern "C" uint64_t coffee_watch_clock() { abort(); }
 struct InternalHeapSample { uint32_t free_bytes, largest_block; };
 static InternalHeapSample internal_heap_sample() { abort(); }
 #include "data_plane_ota_state.inc.hpp"

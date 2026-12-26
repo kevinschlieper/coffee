@@ -114,7 +114,7 @@ SLOT_DRIVERS = JOURNAL_READ | JOURNAL_WRITE | IMAGE_HASH | {
     "coffee_rtc_context_read", "coffee_rtc_context_commit",
     "coffee_stage_running", "coffee_slot_recovery", "coffee_stage_verify",
     "coffee_stage_state", "coffee_stage_wait",
-    "coffee_slot_health", "coffee_slot_mark_valid",
+    "coffee_watch_clock", "coffee_slot_mark_valid",
     "coffee_slot_read", "coffee_slot_select_recovery", "coffee_slot_restart",
     "coffee_slot_yield", "coffee_storage_transition",
 }
@@ -379,7 +379,7 @@ ROOTS = OTA_COMMON | {
     "coffee_uart_control_status_native", "coffee_uart_control_receipt_native",
     "coffee_uart_control_poll_native",
     "coffee_control_steam_water_mode_update",
-    "coffee_ota_watchdog_start", "coffee_watch_task", "coffee_watch_elapsed",
+    "coffee_ota_watchdog_start", "coffee_watch_task",
     "coffee_ota_watchdog_trial_active", "coffee_usb_ota_poc_test_hold_if_requested",
     "coffee_body_task",
     "coffee_data_plane_start", "coffee_data_plane_start_error",

@@ -2,6 +2,31 @@
 //! The caller can only perform the current bounded command. Its receipt
 //! determines whether a prepared journal generation can become current.
 //! A reset always resumes from the last durable record.
+// The boot deadline and the storage worker interpret the same driver
+// result. An absent OTA record is distinct from an inspection error.
+#[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Boot {
+    Valid,
+    Pending,
+    Other,
+    Untracked,
+    Error,
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
+impl From<u8> for Boot {
+    fn from(code: u8) -> Self {
+        match code {
+            1 => Self::Valid,
+            2 => Self::Pending,
+            3 => Self::Other,
+            4 => Self::Untracked,
+            _ => Self::Error,
+        }
+    }
+}
+
 #[cfg(any(feature = "update-host", target_arch = "xtensa"))]
 mod activation;
 #[cfg(any(feature = "board-host", target_arch = "xtensa"))]

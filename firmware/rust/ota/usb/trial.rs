@@ -19,10 +19,13 @@ pub(super) fn hold(record: &Authority, main: bool, pending: bool) -> bool {
 pub(in crate::ota) fn inspect(memory: &mut Authority) -> (bool, bool) {
     use crate::ota::watch_adapter as io;
     let present = super::nvs::load(memory) == super::authority::Lookup::Present;
-    let (main, pending) = io::running();
+    let (main, state) = io::running();
     let recorded = present
         && candidate(memory, main, io::release()).is_some_and(|(slot, image)| {
             io::stamp(&image.digest, &image.release, memory.generation(), slot)
         });
-    (recorded, present && hold(memory, main, pending))
+    (
+        recorded,
+        present && hold(memory, main, state == crate::ota::Boot::Pending),
+    )
 }

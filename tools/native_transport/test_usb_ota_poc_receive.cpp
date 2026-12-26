@@ -868,7 +868,16 @@ static void test_journal_upload() {
 
 #include "usb_wire_host.hpp"
 
+extern "C" uint8_t coffee_watch_running(bool *main) {
+    *main = true;
+    return coffee_stage_state(esp_ota_get_running_partition());
+}
+
 int main() {
+    // Take the health interval from the same clock as the boot deadline.
+    boot_clock = (1ULL << 32) - 1000;
+    coffee_ota_watchdog_start();
+    boot_clock += 123456;
     coffee_test_install_updates(&deferred);
     uint8_t digest[32];
     char expected_sha[65];

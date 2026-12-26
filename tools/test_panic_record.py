@@ -876,7 +876,8 @@ class PanicRecordTests(unittest.TestCase):
 #include "usb_ota_poc.h"
 #include "coffee_panic_record.h"
 #include "coffee_ota_bootwatch.h"
-typedef enum { ESP_OTA_IMG_UNDEFINED, ESP_OTA_IMG_PENDING_VERIFY } esp_ota_img_states_t;
+typedef enum { ESP_OTA_IMG_UNDEFINED, ESP_OTA_IMG_PENDING_VERIFY, ESP_OTA_IMG_VALID } esp_ota_img_states_t;
+#define ESP_ERR_NOT_FOUND 0x105
 typedef struct { int subtype; } esp_partition_t;
 #define ESP_OK 0
 #define ESP_PARTITION_SUBTYPE_APP_OTA_0 1
@@ -886,7 +887,7 @@ typedef struct { int subtype; } esp_partition_t;
 #define ESP_LOGE(tag, format, ...) ((void)(tag), (void)(format))
 static uint64_t now;
 static const esp_partition_t running = {1};
-static bool pending, start_failed, healthy, saved;
+static bool pending, start_failed, healthy, saved, state_unreadable;
 static int launches, stopped, restarts, delay_count;
 static void (*task)(void *);
 static coffee_usb_ota_poc_record_t boot_record;
@@ -929,7 +930,8 @@ int64_t esp_timer_get_time(void) { return now; }
 const esp_partition_t *esp_ota_get_running_partition(void) { return &running; }
 int esp_ota_get_state_partition(const esp_partition_t *part, esp_ota_img_states_t *state) {
     assert(part == &running);
-    *state = pending ? ESP_OTA_IMG_PENDING_VERIFY : ESP_OTA_IMG_UNDEFINED;
+    if (state_unreadable) return -1;
+    *state = pending ? ESP_OTA_IMG_PENDING_VERIFY : ESP_OTA_IMG_VALID;
     return ESP_OK;
 }
 int xTaskCreate(void (*entry)(void *),const char *name,int bytes,void *arg,int priority,void *handle) {
@@ -980,7 +982,11 @@ int main(int argc, char **argv) {
     coffee_usb_ota_poc_test_hold_if_requested();
     assert(!stamped && !coffee_ota_watchdog_trial_active());
     candidate(coffee_release_payload_id,true);
+    // A changed result at trial inspection must not arm a deliberate
+    // stall when the startup read did not launch a watchdog.
+    pending=true;
     coffee_usb_ota_poc_test_hold_if_requested();
+    pending=false;
     assert(stamped==1 && !coffee_ota_watchdog_trial_active());
     rtc_ok=true;
     coffee_usb_ota_poc_test_hold_if_requested();
@@ -1003,9 +1009,12 @@ int main(int argc, char **argv) {
     now=(1ULL<<32)-1000;
     coffee_ota_watchdog_start();
     now+=120000;
+    // Losing the state query after admitting a pending image must
+    // never count as confirmation. The original deadline still applies.
+    state_unreadable=true;
     task(NULL);
     assert(stopped==1 && restarts==2 && saved);
-    assert(coffee_usb_ota_poc_main_boot_elapsed_us()==150120000);
+    assert(delay_count==600);
     return 0;
 }
 '''

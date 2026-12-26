@@ -4,19 +4,11 @@
 //! confirm a dual-slot image.
 #![forbid(unsafe_code)]
 use super::{
+    Boot,
     record::{Id, MAX_IMAGE},
     update_adapter::slot::{self as io, Main},
 };
 use core::ffi::CStr;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Boot {
-    Valid,
-    Pending,
-    Other,
-    Untracked,
-    Error,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ImageState {

@@ -53,9 +53,6 @@ extern "C" bool coffee_slot_main(uint32_t *address, uint32_t *capacity) {
     return true;
 }
 
-extern "C" uint64_t coffee_slot_health() {
-    return coffee_usb_ota_poc_main_boot_elapsed_us();
-}
 extern "C" bool coffee_slot_mark_valid() {
     return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK;
 }
@@ -135,13 +132,9 @@ extern "C" uint32_t coffee_stage_verify(const esp_partition_t *running,
     return esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &position, metadata) == ESP_OK
         ? metadata->image_len : 0;
 }
+#include "coffee_partition_state.inc.h"
 extern "C" uint8_t coffee_stage_state(const esp_partition_t *running) {
-    esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
-    const auto result = esp_ota_get_state_partition(running, &state);
-    if (result == ESP_ERR_NOT_FOUND) return 4;
-    if (result != ESP_OK) return 0;
-    if (state == ESP_OTA_IMG_VALID) return 1;
-    return state == ESP_OTA_IMG_PENDING_VERIFY ? 2 : 3;
+    return coffee_partition_state(running);
 }
 extern "C" void coffee_stage_wait(uint32_t ms) {
     auto ticks = pdMS_TO_TICKS(ms);

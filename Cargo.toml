@@ -60,7 +60,7 @@ wake-host = []
 # Link the production body reader with the host socket and queue adapters.
 stream-host = []
 # Link the storage worker to host slot, digest and queue operations.
-update-host = ["stream-host", "journal-host", "queue-host"]
+update-host = ["stream-host", "journal-host", "queue-host", "watch-host"]
 # Submit real update jobs through a synchronous host queue.
 queue-host = ["status-host"]
 status-host = []

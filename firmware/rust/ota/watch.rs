@@ -2,7 +2,7 @@
 //! published before the first task is created. Only the trial latch can
 //! change after that point, while candidate diagnostics are being installed.
 #![forbid(unsafe_code)]
-use super::watch_adapter as io;
+use super::{Boot, watch_adapter as io};
 use core::sync::atomic::{
     AtomicBool, AtomicU32,
     Ordering::{Acquire, Release},
@@ -29,7 +29,7 @@ impl Watch {
         self.low.store(start as u32, Release);
         self.high.store((start >> 32) as u32, Release);
         self.trial.store(false, Release);
-        let pending = io::running().1;
+        let pending = io::running().1 == Boot::Pending;
         self.pending.store(pending, Release);
         if pending && !io::spawn() {
             io::refused();
@@ -42,7 +42,9 @@ impl Watch {
     }
     pub(super) fn trial(&self, recorded: bool, hold: bool) {
         self.trial.store(recorded, Release);
-        if hold {
+        // A later inspection alone cannot justify a deliberate stall
+        // if no watchdog was armed at startup.
+        if hold && self.pending.load(Acquire) {
             io::announce();
             loop {
                 io::wait(1000);
@@ -61,7 +63,9 @@ impl Watch {
     pub(super) fn run(&self) {
         let started = io::clock();
         loop {
-            if !io::running().1 {
+            // A failed read cannot confirm a previously pending image.
+            // Keep the original deadline, including across lost metadata.
+            if io::running().1 == Boot::Valid {
                 io::finish();
                 return;
             }

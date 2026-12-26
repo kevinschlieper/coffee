@@ -29,7 +29,6 @@ unsafe extern "C" {
     fn coffee_slot_close(file: Handle) -> bool;
     fn coffee_slot_sync(file: Handle) -> bool;
     fn coffee_slot_main(address: &mut u32, capacity: &mut u32) -> bool;
-    safe fn coffee_slot_health() -> u64;
     safe fn coffee_slot_mark_valid() -> bool;
     fn coffee_slot_release_id() -> *const u8;
     safe fn coffee_stage_directory() -> bool;
@@ -311,7 +310,7 @@ extern "C" fn coffee_test_update_turn(
     coffee_receive_execute(owner, mounted, scratch, &mut Log)
 }
 
-pub(in crate::ota) use crate::ota::main_image::{Boot, ImageState};
+pub(in crate::ota) use crate::ota::{Boot, main_image::ImageState};
 
 pub(in crate::ota) fn main_slot() -> Option<(u32, u32)> {
     let (mut address, mut capacity) = (0, 0);
@@ -398,7 +397,7 @@ pub(in crate::ota) fn operation(name: &'static CStr, active: bool) {
     crate::storage::health::transition(name, active)
 }
 pub(in crate::ota) fn health() -> u64 {
-    coffee_slot_health()
+    crate::ota::watch_adapter::elapsed()
 }
 pub(in crate::ota) fn save_health(elapsed: u64) {
     nvs::measure(c"main_health_us", elapsed);
@@ -462,13 +461,7 @@ pub(in crate::ota) fn wait_frame(id: &Id) {
 }
 impl Main {
     pub(in crate::ota) fn state(&self) -> Boot {
-        match unsafe { coffee_stage_state(self.handle) } {
-            1 => Boot::Valid,
-            2 => Boot::Pending,
-            3 => Boot::Other,
-            4 => Boot::Untracked,
-            _ => Boot::Error,
-        }
+        Boot::from(unsafe { coffee_stage_state(self.handle) })
     }
     pub(in crate::ota) fn verified_size(&self, out: &mut [u32; 96]) -> u32 {
         unsafe { coffee_stage_verify(self.handle, out) }

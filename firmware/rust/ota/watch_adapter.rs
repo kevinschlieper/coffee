@@ -55,14 +55,14 @@ extern "C" fn coffee_watch_task(_: *mut c_void) {
     WATCH.run()
 }
 unsafe extern "C" {
-    fn coffee_watch_running(pending: &mut bool) -> bool;
+    fn coffee_watch_running(main: &mut bool) -> u8;
     safe fn coffee_watch_release() -> *const u8;
     safe fn coffee_watch_announce();
 }
-pub(super) fn running() -> (bool, bool) {
-    let mut pending = false;
-    let main = unsafe { coffee_watch_running(&mut pending) };
-    (main, pending)
+pub(super) fn running() -> (bool, super::Boot) {
+    let mut main = false;
+    let state = unsafe { coffee_watch_running(&mut main) };
+    (main, state.into())
 }
 pub(super) fn release() -> Option<&'static Id> {
     // The marker is embedded in the running image for its whole lifetime.
@@ -88,7 +88,7 @@ unsafe extern "C" fn coffee_usb_ota_poc_test_hold_if_requested() {
 extern "C" fn coffee_ota_watchdog_trial_active() -> bool {
     WATCH.active()
 }
-#[unsafe(no_mangle)]
-extern "C" fn coffee_watch_elapsed(now: u64) -> u64 {
-    WATCH.elapsed(now)
+#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
+pub(super) fn elapsed() -> u64 {
+    WATCH.elapsed(clock())
 }

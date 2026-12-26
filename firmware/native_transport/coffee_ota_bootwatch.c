@@ -10,11 +10,7 @@
 static const char *TAG = "coffee_ota";
 extern const char coffee_release_payload_id[];
 
-static bool image_pending(const esp_partition_t *running) {
-    esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
-    return running && esp_ota_get_state_partition(running, &state) == ESP_OK &&
-        state == ESP_OTA_IMG_PENDING_VERIFY;
-}
+#include "coffee_partition_state.inc.h"
 
 uint64_t coffee_watch_clock(void) { return (uint64_t)esp_timer_get_time(); }
 
@@ -34,18 +30,14 @@ void coffee_watch_expired(void) {
     ESP_LOGE(TAG, "pending image missed its native health deadline");
 }
 
-bool coffee_watch_running(bool *pending) {
+uint8_t coffee_watch_running(bool *main) {
     const esp_partition_t *running = esp_ota_get_running_partition();
-    *pending = image_pending(running);
-    return running && running->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0;
+    *main = running && running->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0;
+    return coffee_partition_state(running);
 }
 
 const char *coffee_watch_release(void) { return coffee_release_payload_id; }
 
 void coffee_watch_announce(void) {
     ESP_LOGE(TAG, "deliberate USB OTA POC candidate startup failure");
-}
-
-uint64_t coffee_usb_ota_poc_main_boot_elapsed_us(void) {
-    return coffee_watch_elapsed(coffee_watch_clock());
 }

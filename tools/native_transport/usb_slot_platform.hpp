@@ -73,7 +73,11 @@ static int esp_ota_mark_app_valid_cancel_rollback() {
     s_image_state = ESP_OTA_IMG_VALID;
     return ESP_OK;
 }
-static uint64_t coffee_usb_ota_poc_main_boot_elapsed_us() { return 123456; }
+#include "coffee_ota_bootwatch.h"
+static uint64_t boot_clock;
+extern "C" uint64_t coffee_watch_clock() { return boot_clock; }
+extern "C" bool coffee_watch_spawn() { abort(); }
+extern "C" void coffee_watch_refused() { abort(); }
 extern "C" bool commit_counter(const char *key, uint64_t elapsed) {
     assert(!s_lock && !strcmp(key, "main_health_us") && elapsed == 123456);
     ++health_updates;
@@ -103,7 +107,7 @@ static int esp_ota_set_boot_partition(const esp_partition_t *partition) {
     return reject_selection ? -1 : ESP_OK;
 }
 
-static void esp_restart() {
+extern "C" void esp_restart() {
     assert(!s_lock && selections && !reject_selection);
     ++restarts;
 }
