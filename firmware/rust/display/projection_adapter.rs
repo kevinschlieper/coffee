@@ -4,6 +4,7 @@ use super::observe;
 use crate::snapshots::{
     DisplayProjection, DisplayTransition, Frame, PlanPage, StageLabels, Statistics,
 };
+use core::{ffi::c_void, ptr::NonNull};
 
 #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 use crate::snapshots::{MachineSnapshot, Snapshot};
@@ -37,12 +38,8 @@ unsafe extern "C" {
 
 // The panel lends independent projection and network buffers. The latter is
 // the driver's opaque wifi_ap_record_t, borrowed only for the Wi-Fi query.
-#[unsafe(no_mangle)]
 #[inline(never)]
-pub(super) unsafe extern "C" fn coffee_display_refresh(
-    state: &mut DisplayProjection,
-    network: *mut core::ffi::c_void,
-) {
+pub(super) unsafe fn refresh(state: &mut DisplayProjection, network: NonNull<c_void>) {
     // Each producer fills the existing detached PSRAM slot under its own
     // synchronization. Never nest those reads under the recipe lock.
     coffee_data_plane_snapshot(Some(&mut state.machine));
@@ -58,7 +55,7 @@ pub(super) unsafe extern "C" fn coffee_display_refresh(
         &mut turn,
         super::presentation_adapter::clock(),
         || coffee_display_wall(),
-        || unsafe { coffee_display_wifi(network) },
+        || unsafe { coffee_display_wifi(network.as_ptr()) },
     );
 }
 
@@ -184,4 +181,13 @@ extern "C" fn coffee_data_plane_display_model(out: Option<&mut MaybeUninit<Model
         out.write(*model);
         true
     })
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_display_refresh(
+    state: &mut DisplayProjection,
+    network: NonNull<c_void>,
+) {
+    unsafe { refresh(state, network) }
 }

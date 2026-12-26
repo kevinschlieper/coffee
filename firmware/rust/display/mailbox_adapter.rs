@@ -64,9 +64,8 @@ pub(super) fn ready_for_rotation() -> bool {
     !installed() || with_mutex(false, || ()).is_some()
 }
 
-#[unsafe(no_mangle)]
 #[inline(never)]
-pub(crate) extern "C" fn coffee_layout_open() -> bool {
+pub(crate) fn open() -> bool {
     // Startup is serialized. A reattach keeps the existing block and
     // never retries a failed allocation against the internal heap.
     if ATTEMPTED.swap(1, Ordering::Relaxed) != 0 {
@@ -192,9 +191,8 @@ unsafe extern "C" fn coffee_layout_submit(
     }
 }
 
-#[unsafe(no_mangle)]
 #[inline(never)]
-pub(super) extern "C" fn coffee_layout_snapshot(out: &mut Layout) -> bool {
+pub(super) fn snapshot(out: &mut Layout) -> bool {
     // The panel task exclusively owns its detached, zero-initialized buffer.
     locked(false, |layout| layout.snapshot(out, geometry().generation))
 }
@@ -215,4 +213,16 @@ pub(super) fn commit_rotation<T>(commit: impl FnOnce() -> T) -> Option<T> {
         invalidate();
         commit()
     })
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_layout_open() -> bool {
+    open()
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_layout_snapshot(out: &mut Layout) -> bool {
+    snapshot(out)
 }

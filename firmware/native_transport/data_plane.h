@@ -953,13 +953,13 @@ void coffee_storage_bind_locked(void);
 uint8_t coffee_data_plane_resource_submit(const char *line, size_t length);
 bool coffee_data_plane_live_recipe(coffee_shot_recipe_t *recipe);
 #ifndef ESP_PLATFORM
+bool coffee_layout_snapshot(coffee_display_layout_t *out);
 bool coffee_layout_open(void);
 void coffee_test_install_ui(void *mutex);
 #endif
 bool coffee_layout_parse_begin(coffee_display_ui_command_t **commands,
                                coffee_display_ui_graph_t **graph);
 void coffee_layout_parse_end(void);
-bool coffee_layout_snapshot(coffee_display_layout_t *out);
 // Return the parser loan exactly once, by cancelling, validating or
 // publishing. Only these scalars cross the GIL release on publication.
 enum { COFFEE_LAYOUT_BUSY, COFFEE_LAYOUT_PUBLISHED, COFFEE_LAYOUT_INVALID };

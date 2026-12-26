@@ -2,7 +2,7 @@
 //! The driver only receives synchronous drawing commands.
 use super::{
     canvas::{Canvas, thermal::Readings},
-    canvas_adapter::{Paint, coffee_display_next, coffee_display_paint},
+    canvas_adapter::{Paint, next_command, paint},
     render::{Action, Pass},
     text::Words,
 };
@@ -80,7 +80,7 @@ pub(super) fn render(
         paint: surface.is_some(),
         firmware: firmware(),
     };
-    coffee_display_compose(&mut Job {
+    compose(&mut Job {
         pass,
         commands,
         cursor: Cursor::EMPTY,
@@ -93,58 +93,47 @@ pub(super) fn render(
     })
 }
 
-// Keep the composer's independent stack check while calling it directly.
 #[inline(never)]
-#[unsafe(no_mangle)]
-fn coffee_display_compose(job: &mut Job<'_, '_>) -> u64 {
-    job.compose()
-}
-
 #[forbid(unsafe_code)]
-impl Job<'_, '_> {
-    fn compose(&mut self) -> u64 {
-        self.pass.select_page();
-        loop {
-            let action =
-                coffee_display_next(&self.pass, self.commands, &mut self.cursor, self.words);
-            match (action, self.surface.as_deref_mut()) {
-                (Action::Done, None) => return self.cursor.signature,
-                (_, None) => return 0,
-                (Action::Primitive | Action::Done, Some(canvas)) => {
-                    let last = matches!(action, Action::Done);
-                    if last {
-                        if !self.stale {
-                            return self.cursor.signature;
-                        }
-                        // Publication can race acquisition. Mark the drawn frame
-                        // only, without modifying the retained layout signature.
-                        canvas.stale_marker(&mut self.cursor.command);
+fn compose(job: &mut Job<'_, '_>) -> u64 {
+    job.pass.select_page();
+    loop {
+        let action = next_command(&job.pass, job.commands, &mut job.cursor, job.words);
+        match (action, job.surface.as_deref_mut()) {
+            (Action::Done, None) => return job.cursor.signature,
+            (_, None) => return 0,
+            (Action::Primitive | Action::Done, Some(canvas)) => {
+                let last = matches!(action, Action::Done);
+                if last {
+                    if !job.stale {
+                        return job.cursor.signature;
                     }
-                    canvas.driver.primitive(&self.cursor.command);
-                    if last {
-                        return self.cursor.signature;
-                    }
+                    // Publication can race acquisition. Mark the drawn frame
+                    // only, without modifying the retained layout signature.
+                    canvas.stale_marker(&mut job.cursor.command);
                 }
-                (Action::Paint, Some(canvas)) => {
-                    coffee_display_paint(canvas, Paint::Command(&self.pass, &self.cursor))
+                canvas.driver.primitive(&job.cursor.command);
+                if last {
+                    return job.cursor.signature;
                 }
-                (Action::Chart | Action::ChartWithWindows, Some(canvas)) => {
-                    // Only the first chart needs to decode the detached snapshot.
-                    // Keep the resulting borrows in the frame, outside the paint stack.
-                    if let Some((temperatures, heaters)) = self.samples.take() {
-                        Readings::panel(
-                            &mut self.chart,
-                            &self.pass,
-                            self.machine,
-                            temperatures,
-                            heaters,
-                        );
-                    }
-                    if let Some(data) = self.chart.as_mut() {
-                        data.windows =
-                            matches!(action, Action::ChartWithWindows).then_some(self.pass.model);
-                        coffee_display_paint(canvas, Paint::Chart(data));
-                    }
+            }
+            (Action::Paint, Some(canvas)) => paint(canvas, Paint::Command(&job.pass, &job.cursor)),
+            (Action::Chart | Action::ChartWithWindows, Some(canvas)) => {
+                // Only the first chart needs to decode the detached snapshot.
+                // Keep the resulting borrows in the frame, outside the paint stack.
+                if let Some((temperatures, heaters)) = job.samples.take() {
+                    Readings::panel(
+                        &mut job.chart,
+                        &job.pass,
+                        job.machine,
+                        temperatures,
+                        heaters,
+                    );
+                }
+                if let Some(data) = job.chart.as_mut() {
+                    data.windows =
+                        matches!(action, Action::ChartWithWindows).then_some(job.pass.model);
+                    paint(canvas, Paint::Chart(data));
                 }
             }
         }

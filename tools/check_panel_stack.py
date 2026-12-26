@@ -270,7 +270,7 @@ def bind(platform, rules, touch):
 
 def verify_capture(p, xt):
     """Check that the Rust service passes the task's private canvas to readRectRGB."""
-    service = "coffee_display_capture_service"
+    service = "coffee::display::capture_adapter::service"
     rgb = p.by_name["coffee_display_capture_rgb"][0]
     start, size = p.by_name[service]
     # The panel and capture service receive the same driver pointer.

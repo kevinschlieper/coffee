@@ -77,9 +77,9 @@ impl Panel<'_> {
     }
 
     pub(super) fn refresh(&mut self, projection: &mut DisplayProjection) -> Option<()> {
-        let network = self.turn.io.resources.network?.as_ptr();
+        let network = self.turn.io.resources.network?;
         // SAFETY: network is the driver's separate wifi_ap_record_t buffer.
-        unsafe { projection_adapter::coffee_display_refresh(projection, network) };
+        unsafe { projection_adapter::refresh(projection, network) };
         Some(())
     }
 
@@ -92,19 +92,14 @@ impl Panel<'_> {
     pub(super) fn capture(&mut self) -> Option<()> {
         // SAFETY: the display is the exclusive owner of this workspace.
         // The driver reads its canvas synchronously into a separate RGB slot.
-        unsafe {
-            capture_adapter::coffee_display_capture_service(
-                self.workspace.as_ptr(),
-                self.turn.input.awake,
-            )
-        };
+        unsafe { capture_adapter::service(self.workspace, self.turn.input.awake) };
         Some(())
     }
 }
 
 impl Buffers {
     pub(super) fn acquire(&mut self) -> Option<u32> {
-        mailbox_adapter::coffee_layout_snapshot(&mut self.layout).then_some(self.layout.generation)
+        mailbox_adapter::snapshot(&mut self.layout).then_some(self.layout.generation)
     }
 
     pub(super) fn render(

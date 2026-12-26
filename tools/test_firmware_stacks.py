@@ -202,7 +202,7 @@ class FirmwareReceiptTests(unittest.TestCase):
 
             # Keep the same palette method, call targets and frame sizes,
             # but send the geometry pointer in place of the borrowed canvas.
-            start, size = owner.by_name["coffee_display_capture_service"]
+            start, size = owner.by_name["coffee::display::capture_adapter::service"]
             first = offset(start)
             move = raw.index(bytes.fromhex("ad02"), first, first + size)
             raw[move + 1] = 11  # mov.n a10,a11 instead of a2

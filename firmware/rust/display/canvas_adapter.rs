@@ -94,8 +94,8 @@ impl Input<'_> {
 // Keep the interpreter's independently checked entry. A borrow of the
 // admitted layout lasts for one step and never survives task handoff.
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(super) fn coffee_display_next(
+#[forbid(unsafe_code)]
+pub(super) fn next_command(
     pass: &Pass<'_>,
     commands: &[crate::snapshots::UiCommand],
     cursor: &mut Cursor,
@@ -112,7 +112,7 @@ extern "C" fn coffee_test_display_command(
     cursor: &mut Cursor,
     words: &mut Words,
 ) -> Action {
-    coffee_display_next(pass, core::slice::from_ref(command), cursor, words)
+    next_command(pass, core::slice::from_ref(command), cursor, words)
 }
 
 pub(super) enum Paint<'a> {
@@ -123,8 +123,8 @@ pub(super) enum Paint<'a> {
 // The panel and the VM preview both enter this independently bounded
 // renderer with typed inputs. Only the preview accepts foreign arrays.
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(super) fn coffee_display_paint(canvas: &mut Canvas<'_>, item: Paint<'_>) {
+#[forbid(unsafe_code)]
+pub(super) fn paint(canvas: &mut Canvas<'_>, item: Paint<'_>) {
     if !canvas.begin() {
         return;
     }
@@ -138,13 +138,13 @@ pub(super) fn coffee_display_paint(canvas: &mut Canvas<'_>, item: Paint<'_>) {
 unsafe extern "C" fn coffee_display_preview(canvas: &mut Canvas<'_>, data: &Input<'_>) {
     // SAFETY: VM and host preview buffers live through this synchronous batch.
     let readings = unsafe { data.borrow() };
-    coffee_display_paint(canvas, Paint::Chart(&readings));
+    paint(canvas, Paint::Chart(&readings));
 }
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_test_display_paint(canvas: &mut Canvas<'_>, pass: &Pass<'_>, cursor: &Cursor) {
-    coffee_display_paint(canvas, Paint::Command(pass, cursor));
+    paint(canvas, Paint::Command(pass, cursor));
 }
 
 #[cfg(not(target_arch = "xtensa"))]

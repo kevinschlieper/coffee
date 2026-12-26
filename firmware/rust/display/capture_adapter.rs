@@ -209,11 +209,7 @@ fn allocate() -> Option<Pixels> {
 }
 
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn coffee_display_capture_service(
-    workspace: *mut c_void,
-    awake: bool,
-) {
+pub(super) unsafe fn service(workspace: NonNull<c_void>, awake: bool) {
     let Some(Some(mut job)) = locked(TRY, Capture::begin) else {
         return;
     };
@@ -224,8 +220,14 @@ pub(super) unsafe extern "C" fn coffee_display_capture_service(
     let copied = job.target(current).is_some_and(|pixels| {
         // The panel task is the only canvas writer. The synchronous read
         // does not retain either pointer or overlap another buffer loan.
-        unsafe { coffee_display_capture_rgb(workspace, &current, pixels.as_mut_ptr()) }
+        unsafe { coffee_display_capture_rgb(workspace.as_ptr(), &current, pixels.as_mut_ptr()) }
     });
     let time = clock();
     locked(WAIT, |s| s.finish(job, current, copied, time, awake));
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_display_capture_service(workspace: NonNull<c_void>, awake: bool) {
+    unsafe { service(workspace, awake) }
 }
