@@ -1,7 +1,3 @@
-extern "C" const char *coffee_storage_detail(const coffee_shot_store_t *store) {
-    return store->error;
-}
-
 #ifndef ESP_PLATFORM
 extern "C" bool coffee_storage_deliver(coffee_shot_store_t *, void *, uint64_t *,
     const coffee_shot_event_t *, coffee_shot_loss_t *);

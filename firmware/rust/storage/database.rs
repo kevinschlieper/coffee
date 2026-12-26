@@ -3,14 +3,69 @@
 //! An admission may still need its row until it consumes the failing receipt.
 #![forbid(unsafe_code)]
 
-use core::{ffi::c_void, ptr::NonNull};
+use core::{
+    ffi::{CStr, c_void},
+    ptr::NonNull,
+};
 include!(concat!(env!("OUT_DIR"), "/database_commands.rs"));
 
 // The status cell is also the identity used to claim the SQLite session.
 #[repr(C)]
 pub(super) struct Status {
-    pub(super) ready: u8,
-    pub(super) error: [u8; 128],
+    ready: u8,
+    error: [u8; 128],
+}
+
+impl Status {
+    pub(super) fn ready(&mut self) {
+        self.ready = 1;
+    }
+    pub(super) fn available(&self) -> bool {
+        self.ready != 0
+    }
+    pub(super) fn has_error(&self) -> bool {
+        self.error[0] != 0
+    }
+
+    #[inline(never)]
+    fn revoke(&mut self) {
+        self.ready = 0;
+    }
+
+    #[cfg(any(target_arch = "xtensa", feature = "delivery-host"))]
+    pub(super) fn diagnostic(&self) -> Option<&[u8; 128]> {
+        (self.has_error() && self.error.last() == Some(&0)).then_some(&self.error)
+    }
+
+    pub(super) fn detail(&mut self, message: &[u8; 128]) {
+        self.write(&[message]);
+    }
+
+    // Write directly to the owner's record. Leave a terminator even when
+    // SQLite returns an arbitrarily long error or the final code is cut off.
+    fn write(&mut self, parts: &[&[u8]]) {
+        self.error.fill(0);
+        let source = parts.iter().copied().flatten();
+        let limit = self.error.len() - 1;
+        for (out, byte) in self.error.iter_mut().take(limit).zip(source) {
+            *out = *byte;
+        }
+    }
+
+    pub(super) fn error(&mut self, message: &CStr) {
+        self.write(&[message.to_bytes()]);
+    }
+
+    pub(super) fn record(&mut self, operation: &CStr, detail: Option<&CStr>, code: i32) {
+        self.write(&[
+            operation.to_bytes(),
+            b": ",
+            detail.unwrap_or(c"SQLite error").to_bytes(),
+            if code < 0 { b" (-" } else { b" (" },
+            super::digits(&mut [0; 20], u64::from(code.unsigned_abs())),
+            b")",
+        ]);
+    }
 }
 
 pub(super) type Handle = Option<NonNull<c_void>>;
@@ -267,13 +322,11 @@ impl Session {
 // These values are consumed by the driver while the unique task loan is
 // held. There is no operation to withdraw a resource over the C interface.
 pub(super) enum Cleanup {
-    Revoke,
     Finalize(NonNull<c_void>),
     ReleaseStage(NonNull<c_void>),
     Close(NonNull<c_void>),
     Shutdown,
     ReleaseHeap(NonNull<c_void>),
-    Report(&'static core::ffi::CStr),
 }
 
 impl Session {
@@ -299,12 +352,16 @@ impl Session {
 
     /// The whole teardown is one loan, even across sqlite3_close hooks.
     /// After a failure only the still-owned resources participate in retry.
-    pub(super) fn drain(&mut self, mut driver: impl FnMut(Cleanup) -> i32) -> bool {
+    pub(super) fn drain(
+        &mut self,
+        status: &mut Status,
+        mut driver: impl FnMut(Cleanup) -> i32,
+    ) -> bool {
         match self.phase {
             CONNECTED | STARTING => {
                 self.phase = CLOSING;
                 self.transaction = Transaction::Idle;
-                driver(Cleanup::Revoke);
+                status.revoke();
                 for slot in &mut self.cached {
                     if let Some(stmt) = slot.take() {
                         driver(Cleanup::Finalize(stmt));
@@ -317,13 +374,13 @@ impl Session {
         }
         if let Some(db) = self.connection {
             if driver(Cleanup::Close(db)) != 0 {
-                driver(Cleanup::Report(c"SQLite close pending"));
+                status.error(c"SQLite close pending");
                 return false;
             }
             self.connection = None;
         }
         if driver(Cleanup::Shutdown) != 0 {
-            driver(Cleanup::Report(c"SQLite shutdown pending"));
+            status.error(c"SQLite shutdown pending");
             return false;
         }
         self.phase = STOPPED;

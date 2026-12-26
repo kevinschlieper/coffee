@@ -15,19 +15,13 @@ mod recipes;
 pub(in crate::storage) use recipes::ProfileWrite;
 mod stage;
 mod startup;
+use crate::storage::database::Status;
 use core::ffi::{CStr, c_char};
 
 unsafe extern "C" {
     fn sqlite3_get_autocommit(db: Raw) -> i32;
-    fn coffee_sql_message(
-        store: Handle,
-        operation: *const c_char,
-        detail: *const c_char,
-        code: i32,
-    );
     fn sqlite3_errmsg(connection: Raw) -> *const c_char;
     fn sqlite3_errstr(code: i32) -> *const c_char;
-    pub(super) fn coffee_sql_error(store: Handle, message: *const c_char);
 }
 
 pub(in crate::storage) struct Store {
@@ -54,14 +48,15 @@ impl Store {
 
 impl Store {
     #[cfg(any(target_arch = "xtensa", feature = "delivery-host"))]
+    #[inline(never)]
     pub(in crate::storage) fn diagnostic(&self) -> Option<&CStr> {
-        unsafe extern "C" {
-            fn coffee_storage_detail(owner: Handle) -> *const c_char;
-        }
-        // SAFETY: the single storage task owns the initialized status
-        // record even if this operation invalidated the connection.
-        let s = unsafe { CStr::from_ptr(coffee_storage_detail(self.owner)) };
-        (!s.is_empty()).then_some(s)
+        // SAFETY: this task owns the initialized record for the entire
+        // operation, including after a fatal error released SQLite.
+        let status = unsafe { self.owner?.cast::<Status>().as_ref() };
+        let bytes = status.diagnostic()?;
+        // SAFETY: the owner checked the last byte of this fixed record
+        // and lends it only for the lifetime of the shared store borrow.
+        Some(unsafe { CStr::from_ptr(bytes.as_ptr().cast()) })
     }
     pub(in crate::storage) fn fit_slot(&self) -> Option<usize> {
         DB.access(self.task, self.owner, |s| s.fit).flatten()
@@ -89,14 +84,11 @@ impl Store {
     }
 
     pub(in crate::storage) fn error(&mut self, message: &CStr, code: i32) -> i32 {
-        unsafe { coffee_sql_error(self.owner, message.as_ptr()) }
+        self.status(|s| s.error(message));
         code
     }
     pub(in crate::storage) fn detail(&mut self, message: &[u8; 128]) {
-        if message[127] == 0 {
-            // SAFETY: the final byte terminates the bounded diagnostic.
-            unsafe { coffee_sql_error(self.owner, message.as_ptr().cast()) }
-        }
+        self.status(|s| s.detail(message));
     }
     pub(in crate::storage) fn failed(&mut self, operation: &CStr, code: i32) -> i32 {
         self.record(operation, code);
@@ -128,7 +120,13 @@ impl Store {
                 Some(db) => sqlite3_errmsg(db.as_ptr()),
                 None => sqlite3_errstr(code),
             };
-            coffee_sql_message(self.owner, operation.as_ptr(), message, code);
+            let Some(mut status) = self.owner.map(core::ptr::NonNull::cast::<Status>) else {
+                return;
+            };
+            // The SQLite string is valid until the next driver operation.
+            // Neither the string nor the mutable owner loan escapes this call.
+            let detail = (!message.is_null()).then(|| CStr::from_ptr(message));
+            status.as_mut().record(operation, detail, code);
         });
     }
     pub(in crate::storage) fn exec(&mut self, sql: &CStr) -> i32 {

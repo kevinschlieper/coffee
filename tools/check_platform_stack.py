@@ -779,7 +779,8 @@ def verify(rust):
     callbacks = reachable([roots[io.TASK]["address"]])
     destinations = {target for pc in callbacks for target in graph[pc]["callees"]}
     linked = {graph.get(pc, rust["functions"].get(pc, {})).get("name") for pc in destinations}
-    required = {sqlite.STORE + "close", "coffee_db_apply", "coffee_sql_revoke",
+    required = {sqlite.STORE + "close", "coffee_db_apply",
+                "<coffee::storage::database::Status>::revoke",
                 "sqlite3_vfs_register", "coffee_db_start", "coffee_debug_store",
                 "coffee::storage::sqlite_adapter::vfs::begin", "coffee::storage::sqlite_adapter::vfs::end",
                 "sqlite3_config", "sqlite3_extended_errcode", "sqlite3_log",
@@ -885,18 +886,18 @@ def verify(rust):
             for pc in start for t in graph[pc]["callees"]}
     required = {sqlite.OPEN, sqlite.STORE + "close", "coffee_slot_lock",
                 "coffee_storage_directory", "coffee::startup::checkpoint", "nvs_commit",
-                io.HEALTH + "database", "coffee_storage_detail", "coffee_brew_tick",
+                io.HEALTH + "database", sqlite.STORE + "diagnostic", "coffee_brew_tick",
                 "coffee::pump::state::select_recipe"}
     if missing := required - boot:
         raise ValueError(f"unverified database startup operations: {sorted(missing)}")
     fit = reachable(pc for pc in callbacks if graph[pc]["name"] == "coffee_db_fit_next")
-    if not {"coffee_slot_lock", "coffee_storage_detail"} <= {graph[pc]["name"] for pc in fit}:
+    if not {"coffee_slot_lock", sqlite.STORE + "diagnostic"} <= {graph[pc]["name"] for pc in fit}:
         raise ValueError("unverified thermal calibration publication")
     query = reachable(pc for pc in callbacks if graph[pc]["name"] == "coffee_db_query")
     effects = {graph.get(t, rust["functions"].get(t, {})).get("name")
                for pc in query for t in graph[pc]["callees"]}
     required = {"coffee_slot_lock", "coffee_slot_alloc", "coffee_slot_free", "coffee_slot_clock",
-                "coffee_storage_detail", io.HEALTH + "database", "coffee::pump::state::select_recipe",
+                sqlite.STORE + "diagnostic", io.HEALTH + "database", "coffee::pump::state::select_recipe",
                 "coffee_data_plane_control_owner_wake_ui"}
     if missing := required - effects:
         raise ValueError(f"unverified query operations: {sorted(missing)}")

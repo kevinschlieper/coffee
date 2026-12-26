@@ -1,4 +1,3 @@
-#include "coffee_text.h"
 #include "shot_store.h"
 #include "storage_commands.h"
 #include "pump_flow_debug.h"
@@ -67,8 +66,6 @@ extern "C" void coffee_sql_free(void *memory, bool heap) {
 #if !defined(ESP_PLATFORM)
 alignas(8) unsigned char s_host_sqlite_heap[kSqliteHeapBytes];
 #endif
-
-#include "shot_store_sqlite_transactions.inc.hpp"
 
 }  // namespace
 

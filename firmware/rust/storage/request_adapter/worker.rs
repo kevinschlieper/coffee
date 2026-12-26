@@ -9,11 +9,7 @@ use crate::{
         sqlite_adapter::{ProfileWrite, Store},
     },
 };
-use core::{
-    ffi::{CStr, c_char},
-    mem::MaybeUninit,
-    slice,
-};
+use core::{ffi::CStr, mem::MaybeUninit, slice};
 
 unsafe extern "C" {
     #[link_name = "coffee_brew_tick"]
@@ -125,12 +121,8 @@ impl Store {
     }
 }
 
-unsafe extern "C" {
-    fn coffee_storage_detail(owner: Handle) -> *const c_char;
-}
-
 pub(in crate::storage) struct Query {
-    owner: Handle,
+    store: Store,
     slot: *mut MaybeUninit<Slot>,
     json: *mut MaybeUninit<u8>,
 }
@@ -145,7 +137,10 @@ impl Query {
         if self.slot.is_null() || !self.slot.is_aligned() || self.json.is_null() {
             return Err((-1, false));
         }
-        let mut store = Store::client(self.owner).ok_or((-1, false))?;
+        let store = &mut self.store;
+        if !store.available() {
+            return Err((-1, false));
+        }
         if store.fit_slot().is_some() {
             return Err((5, false)); // SQLITE_BUSY
         }
@@ -154,7 +149,7 @@ impl Query {
         let mut scratch = Scratch(unsafe { &mut *self.slot });
         let output = unsafe { slice::from_raw_parts_mut(self.json, SHOT_JOB_RESULT_MAX) };
         request
-            .run(&mut store, &mut scratch, output, reply)
+            .run(store, &mut scratch, output, reply)
             .map_err(|code| (code, !store.available()))?;
         let len = reply.length as usize;
         if !crate::jobs::Jobs::accepts(len, output.len()) {
@@ -168,9 +163,7 @@ impl Query {
         }))
     }
     pub(in crate::storage) fn detail(&self) -> Option<&CStr> {
-        // SAFETY: the task owns its NUL-terminated diagnostic until the next DB call.
-        let s = unsafe { CStr::from_ptr(coffee_storage_detail(self.owner)) };
-        (!s.is_empty()).then_some(s)
+        self.store.diagnostic()
     }
     pub(in crate::storage) fn degraded(&self, message: &CStr) {
         crate::storage::health::database(Some(self.detail().unwrap_or(message)))
@@ -186,7 +179,14 @@ pub(in crate::storage) unsafe extern "C" fn coffee_db_query(
     json: *mut MaybeUninit<u8>,
     retry: &mut u64,
 ) -> i32 {
-    let result = request.process(Query { owner, slot, json }, retry);
+    let result = request.process(
+        Query {
+            store: Store::attach(owner),
+            slot,
+            json,
+        },
+        retry,
+    );
     // SAFETY: this is the queue's private copy. The last borrow of
     // the profile, including the source text, ended with process().
     unsafe { super::queue::retire(request) };

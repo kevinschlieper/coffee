@@ -644,6 +644,12 @@ static int shot_admission_transaction_profile() {
     CHECK((failed_rc & 0xff) == SQLITE_IOERR && !store.ready &&
         failed_trace.begins == 2 && failed_trace.commits == 2 &&
         failed_trace.rollbacks == 1);
+    // Inspect the operation that failed before rollback and teardown.
+    CHECK(memchr(store.error, 0, sizeof(store.error)) != nullptr);
+    char ending[24];
+    snprintf(ending, sizeof(ending), " (%d)", failed_rc);
+    CHECK(strncmp(store.error, "commit: ", 8) == 0 &&
+          strstr(store.error, ending) != nullptr);
 
     coffee_shot_store_close(&store);
     CHECK(coffee_shot_store_open(&store, path) == SQLITE_OK);
@@ -1701,6 +1707,7 @@ int main() {
     coffee_shot_store_close(&store);
     CHECK(closing.visits == 1);
     CHECK(!store.ready && coffee_shot_store_test_db(&store) == nullptr);
+    CHECK(strcmp(store.error, "SQLite close pending") == 0);
     coffee_shot_store_t contender = {};
     CHECK(coffee_shot_store_open(&contender, other_path) == SQLITE_BUSY);
     CHECK(sqlite3_step(blocker) == SQLITE_ROW && sqlite3_column_int(blocker, 0) == 1);
@@ -1708,6 +1715,7 @@ int main() {
     coffee_shot_store_close(&store);
     CHECK(closing.visits == 2);
     CHECK(coffee_shot_store_open(&store, path) == SQLITE_OK);
+    CHECK(store.ready && store.error[0] == 0);
     // A rejected second open on the same handle used to zero the active
     // connection and its close authority. Both kinds of rejection must
     // leave the live connection usable by the original owner.

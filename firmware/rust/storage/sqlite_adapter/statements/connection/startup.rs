@@ -57,9 +57,9 @@ impl Store {
     pub(in crate::storage) fn connected(&self) -> bool {
         DB.access(self.task, self.owner, |s| s.connection().is_some()) == Some(true)
     }
-    fn status<T>(&mut self, write: impl FnOnce(&mut Status) -> T) -> Option<T> {
+    pub(super) fn status<T>(&mut self, write: impl FnOnce(&mut Status) -> T) -> Option<T> {
         let mut status = self.owner?.cast::<Status>();
-        // SAFETY: the C status object remains valid until release. A
+        // SAFETY: the task's status record stays valid until release. A
         // foreign task or a recursive call cannot enter the closure.
         DB.access(self.task, self.owner, |_| write(unsafe { status.as_mut() }))
     }
@@ -73,13 +73,13 @@ impl Store {
         }
     }
     pub(in crate::storage) fn available(&mut self) -> bool {
-        self.status(|s| s.ready != 0) == Some(true) && self.connected()
+        self.status(|s| s.available()) == Some(true) && self.connected()
     }
     pub(in crate::storage) fn has_error(&mut self) -> bool {
-        self.status(|s| s.error[0] != 0).unwrap_or(true)
+        self.status(|s| s.has_error()).unwrap_or(true)
     }
     pub(in crate::storage) fn ready(&mut self) {
-        self.status(|s| s.ready = 1);
+        self.status(Status::ready);
     }
     pub(in crate::storage) fn file(&self, path: &CStr) -> File {
         match unsafe { coffee_sql_file(path.as_ptr()) } {

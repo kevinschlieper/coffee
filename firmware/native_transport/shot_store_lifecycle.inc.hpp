@@ -1,6 +1,3 @@
-extern "C" void coffee_sql_error(coffee_shot_store_t *store, const char *message) {
-    copy_error(store, message);
-}
 extern "C" int coffee_sql_file(const char *path) {
     struct stat info = {};
     if (stat(path, &info) == 0) return info.st_size == 0 ? 2 : 1;

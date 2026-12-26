@@ -61,11 +61,14 @@ impl Store {
             }
             CORRUPT
         });
-        let status = self.check(rc, c"check database integrity");
+        // Preserve the actual integrity failure while the session still
+        // owns its status. A fatal error releases the database lease.
         if detail[0] != 0 {
             self.detail(&detail);
+            self.drain();
+            return Err(rc);
         }
-        status
+        self.check(rc, c"check database integrity")
     }
     fn configure(&mut self) -> Result<(), i32> {
         self.execute(

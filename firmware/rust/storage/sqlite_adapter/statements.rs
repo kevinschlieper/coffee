@@ -1,7 +1,7 @@
 //! The SQLite C ABI is confined here. No operation lends a sqlite3_stmt
 //! to another subsystem. The task fence is held for the complete call,
 //! including any synchronous SQLite callbacks into the VFS.
-use super::super::database::Cleanup;
+use super::super::database::{Cleanup, Status};
 use super::{DB, Handle, c_void, null_mut};
 use core::ptr::NonNull;
 
@@ -22,7 +22,8 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn sqlite3_close(db: Raw) -> i32;
     fn sqlite3_shutdown() -> i32;
-    fn coffee_sql_revoke(store: Handle);
+    #[cfg(not(target_arch = "xtensa"))]
+    fn coffee_sql_reset_timing();
     fn coffee_sql_free(memory: Raw, heap: bool);
 }
 
@@ -32,20 +33,27 @@ fn cleanup(task: Handle, owner: Handle, returning: bool) {
         // kind under one exclusive loan. No callback can obtain another.
         let perform = |op| unsafe {
             match op {
-                Cleanup::Revoke => coffee_sql_revoke(owner),
                 Cleanup::Finalize(stmt) => return sqlite3_finalize(stmt.as_ptr()),
                 Cleanup::Close(db) => return sqlite3_close(db.as_ptr()),
                 Cleanup::Shutdown => return sqlite3_shutdown(),
                 Cleanup::ReleaseStage(stage) => coffee_sql_free(stage.as_ptr(), false),
                 Cleanup::ReleaseHeap(heap) => coffee_sql_free(heap.as_ptr(), true),
-                Cleanup::Report(message) => connection::coffee_sql_error(owner, message.as_ptr()),
             }
             0
         };
         if returning {
             session.finish_admission(perform)
         } else {
-            session.drain(perform)
+            let Some(mut status) = owner.map(NonNull::cast::<Status>) else {
+                return false;
+            };
+            #[cfg(not(target_arch = "xtensa"))]
+            unsafe {
+                coffee_sql_reset_timing()
+            };
+            // SAFETY: opening initialized the status before acquiring any
+            // resources. This loan excludes every competing or nested client.
+            session.drain(unsafe { status.as_mut() }, perform)
         }
     });
     if released == Some(true) {
