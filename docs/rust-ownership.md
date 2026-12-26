@@ -43,13 +43,19 @@ failed allocation can be retried without replacing a live handle.
 The [storage ports](../firmware/rust/storage/ports_adapter.rs) keep
 the event, query, log and update queues private until the worker enters
 or its creation returns success. The worker can preempt its creator.
-It checks the descriptor sizes and takes the PSRAM workspace once.
+The [worker](../firmware/rust/storage/worker_adapter.rs) takes the
+allocation once and splits it into the update slot, log writer, shared
+I/O buffer, database status, retry state and query arena. Rust derives
+the allocation size from the block type and binds a separate JSON
+buffer before launching the task. The driver receives only byte counts.
 A failed launch withdraws the allocation before retry. The separate
 [telemetry queue](../firmware/rust/recorder/mail_adapter.rs) opens
 to producers only after a successful storage launch.
 
 After storage starts, the next phase retains the brew and telemetry
-buffers until their respective workers take ownership. A failed gate,
+buffers until their respective workers take ownership. The
+[brew worker](../firmware/rust/brew/runtime/mail.rs) and telemetry
+worker each take their allocation once. A failed gate,
 reader or display launch leaves the next attempt at that phase. A touch
 failure leaves input unavailable. A failed pump launch is recorded by the
 pump owner. Neither failure repeats the storage or telemetry launch.
@@ -470,6 +476,9 @@ error. The transaction verifies the partition before selecting it for boot.
   hold separate short locks. Calculation runs between them. Publication
   checks shot identity, request, observations, generations, revisions and
   override state again, preserving concurrent edits and acknowledgments.
+  The [decision](../firmware/rust/pump/state/decision.rs) borrows its
+  model and inputs for that calculation. The [learner](../firmware/rust/pump/learn.rs)
+  checks the time window against the same shot before updating the fit.
   The [preinfusion controller](../firmware/rust/brew/preinfusion.rs)
   handles pressure, bloom deadlines and stop failure on that same
   candidate. The C comparison entry points exist only on the host.
@@ -835,8 +844,9 @@ samples the wall clock on a new shot, projects the frame and publishes
 it before waking the UI. The [display task](../firmware/rust/display/worker/buffers.rs)
 owns the projection, layout, drawing scratch space, upload status and
 retained frame in one PSRAM allocation. The driver constructs the
-canvas, surface and network record at the start. Only Rust borrows the
-aligned tail. It initializes the model, compares frames, acquires the
+canvas, surface and network record at the start, then returns three
+disjoint regions. The Rust worker takes the aligned tail once, keeping
+the private buffer layout out of the platform interface. It initializes the model, compares frames, acquires the
 layout, composes drawing commands and services capture after transfer.
 The VM copies the stage inputs before submitting the display context.
 Rust normalizes the chart times before publishing them.
@@ -1022,7 +1032,9 @@ The [brew reader](../firmware/rust/brew/observation_adapter.rs) and
 take scoped views of the machine. Only detached data reaches the caller.
 The [clock owner](../firmware/rust/clock.rs) handles network changes,
 time synchronization and recovery from startup errors. The driver runs
-the selected operation on the TCP/IP thread.
+the selected SDK operation and returns its result before Rust
+chooses the next step. The interval update runs on the TCP/IP thread.
+Only the static server address can outlive that call.
 
 [Display admission](../firmware/rust/display/admit.rs) uses the complete
 byte length of a field name. An embedded NUL cannot turn an unknown
@@ -1051,6 +1063,13 @@ publishes the worker and producer mutex together. A submission cannot
 enter a half-started mailbox. The task stack query copies its permanent
 handle before calling FreeRTOS. The [supervisor replay](../tools/native_transport/uart_scheduler.h)
 faults and restarts an actual port pair.
+
+The [SD journal](../firmware/rust/ota/record.rs) and
+[USB update authority](../firmware/rust/ota/usb.rs) validate typed
+records. The [SD adapter](../firmware/rust/ota/record_adapter.rs)
+ties borrowed release and transaction identifiers to the caller.
+The [USB adapter](../firmware/rust/ota/usb/record_adapter.rs) lends
+a byte view of the initialized record for its checksum.
 
 The [startup journal](../firmware/rust/startup.rs) owns the boot sequence,
 trial identity, resource samples, [schema 2 encoding](../firmware/rust/startup/json.rs)
