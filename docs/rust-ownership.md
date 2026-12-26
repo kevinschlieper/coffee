@@ -6,11 +6,12 @@ workspace can detach while the workers continue running. The `no_std` library ha
 no Rust allocator. The platform allocates queues, task stacks, PSRAM
 workspaces and driver objects on request.
 
-Before the interpreter starts, the [platform](../firmware/native_transport/coffee_uart_boot.inc.h)
-reads and hashes the hardware profile. The [Rust loader](../firmware/rust/transport/profile_adapter.rs)
-checks the bounded input and publishes both port configurations and the
-profile revision together. Failed reads leave the slot empty for retry.
-The driver releases the file buffer before [UART startup](../firmware/rust/transport/lifecycle/startup.rs).
+Before the interpreter starts, the [Rust boot entry](../firmware/rust/transport/profile_adapter.rs)
+reserves the profile slot. Only the successful caller asks the [driver](../firmware/native_transport/machine_profile.c)
+to read and hash the file. The owner checks the 4,096-byte limit, publishes
+both ports and the revision together, and releases the buffer before
+[UART startup](../firmware/rust/transport/lifecycle/startup.rs).
+A failed read or decode reopens the slot for retry.
 The published profile survives workspace replacement. Rust requests the
 control core, event group and locks, then restores capture settings.
 It reserves both ports together and makes the pair available before
@@ -351,7 +352,7 @@ The log writer takes a separate copy before encoding each record.
 | [Pump](../firmware/rust/pump/port.rs) | Bus and device lifetime, startup, interface choice, calibration, retries, pressure, dimmer transfers and [flow capture](../firmware/rust/pump/state/capture.rs) | [IDF operations](../firmware/native_transport/pump_port_idf.hpp), UART handoff, PSRAM allocation and NVS reads and writes |
 | [Scale](../firmware/rust/scale/manager.rs) | [Startup and reconnects](../firmware/rust/scale/lifecycle.rs), [device selection](../firmware/rust/scale/lifecycle/discovery.rs), notification ring, loss accounting, request and callback batches, [GATT](../firmware/rust/scale/gatt.rs), sampling, timer, tare, deadlines and [live publication](../firmware/rust/scale/publication.rs) | NimBLE host and callbacks, diagnostic probes and event delivery |
 | [Telemetry](../firmware/rust/recorder/worker.rs) | [Frame assembly](../firmware/rust/ingress.rs), [cleaning](../firmware/rust/recorder/cleaning.rs), [shot timer](../firmware/rust/recorder/cycle.rs), [sensor handoffs](../firmware/rust/recorder/handoff.rs), [snapshot generation](../firmware/rust/recorder/projection.rs), [heater history](../firmware/rust/meter.rs), [queue admission and loss tracking](../firmware/rust/recorder/queue.rs), [shot records](../firmware/rust/recorder.rs) and summaries | Queue operations, lock acquisition, clock reads and stack sampling |
-| [Storage](../firmware/rust/storage/task.rs) | [SD card lifetime](../firmware/rust/storage/media.rs), [health](../firmware/rust/storage/health.rs), [capture logs](../firmware/rust/storage/logs.rs), [resource history](../firmware/rust/storage/resources.rs), database scheduling, [SQLite lifetime and transactions](../firmware/rust/storage/database.rs), [schema upgrades](../firmware/rust/storage/schema.rs), bounded batches, [delivery and recovery](../firmware/rust/storage/delivery.rs), [event admission](../firmware/rust/storage/admission.rs), [staged writes and finalization](../firmware/rust/storage/admission/execution.rs), [workspace queries](../firmware/rust/storage/query.rs), [job receipts](../firmware/rust/jobs.rs), retries and deferred flush | SQLite and VFS calls, file I/O, network upload and OTA operations |
+| [Storage](../firmware/rust/storage/task.rs) | [SD card lifetime](../firmware/rust/storage/media.rs), [health](../firmware/rust/storage/health.rs), [capture logs](../firmware/rust/storage/logs.rs), [resource history](../firmware/rust/storage/resources.rs), database scheduling, [SQLite lifetime and transactions](../firmware/rust/storage/database.rs), [schema upgrades](../firmware/rust/storage/schema.rs), bounded batches, [delivery and recovery](../firmware/rust/storage/delivery.rs), [event admission](../firmware/rust/storage/admission.rs), [staged writes and finalization](../firmware/rust/storage/admission/execution.rs), [workspace queries](../firmware/rust/storage/query.rs), [job receipts](../firmware/rust/jobs/receipts.rs), retries and deferred flush | SQLite and VFS calls, file I/O, network upload and OTA operations |
 | [Upload receiver](../firmware/rust/ota/stream.rs) | Queue and buffer lifetime, receiver start and join, block leases, prefix, byte count, deadline, cancellation and terminal receipt | Socket I/O, PSRAM, task and queue operations |
 | [Boot watchdog](../firmware/rust/ota/watch.rs) | Trial latch, candidate state checks, elapsed time and timeout action | Partition state, clock, panic record and restart |
 | [Display](../firmware/rust/display/worker.rs) and [touch](../firmware/rust/display/touch.rs) | Wake, rotation, touch history and gestures, panel counters, frame admission, [model and navigation](../firmware/rust/display/projection.rs), [UI publication](../firmware/rust/display/mailbox.rs), [screenshots](../firmware/rust/display/capture.rs), layout, bindings, [drawing commands](../firmware/rust/display/canvas.rs), graphs, OTA overlay and shot sound | PSRAM allocation, M5 canvas primitives, panel, touch and audio hardware |
@@ -393,15 +394,21 @@ generation by reopening the file after sync. Recovery uses the same code.
 At startup, [trial admission](../firmware/rust/ota/usb/trial.rs) checks
 the running release before attaching candidate identity to a crash.
 The [watchdog](../firmware/rust/ota/watch.rs) starts a separate deadline
-for a pending image. A failed launch or missed deadline initiates restart
-after the diagnostic call returns, even if the timeout record could not
-be saved. The deliberate trial hold can only announce and sleep.
+for a pending image. Once armed, it requires a positive valid state.
+A failed state read leaves the deadline running. A failed launch or
+missed deadline initiates restart after the diagnostic call returns,
+even if the timeout record could not be saved. A deliberate hold
+requires the watchdog to have been armed at startup. The update worker
+uses the same boot clock for its health interval, including at rollover.
 The [dual-slot installer](../firmware/rust/ota/usb/install.rs) rechecks
 the queued generation, digest and embedded release before boot selection.
 
-The [recovery entry](../firmware/rust/ota/recovery.rs) confirms recovery
-before writes. A [partition handle](../firmware/rust/ota/partition_adapter.rs)
-carries the main slot capacity through the selected recovery path.
+The [recovery entry](../firmware/rust/ota/recovery.rs) checks the running
+address against the recovery partition before confirming a pending boot.
+Recovery can remain bootable when the main partition is missing.
+A [partition handle](../firmware/rust/ota/partition_adapter.rs) requires
+a nonempty main range disjoint from recovery. It carries the capacity
+through the selected recovery path.
 The open SD writer borrows it exclusively until finalization or abort.
 Slot recovery checks the complete sector range before opening the file.
 Both paths borrow the same preallocated [digest workspace](../firmware/rust/ota/digest_adapter.rs)
@@ -409,7 +416,10 @@ and release it on failure, including a failed start. [Board setup](../firmware/r
 rails and verifies LCD release before mounting the SD card. A single
 [diagnostic session](../firmware/rust/ota/report.rs) follows the boot
 through both transfer paths. It preserves the failure phase and warns
-once below 2,048 free stack bytes. Diagnostic storage is optional.
+once below 2,048 free stack bytes. Rust prepares the retained record
+before initializing NVS. A session owns its namespace, commits only
+after writing all four diagnostic fields and closes the handle on exit.
+Failure to save diagnostics does not block recovery.
 Only a missing update authority permits the SD path.
 
 [Dual-slot rollback](../firmware/rust/ota/usb/recover.rs) commits intent
@@ -614,7 +624,7 @@ error. The transaction verifies the partition before selecting it for boot.
   storage scratch for one command. A failed trial promotion cannot mark
   the image valid. If marking fails after durable promotion, the next
   confirmation can retry from the good record.
-- The [job directory](../firmware/rust/jobs.rs) holds eight receipts.
+- The [job directory](../firmware/rust/jobs/receipts.rs) holds eight receipts.
   The [payload adapter](../firmware/rust/job_adapter/payload.rs) allocates
   and copies a completed JSON response outside the lock. The directory
   accepts it only if the receipt is still live. Eviction during allocation
@@ -622,9 +632,15 @@ error. The transaction verifies the partition before selecting it for boot.
   A reader copies a bounded page under the lock. Replacement or eviction
   returns the displaced block for release outside the lock. The
   [target owner](../firmware/rust/jobs/targets.rs) publishes a new brew
-  target and its receipt in the same critical section.
+  target and its receipt in the same critical section. The [job adapter](../firmware/rust/job_adapter.rs)
+  takes the lock for both kinds of target, receipt reads and payload pages.
+  The [concurrent test](../tools/test_target_mirror.py) checks coherent
+  publication and disposal of a retired page after unlocking.
 - The [SQLite adapter](../firmware/rust/storage/sqlite_adapter.rs) checks
-  the calling task before borrowing its private session. Only Rust can
+  the calling task before borrowing its private session. The [session](../firmware/rust/storage/database.rs)
+  owns readiness and the bounded error message. It copies SQLite's
+  diagnostic before cleanup and revokes readiness before draining.
+  Only Rust can
   access the [retained statements](../firmware/rust/storage/queries.rs).
   Each [query](../firmware/rust/storage/sqlite_adapter/statements/connection/cache.rs)
   holds a session borrow through binding, stepping, consuming results and
@@ -913,6 +929,8 @@ event before task creation returns as well as after it returns.
 The [status adapter](../firmware/rust/scale/report_adapter.rs)
 takes a consistent copy of the radio state. The timer, brew stop input,
 display and telemetry consume the same readiness and freshness rules.
+The [callback owner](../firmware/rust/scale/manager.rs) builds link events
+from GAP fields, including peer and local parameters when present.
 The [link adapter](../firmware/rust/scale/diagnostics_adapter.rs) checks
 the generation on both sides of the NimBLE descriptor lookup. A cancelled
 attempt during that lookup leaves no stale connection details in history.
@@ -1038,6 +1056,15 @@ The startup error slot remains unavailable to readers while startup
 records a failure.
 
 ## Remaining native boundaries
+
+In the two [verified builds](rust-stack.md#verified-image-identities),
+the Coffee C and C++ objects in the main image have six spinlocks,
+control blocks for five queues and two semaphores, two logging markers,
+the SQLite VFS table and the 1,024-byte RTC region. These are the
+writable symbols outside the SQLite amalgamation and platform libraries.
+In recovery the only writable symbol in the Coffee objects is the RTC
+region. This inventory covers static storage. Ownership of allocated
+buffers and handles is described above.
 
 The [telemetry worker](../firmware/rust/recorder/worker.rs) owns its
 PSRAM workspace, waits for one message, checks authority, processes
@@ -1341,6 +1368,9 @@ The [boot replay](../tools/native_transport/test_sd_recovery.c) runs the
 production recovery entry with simulated board and flash operations.
 It covers both boot paths, corrupt authority, failed confirmation, low
 stack warnings, interrupted writes and a failed partition readback.
+The [boot tests](../tools/native_transport/recovery_boot_witness.inc.h)
+also reject confirmation from a different slot and inject failures
+at namespace initialization, each write and commit.
 The verifier also reads the stamped main image when a bundle is present.
 
 With the [host dependencies](firmware-build.md) installed, run the replay

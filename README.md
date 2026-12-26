@@ -88,9 +88,11 @@ output and runs thermal prediction and PID for brewing, preheating and steam.
 
 Rust owns the UART supervisor and workers, brew, pump, telemetry, scale,
 touch, display, storage, network receiver and update watchdog task entries.
-It also drives OTA and recovery decisions. The [runtime ownership guide](docs/rust-ownership.md) describes
-the shared state, bindings and drivers that remain in C and C++. The
-controller and browser workspaces retain their public interfaces.
+It also drives OTA and recovery. The [runtime ownership guide](docs/rust-ownership.md)
+traces requests from the MicroPython bindings through the Rust owners
+to the platform drivers. It includes a host replay of a shot across a
+recipe edit, a client restart and a storage failure. The controller and
+browser workspaces retain their public interfaces.
 The [linked stack checks](docs/rust-stack.md) give task budgets for both
 build variants and list the outstanding storage and SDK obligations.
 

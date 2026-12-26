@@ -84,7 +84,7 @@ The native status query uses 784 of its 880-byte budget.
 | Call | Available | Peak through checked frames | `vprintf` limit | Restart limit |
 | --- | ---: | ---: | ---: | ---: |
 | Start watchdog | 3,536 | 1,344 | 3,104 | 3,392 |
-| Inspect trial | 3,536 | 2,384 | 3,088 | No restart |
+| Inspect trial | 3,536 | 2,400 | 3,072 | No restart |
 
 The [watchdog](../firmware/rust/ota/watch.rs) calls distinct platform
 operations for creation, delay and deletion. On startup failure or a
@@ -132,7 +132,7 @@ check for the recipe that selected it.
 The [database entry](../firmware/rust/storage/restore.rs) uses
 720 bytes in Rust. Including known platform frames from that entry gives
 2,672 bytes. The selected SQL compilation paths reach
-2,512 bytes at startup, 2,576 on remount and 2,480 on database retry.
+2,464 bytes at startup, 2,528 on remount and 2,432 on database retry.
 These paths still need the whole-call bounds below.
 
 ## Storage obligations
@@ -154,7 +154,7 @@ cannot reenter initialization. The linked `sqlite3_vfs_register` subtree
 is 64 bytes. The selected SQL checks follow statement preparation, step
 and transaction execution across the Rust adapter and charge the frames
 retained when the driver is called. The Rust admission entry retains up
-to 672 bytes across driver calls. It keeps both the correction reader
+to 640 bytes across driver calls. It keeps both the correction reader
 and its update statement within a single loan.
 
 The [SQLite configuration check](../tools/check_sqlite_stack.py) bounds
@@ -295,13 +295,13 @@ questions.
 
 | Budgeted entry | Live before call | Required upper limit for whole invocation |
 | --- | ---: | ---: |
-| `vprintf` | 1,456 | 4,128 |
-| `sqlite3_close`, `sqlite3_finalize` | 1,072 | 4,512 |
-| `sqlite3_prepare_v2`, `sqlite3_step` | 976 | 4,608 |
+| `vprintf` | 1,472 | 4,112 |
+| `sqlite3_close`, `sqlite3_finalize` | 976 | 4,608 |
+| `sqlite3_prepare_v2`, `sqlite3_step` | 960 | 4,624 |
 | `sqlite3_reset` | 960 | 4,624 |
 | `sqlite3_column_text` | 944 | 4,640 |
 | `sqlite3_column_blob` | 912 | 4,672 |
-| `sqlite3_open_v2` | 512 | 5,072 |
+| `sqlite3_open_v2` | 544 | 5,040 |
 | `esp_restart` | 320 | 5,264 |
 
 The receipt separates storage, receiver and watchdog limits in
@@ -639,7 +639,7 @@ any reentry. A successful replay gives no such bound.
    `app_main` and includes the recovery executor, console, flash, FAT,
    SD, DMA, NVS and restart paths. It requires a reachable graph with
    no external subtree allowance. The 7 Rust entries reach a maximum
-   of 816 bytes in 54 Rust functions. The recovery graph has 1,410 functions.
+   of 816 bytes in 55 Rust functions. The recovery graph has 1,412 functions.
    For each entry with platform calls, the verifier checks the complete
    set of drivers, their linked addresses and retained Rust frames. The
    Rust boot entry uses 3,536 bytes including drivers. Below that entry,
@@ -651,8 +651,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 214 | 1,108 | 72 | 142 | 3,541 | 192 |
-| Bluetooth diagnostics | 234 | 1,137 | 76 | 158 | 3,576 | 208 |
+| Standard | 210 | 1,110 | 63 | 147 | 3,550 | 197 |
+| Bluetooth diagnostics | 230 | 1,140 | 67 | 163 | 3,586 | 213 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -773,13 +773,19 @@ bytes. Each reusable operation still has its own 880-byte limit. The
 joined check also caps known storage depth at the previous 4,224 bytes
 and checks the open calls separately.
 
+Build `20261226022347` used 1,200 bytes in the storage task and 912
+in delivery after the move to Rust-owned SQLite error messages. Both
+exceeded their limits. The [session](../firmware/rust/storage/database.rs)
+now writes the message directly into its bounded slot and uses 32-bit
+decimal conversion for the error code. Delivery uses 784 bytes.
+The [storage test](../tools/native_transport/test_shot_store.cpp) checks
+a long trigger message and the original error after a failed commit.
+
 In diagnostic build `20261219062254`, the scale manager held its
 driver state on the stack through discovery. Its internal peak reached
 992 bytes. The [task adapter](../firmware/rust/scale/manager_adapter.rs) now
 keeps that state beside the notification batch in one static slot.
-The single-consumer guard protects the slot. The [manager](../firmware/rust/scale/manager.rs)
-uses 784 Rust bytes in the standard build and 800 in the diagnostic build.
-Both fit the unchanged 880-byte limit.
+The single-consumer guard protects the slot.
 After moving host resets and write receipts into Rust, diagnostic
 build `20261219194235` needed 1,024 bytes along the failure path.
 Separating sample and reset reporting reduced that to 896 in build
@@ -814,12 +820,12 @@ means the operation is available only in the diagnostic image.
 | --- | ---: | ---: | ---: | ---: |
 | Start | 848 | 1,392 | 848 | 1,392 |
 | Startup timeout | 240 | 304 | 240 | 304 |
-| Host sync | 192 | 720 | 224 | 736 |
-| Host reset | 192 | 720 | 224 | 736 |
-| Host exit | 224 | 752 | 256 | 768 |
+| Host sync | 192 | 720 | 352 | 1,136 |
+| Host reset | 192 | 720 | 352 | 1,136 |
+| Host exit | 224 | 752 | 384 | 1,168 |
 | Notification | 224 | 336 | 224 | 336 |
-| Advertisement | 224 | 752 | 256 | 768 |
-| Queue callback | 64 | 592 | 96 | 608 |
+| Advertisement | 224 | 752 | 384 | 1,168 |
+| Queue callback | 64 | 592 | 224 | 1,008 |
 | Configure | 688 | 1,232 | 688 | 1,232 |
 | Scan | 800 | 1,344 | 800 | 1,344 |
 | Select | 800 | 1,344 | 800 | 1,344 |
@@ -829,7 +835,7 @@ means the operation is available only in the diagnostic image.
 | Stop sample | 64 | 176 | 64 | 176 |
 | Probe | — | — | 80 | 624 |
 | Connection birth | — | — | 64 | 176 |
-| Link event | — | — | 128 | 912 |
+| Link event | — | — | 208 | 992 |
 | Link history | — | — | 112 | 208 |
 | ATT dispatch | — | — | 32 | 144 |
 | Notify buffer failure | — | — | 32 | 144 |
@@ -847,7 +853,10 @@ means the operation is available only in the diagnostic image.
 The checker requires the entire [diagnostic entry set](../tools/check_rust_stack.py)
 when diagnostics are linked. It verifies the platform calls of each
 [diagnostic client](../tools/check_platform_stack.py), including the
-descriptor lookup and trace packet copy. The manager path also includes
+descriptor lookup and trace packet copy. In the diagnostic image the
+common callback can also take the connection branch and request actual
+link parameters. The bounds for advertisement and host events include
+this branch even though their event types skip it. The manager path also includes
 termination, disconnect and subscription readback decisions.
 
 Diagnostic build `20261219043916` failed the internal limit at 1,120
@@ -892,6 +901,11 @@ bytes in Rust and 176 with drivers. Pressure status uses 224 and 240
 bytes respectively. The startup error reader uses 48 and 144 bytes.
 Startup writes the failure detail directly into a withdrawn slot, so a
 second copy of the message does not occupy the attachment stack.
+
+The [job and target entries](../firmware/rust/job_adapter.rs) include
+the data-plane lock. Receipt and page reads use 144 and 160 bytes.
+Brew and steam profile publication each use 176. A target change with
+a receipt uses 224, including disposal after unlocking.
 
 Initial [machine binding](../firmware/rust/boot.rs) uses 112 bytes in
 Rust. The [control entries](../firmware/rust/control/requests.rs)
@@ -1090,30 +1104,29 @@ operations have a 3,072-byte limit for the full native call. The
 workspace must supply that space in addition to its live VM frames.
 Reading the raw history counters alone reaches 192 bytes.
 
-On cold boot the verifier checks the 16 KiB task allocation. The
-`mp_task` and `coffee_machine_boot` frames retain 128 bytes when
-[UART startup](../firmware/rust/transport/lifecycle/startup.rs) takes
-the profile result. The Rust entry uses 160 bytes internally.
-The complete call from that point, including both callers, uses
-2,432 of 15,824 bytes. This includes allocation, capture
-restore, the port reservation and supervisor creation. The new
-supervisor has its own stack. Earlier LittleFS reads and hashing
-are outside this bound. The earlier loader check follows the compiled
-Rust edge to the decoder and counts the entire 784-byte loader peak.
+The 16 KiB cold boot task has 15,824 usable bytes. The verifier
+accounts for 48 bytes in `mp_task` and 32 in `coffee_machine_boot`.
+The [profile owner](../firmware/rust/transport/profile_adapter.rs)
+retains another 320 bytes while calling the [reader](../firmware/native_transport/machine_profile.c).
+The whole `coffee_profile_read` subtree, including LittleFS and
+hashing, must fit in the remaining 15,424 bytes. The report records
+that obligation as `rust.required_profile_subtree_limit_bytes`.
+The known acquisition peak includes decoding and release. It counts
+only the entry frame of the reader.
 
 | Boot operation | Peak including callers |
 | --- | ---: |
-| Check whether a profile is needed | 160 |
-| Validate and publish the hardware profile | 912 |
-| Restore capture preference | 2,432 |
-| Claim UARTs | 320 |
-| Create supervisor | 576 |
-| Release UARTs on creation failure | 304 |
+| Acquire and publish the hardware profile | 784 |
+| Restore capture preference | 2,384 |
+| Claim UARTs | 272 |
+| Create supervisor | 528 |
+| Release UARTs on creation failure | 256 |
 
-The verifier requires direct calls to all seven [platform operations](../firmware/native_transport/coffee_uart_boot.inc.h)
-and to the capture restore entry. The last four rows include the 32-byte
-Rust boot frame. Reducing the recorded caller cost and the claim
-total together fails the check even if the longest path is unchanged.
+[UART startup](../firmware/rust/transport/lifecycle/startup.rs) uses
+160 bytes in Rust. The last four rows include its 32-byte frame.
+The verifier checks both boot calls, the profile read and release,
+all six [UART driver operations](../firmware/native_transport/coffee_uart_boot.inc.h)
+and the capture restore entry. The supervisor uses its own stack.
 
 The [CPU snapshot](../firmware/rust/cpu.rs) uses 144 bytes in Rust
 and 480 including allocation and FreeRTOS collection. The VM boxes
@@ -1164,10 +1177,10 @@ The [storage worker](../firmware/rust/storage/delivery.rs) takes an
 event and a separate loss snapshot from its existing PSRAM buffer.
 The linked checks follow both the event and idle recovery paths to
 SQLite admission and error reporting. The selected paths reach
-3,712 bytes for a shot event and 2,624 bytes for loss recovery.
+3,712 bytes for a shot event and 2,640 bytes for loss recovery.
 
 The [query worker](../firmware/rust/storage/query.rs) uses 800 bytes in Rust.
-The platform walk reaches 1,440 bytes from this entry, including result
+The platform walk reaches 1,488 bytes from this entry, including result
 publication, PSRAM delivery and UI notification. The selected storage
 path through query compilation reaches 2,656 bytes. All three paths
 still require the [external limits](#storage-obligations).
@@ -1288,22 +1301,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261226020744` was built from `cdb382cba2d9d0f38ee2ceeb240025f6441471cc`.
+Firmware `20261226030435` was built from `9d6eac8e3cc080d3952a332af5c8f58512d7f93f`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `e9d7c483c1cdcdfb981d526e62d61ef58c7a64296ea7d7e1df8d37e15ee91c00` |
-| `stack-checks/result.json` | `2685d7acd9bf26b5fcac31696bd2b8f5c45435b564f5f0fcbf586f8cb5b72a36` |
-| `recovery.elf` | `4d90b2d26c4f9a28dbcec64242428219bbaf29411c00688f0309ab7b5a74fa06` |
-| `stack-checks/recovery/result.json` | `f3c9792dccdd13a98222d521bfd04d4ae63467b450e0cb3dafa1b5608b5979a5` |
+| `micropython.elf` | `d4603f433c484fc194c436c0417460962796f46b44afc105154828967afcad18` |
+| `stack-checks/result.json` | `c6ad24ed011fd3e242646cedbaa77caf09d1d9ab3287393173deac07a05af9a6` |
+| `recovery.elf` | `578c8c5a1665ea65cab0da6a60e03cd467623a61d404760f5e6bfb3d1b723241` |
+| `stack-checks/recovery/result.json` | `c8b7f2d28a6e99adf7211e4b8782f0d42a5f07242a5a6cb1720ee4c10449f236` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261226020542` was built from `1f2b5b517d05b98029d906d8292cad8f770f4a8a`.
+Firmware `20261226030232` was built from `d6b3b6797f41d3c49c0126e9aa88fce12a8541c3`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `6ba071b93a667f0c54dffade733cb059bb8ec825c00c3f276e4434196dd1bdd1` |
-| `stack-checks/result.json` | `40f3cec961e964e0fdb2515bf4e20f5a98ba751e7fe25121e3c6170fdb707b45` |
-| `recovery.elf` | `e265463209decd5f7bb9455a12f1fe12f5dd23d3cf0604f32370810b6626bd00` |
-| `stack-checks/recovery/result.json` | `35bf02f721c7e0602e454dcbfb0493a4aa1e26799ea0cbdc4b6c32f61d91b6a8` |
+| `micropython.elf` | `e186afbf461568d4333a91976d07e78865079d26343ee221b9daeb314670875a` |
+| `stack-checks/result.json` | `627ae4bbae866e94a3c3a4886b12679987141e02b1e5aa4b1914a2167865e94e` |
+| `recovery.elf` | `e6d8781dd931d9b0e0a4ce82f73c3d20e14bcea2846d9a491fbd4b1e34cb14e6` |
+| `stack-checks/recovery/result.json` | `dcea2d3d219621c23ee5fbdf193e19d564a56b1c89757065b725e238a58aef65` |
