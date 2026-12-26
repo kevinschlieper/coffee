@@ -60,7 +60,7 @@ class EmbeddedReleaseTests(unittest.TestCase):
                 # repeated in their C11 definitions.
                 "CFLAGS_EXTRA=-std=gnu11",
                 "USER_C_MODULES=" + str(root / "modules"),
-                "LDFLAGS_EXTRA=" + " ".join(rust_link_args(feature="scale-host,screen-host,requests-host", discard_unused=True)),
+                "LDFLAGS_EXTRA=" + " ".join(rust_link_args(feature="scale-host,screen-host,workspace-host,brew-host", discard_unused=True)),
                 "FROZEN_MANIFEST=" + str(manifest),
                 "MICROPY_PY_BTREE=0", "MICROPY_PY_FFI=0", "MICROPY_PY_SSL=0"]
             compiled = subprocess.run(command, capture_output=True, text=True,
@@ -76,6 +76,52 @@ class EmbeddedReleaseTests(unittest.TestCase):
 sys.path.insert(0, ".frozen")
 import coffee_release, release_assets
 import coffee_vm_test as native, gc
+# Use the production binding to cross the GIL boundary on publish and
+# service, and verify the same receipt ledger on retry and conflict.
+try:
+    native.control_open("guest", "unix", "a" * 64, 1000)
+    raise AssertionError("an unattached VM opened a control session")
+except RuntimeError:
+    pass
+assert native.admit_control()
+descriptor = bytes((3, 16, 0, 1, 2, 255, 136, 19, 0, 0, 0, 255, 0))
+plan = b"CCP1" + bytes((1,)) + descriptor + bytes(2)
+claim = b"CSG1" + bytes((1, 7, 0, 0, 0, 100, 0, 0, 0, 1)) + descriptor + bytes((0, 1, 0, 0))
+for call, args in (
+    (native.control_publish, ("guest", 0, 1, plan[:-1])),
+    (native.control_service, ("guest", 1, claim[:-1])),
+):
+    try:
+        call(*args)
+        raise AssertionError("truncated control bytes were accepted")
+    except ValueError:
+        pass
+first = native.control_publish("guest", 0, 1, plan)
+assert first["state"] == "accepted" and first["generation"] == 1
+assert native.control_publish("guest", 0, 1, plan)["duplicate"]
+try:
+    native.control_publish("guest", 1, 1, plan)
+    raise AssertionError("a retry changed the expected generation")
+except ValueError:
+    pass
+del plan
+gc.collect()
+assert native.control_status("guest")["directions"]["lcc_to_gicar"]["enabled"]
+assert native.control_renew("guest", 2, 2000)["state"] == "accepted"
+frame = bytearray((255, 16, 32, 48, 255))
+queued = native.control_inject("guest", "lcc_to_gicar", memoryview(frame)[1:4], 3, 250)
+assert queued["state"] == "queued" and queued["direction"] == "lcc_to_gicar"
+frame[2] = 0
+del frame
+gc.collect()
+assert native.take_injection() == bytes((16, 32, 48))
+assert native.control_publish("guest", 1, 4, b"CCP1" + bytes(2))["generation"] == 2
+assert native.control_service("guest", 5, claim)["state"] == "accepted"
+assert native.control_service("guest", 5, claim)["duplicate"]
+assert native.control_receipt("guest", 5)["state"] == "accepted"
+assert native.control_poll("guest", 1)["records"] == []
+assert native.control_close("guest", 6)["state"] == "closed"
+
 # Release the parser and the GIL before boxing or raising, including
 # on semantic rejection after the full command list has been decoded.
 assert native.open_panel()

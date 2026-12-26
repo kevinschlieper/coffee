@@ -15,7 +15,7 @@ unsafe extern "C" {
         out: &mut [u8; 32],
     ) -> bool;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
-    fn coffee_data_plane_pump_strength_auto_stop_admit(
+    safe fn coffee_data_plane_pump_strength_auto_stop_admit(
         shot: &[u8; 33],
         owner: u32,
         run: u32,
@@ -56,7 +56,7 @@ pub(super) fn admit(r: &ServiceRequest, now: u64) -> bool {
         now,
     );
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
-    unsafe {
+    {
         coffee_data_plane_pump_strength_auto_stop_admit(
             shot,
             r.owner_id,
