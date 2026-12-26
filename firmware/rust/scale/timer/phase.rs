@@ -22,7 +22,7 @@ pub(in crate::scale) struct Phase<'a> {
 impl<'a> Phase<'a> {
     #[cfg(any(
         target_arch = "xtensa",
-        feature = "scale-host",
+        feature = "machine-host",
         feature = "timer-probe-host"
     ))]
     pub(super) fn read(

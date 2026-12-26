@@ -195,7 +195,7 @@ impl Event {
 
 #[cfg(any(
     target_arch = "xtensa",
-    feature = "scale-host",
+    feature = "machine-host",
     feature = "timer-probe-host"
 ))]
 pub(super) fn observe(

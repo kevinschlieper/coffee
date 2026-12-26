@@ -30,6 +30,7 @@ pub(super) struct Audio {
     known: bool,
     steam_known: bool,
     steam: bool,
+    #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
     pub(super) ready: bool,
     pub(super) active: bool,
     pub(super) playing: bool,

@@ -547,6 +547,14 @@ fn main() {
                     )
                     .unwrap();
                 }
+                if prefix == "COFFEE_RADIO_" && key == "INVALID_STATE" {
+                    // Only the manager task and telemetry timer use the platform error.
+                    writeln!(
+                        commands,
+                        r#"#[cfg(any(target_arch="xtensa", feature="machine-host", feature="timer-probe-host"))]"#
+                    )
+                    .unwrap();
+                }
                 if prefix == "COFFEE_RADIO_" && key == "READBACK" {
                     writeln!(
                         commands,
