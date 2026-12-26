@@ -1,4 +1,4 @@
-//! PSRAM, RTOS handles and the C borrowing boundary for the HTTP stream.
+//! PSRAM, RTOS handles and the storage task’s HTTP body lease.
 use super::stream::{BLOCK, Body, Transfer};
 use core::{
     cell::UnsafeCell,
@@ -165,27 +165,12 @@ unsafe extern "C" fn coffee_body_task(context: *const c_void) {
     unsafe { coffee_net_park() }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub(super) unsafe extern "C" fn coffee_network_stream_start(
-    fd: i32,
-    prefix: *const u8,
-    len: usize,
-    total: u32,
-) -> bool {
-    if len > BLOCK as usize || (len != 0 && prefix.is_null()) {
-        return false;
-    }
+fn open(fd: i32, prefix: &[u8], total: u32) -> bool {
     STREAM.access(|slot| {
-        if !BODY.begin(len, total) {
+        if !BODY.begin(prefix.len(), total) {
             return false;
         }
-        // SAFETY: the HTTP owner lends these bytes until start returns.
-        let data = if len == 0 {
-            &[]
-        } else {
-            unsafe { core::slice::from_raw_parts(prefix, len) }
-        };
-        if Transfer::open(Task(coffee_net_current()), fd, data).is_some_and(|t| slot.launch(t)) {
+        if Transfer::open(Task(coffee_net_current()), fd, prefix).is_some_and(|t| slot.launch(t)) {
             true
         } else {
             BODY.finish();
@@ -194,30 +179,14 @@ pub(super) unsafe extern "C" fn coffee_network_stream_start(
     }) == Some(true)
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub(super) unsafe extern "C" fn coffee_network_stream_next(
-    bytes: *mut *const u8,
-    length: *mut usize,
-) -> bool {
-    if bytes.is_null() || length.is_null() {
-        return false;
-    }
+fn take() -> Option<(NonNull<u8>, usize)> {
     STREAM.access(|slot| {
-        let Some((buffer, count)) = slot.current().and_then(|t| t.next(&BODY)) else {
-            return false;
-        };
-        // SAFETY: bytes and length are caller-provided output slots. Only
-        // this task may release the resulting view or finish the transfer.
-        unsafe {
-            *bytes = buffer.0.as_ptr();
-            *length = count;
-        }
-        true
-    }) == Some(true)
+        let (buffer, count) = slot.current()?.next(&BODY)?;
+        (count <= BLOCK as usize).then_some((buffer.0, count))
+    })?
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub(super) extern "C" fn coffee_network_stream_release() {
+fn release() {
     STREAM.access(|slot| {
         if let Some(tx) = slot.current() {
             tx.release(&BODY);
@@ -225,12 +194,7 @@ pub(super) extern "C" fn coffee_network_stream_release() {
     });
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-extern "C" fn coffee_network_stream_finish() -> *const core::ffi::c_char {
-    finish().map_or(ptr::null(), core::ffi::CStr::as_ptr)
-}
-pub(super) fn finish() -> Option<&'static core::ffi::CStr> {
+fn finish() -> Option<&'static core::ffi::CStr> {
     let inactive = Some(c"TCP body not active");
     STREAM
         .access(|slot| {
@@ -241,4 +205,87 @@ pub(super) fn finish() -> Option<&'static core::ffi::CStr> {
             BODY.finish()
         })
         .unwrap_or(inactive)
+}
+
+// Only the storage task may consume, release or finish a transfer.
+// Task contains a non-Send handle. The marker pins the lease to its
+// owner without storing a second copy of the RTOS handle.
+#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
+pub(super) struct Reader(core::marker::PhantomData<Task>);
+
+#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
+impl Reader {
+    pub(super) fn start(fd: i32, prefix: &[u8], total: u32) -> Option<Self> {
+        open(fd, prefix, total).then(|| Self(core::marker::PhantomData))
+    }
+    pub(super) fn next(&mut self) -> Option<&[u8]> {
+        let (block, count) = take()?;
+        // SAFETY: the receiver filled this prefix before yielding the
+        // block. Only release or finish returns it to the producer, and
+        // both require the end of this mutable borrow.
+        Some(unsafe { core::slice::from_raw_parts(block.as_ptr(), count) })
+    }
+    pub(super) fn release(&mut self) {
+        release()
+    }
+    pub(super) fn finish(self) -> Option<&'static core::ffi::CStr> {
+        // Consume the lease explicitly to report a receive or join failure.
+        core::mem::forget(self);
+        finish()
+    }
+}
+
+#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
+impl Drop for Reader {
+    fn drop(&mut self) {
+        // Even an early storage error must release a held block and join.
+        let _ = finish();
+    }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+mod host {
+    use super::*;
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn coffee_network_stream_start(
+        fd: i32,
+        prefix: *const u8,
+        len: usize,
+        total: u32,
+    ) -> bool {
+        if len > BLOCK as usize || (len != 0 && prefix.is_null()) {
+            return false;
+        }
+        let bytes = if len == 0 {
+            &[][..]
+        } else {
+            unsafe { core::slice::from_raw_parts(prefix, len) }
+        };
+        open(fd, bytes, total)
+    }
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn coffee_network_stream_next(
+        bytes: *mut *const u8,
+        length: *mut usize,
+    ) -> bool {
+        if bytes.is_null() || length.is_null() {
+            return false;
+        }
+        let Some((block, count)) = take() else {
+            return false;
+        };
+        unsafe {
+            *bytes = block.as_ptr();
+            *length = count;
+        }
+        true
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_network_stream_release() {
+        release()
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_network_stream_finish() -> *const core::ffi::c_char {
+        finish().map_or(ptr::null(), core::ffi::CStr::as_ptr)
+    }
 }

@@ -339,8 +339,9 @@ impl Writer {
     }
 
     fn body(&mut self, req: &Request, scratch: &mut io::Scratch, hash: &mut Hash) -> Result {
-        let mut stream =
-            io::Body::start(req, scratch).ok_or(c"cannot start native dual-slot HTTP receiver")?;
+        let mut stream = scratch
+            .body(req)
+            .ok_or(c"cannot start native dual-slot HTTP receiver")?;
         let mut written = 0u32;
         let mut result = Ok(());
         while let Some(bytes) = stream.next() {

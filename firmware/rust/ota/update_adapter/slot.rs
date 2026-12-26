@@ -220,35 +220,19 @@ impl Drop for File {
 
 pub(in crate::ota) use crate::ota::digest_adapter::Hash;
 
-pub(in crate::ota) struct Body(());
-impl Body {
-    pub(in crate::ota) fn start(req: &Request, scratch: &mut Scratch) -> Option<Self> {
+impl Scratch {
+    pub(in crate::ota) fn body(&mut self, req: &Request) -> Option<stream::Reader> {
         let n = usize::from(req.prefix_length);
         if n > 512 {
             return None;
         }
         // Copy only the admitted prefix under the lock. The network
         // setup consumes this detached copy before the arena is reused.
-        let data = unsafe { scratch.prefix.as_mut_ptr().cast::<u8>() };
+        let data = unsafe { self.prefix.as_mut_ptr().cast::<u8>() };
         locked(|s| unsafe { ptr::copy_nonoverlapping(s.prefix().as_ptr(), data, n) });
-        unsafe { stream::coffee_network_stream_start(req.socket_fd, data, n, req.length) }
-            .then_some(Self(()))
-    }
-    pub(in crate::ota) fn next(&mut self) -> Option<&[u8]> {
-        let mut data = ptr::null();
-        let mut count = 0;
-        // Only this consumer can release a held block. A second mutable
-        // borrow of Body is impossible until the returned slice expires.
-        unsafe {
-            stream::coffee_network_stream_next(&mut data, &mut count)
-                .then(|| core::slice::from_raw_parts(data, count))
-        }
-    }
-    pub(in crate::ota) fn release(&mut self) {
-        stream::coffee_network_stream_release()
-    }
-    pub(in crate::ota) fn finish(self) -> Option<&'static CStr> {
-        stream::finish()
+        // SAFETY: exactly n bytes are initialized in the exclusive slot.
+        let prefix = unsafe { core::slice::from_raw_parts(data, n) };
+        stream::Reader::start(req.socket_fd, prefix, req.length)
     }
 }
 

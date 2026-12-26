@@ -106,7 +106,9 @@ impl Stage {
         scratch: &mut io::Scratch,
         hash: &mut Hash,
     ) -> Result {
-        let mut body = io::Body::start(req, scratch).ok_or(c"cannot start native TCP receiver")?;
+        let mut body = scratch
+            .body(req)
+            .ok_or(c"cannot start native TCP receiver")?;
         let mut dma = Block::dma();
         let mut written = 0u32;
         let mut result = Ok(());
