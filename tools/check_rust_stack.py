@@ -381,7 +381,7 @@ ROOTS = OTA_COMMON | {
     "coffee_ota_watchdog_start", "coffee_watch_task", "coffee_watch_elapsed",
     "coffee_ota_watchdog_trial_active", "coffee_usb_ota_poc_test_hold_if_requested",
     "coffee_body_task",
-    "coffee_data_plane_start", "coffee_data_plane_started", "coffee_data_plane_start_error",
+    "coffee_data_plane_start", "coffee_data_plane_start_error",
     "coffee_data_plane_resource_submit",
     "coffee_vm_call_begin", "coffee_vm_call_complete", "coffee_vm_reply_bytes",
     "coffee_vm_reply_register", "coffee_vm_reply_release",

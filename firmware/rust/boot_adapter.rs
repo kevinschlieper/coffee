@@ -31,8 +31,11 @@ pub(crate) extern "C" fn coffee_data_plane_start() -> bool {
     result
 }
 
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn coffee_data_plane_started() -> bool {
+#[cfg_attr(
+    not(target_arch = "xtensa"),
+    unsafe(export_name = "coffee_data_plane_started")
+)]
+pub(crate) extern "C" fn ready() -> bool {
     STARTED.load(Ordering::Acquire) != 0
 }
 

@@ -194,12 +194,7 @@ extern "C" fn coffee_data_plane_set_steam_target_profile(temperature: f32) -> bo
 #[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_data_plane_set_target(temperature: f32) -> u32 {
-    let (id, old) = access(|jobs| {
-        jobs.set_target(
-            temperature,
-            crate::boot_adapter::coffee_data_plane_started(),
-        )
-    });
+    let (id, old) = access(|jobs| jobs.set_target(temperature, crate::boot_adapter::ready()));
     payload::release(old);
     id
 }

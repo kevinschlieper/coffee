@@ -870,8 +870,8 @@ enum {
 #ifndef ESP_PLATFORM
 bool coffee_data_plane_start(void);
 bool coffee_test_wake_start(void);
-#endif
 bool coffee_data_plane_started(void);
+#endif
 void coffee_data_plane_control_owner_wake(void);
 void coffee_data_plane_control_owner_wake_ui(void);
 void coffee_data_plane_control_owner_wake_for_scale(void);

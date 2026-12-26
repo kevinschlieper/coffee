@@ -24,7 +24,7 @@ unsafe extern "C" {
     pub(super) safe fn started() -> bool;
 }
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(super) use crate::boot_adapter::coffee_data_plane_started as started;
+pub(super) use crate::boot_adapter::ready as started;
 
 #[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
 #[unsafe(no_mangle)]
