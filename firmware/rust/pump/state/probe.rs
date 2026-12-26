@@ -8,6 +8,15 @@ use crate::{
 };
 use core::mem::MaybeUninit;
 
+#[cfg(feature = "machine-host")]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_recipes_select(
+    recipe: &crate::snapshots::Recipe,
+    program: &crate::brew::profile::Program,
+) {
+    super::select_recipe(recipe, program)
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn coffee_pump_initialize(out: &mut MaybeUninit<State>) {
     // All fields are fixed arrays and numbers. Initialize directly in

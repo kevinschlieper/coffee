@@ -256,14 +256,20 @@ pub extern "C" fn coffee_brew_telemetry_gap_changed(input: Option<&Signals>, gap
     input.is_some_and(|s| s.telemetry_gap_generation != gap)
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_brew_gesture_observe(
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_brew_gesture_observe(
     s: &mut Signals,
     pressed: bool,
     rise: bool,
     eligible: bool,
     at: u64,
 ) {
+    observe_gesture(s, pressed, rise, eligible, at)
+}
+
+#[forbid(unsafe_code)]
+pub(crate) fn observe_gesture(s: &mut Signals, pressed: bool, rise: bool, eligible: bool, at: u64) {
     if !eligible || rise {
         s.brew_gesture = if eligible { PENDING } else { NONE };
         s.brew_gesture_rx_us = 0;

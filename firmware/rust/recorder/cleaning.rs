@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 use super::{Cleaning, Recorder, Signals, constants::*};
 use crate::{
-    brew::input::{CLEANING, GESTURE_WINDOW, coffee_brew_gesture_observe, fresh},
+    brew::input::{CLEANING, GESTURE_WINDOW, fresh, observe_gesture},
     control::protocol::{BOTTOM_HOT_WATER_LED, BREW_PATH_PUMP, FRAMES, TOP_BREW_LED},
 };
 const BOTH_LAMPS_US: u64 = 2_000_000;
@@ -162,7 +162,7 @@ impl Cleaning {
             s.timer_known = 1;
             return Buttons::Entered;
         }
-        coffee_brew_gesture_observe(
+        observe_gesture(
             s,
             pressed,
             brew_rise,

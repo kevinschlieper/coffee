@@ -130,6 +130,7 @@ fn valid(id: &Id) -> bool {
     id[0] != 0 && id[32] == 0
 }
 
+#[forbid(unsafe_code)]
 impl State {
     fn initialize(&mut self) {
         self.idle_generation = 1;
@@ -331,6 +332,7 @@ impl State {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "event-host"))]
+#[forbid(unsafe_code)]
 impl State {
     pub(crate) fn sample(&self, id: &[u8; 33]) -> Option<u8> {
         (self.shot_active != 0
@@ -352,11 +354,8 @@ pub(crate) fn storage_busy() -> bool {
 // and running programs stay in their own slots.
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 #[inline(never)]
-#[cfg_attr(
-    not(target_arch = "xtensa"),
-    unsafe(export_name = "coffee_recipes_select")
-)]
-pub(crate) extern "C" fn select_recipe(
+#[forbid(unsafe_code)]
+pub(crate) fn select_recipe(
     recipe: &crate::snapshots::Recipe,
     program: &crate::brew::profile::Program,
 ) {

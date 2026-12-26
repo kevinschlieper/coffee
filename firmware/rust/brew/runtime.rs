@@ -68,6 +68,7 @@ struct OutputStop {
     scale: Scale,
 }
 
+#[forbid(unsafe_code)]
 impl OutputStop {
     const EMPTY: Self = Self {
         runout_cg: 0,

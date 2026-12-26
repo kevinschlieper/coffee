@@ -1,5 +1,6 @@
 //! Steam and preheat share a filtered derivative, while their sampling
 //! owners choose the time constant. Their integral only stores heat.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 use super::Pid;
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;

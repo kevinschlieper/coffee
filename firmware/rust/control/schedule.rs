@@ -1,5 +1,6 @@
 //! Snapshot contributions at the first byte. Advance a sequence once per
 //! validated frame and recheck cancellation at transmission time.
+#![forbid(unsafe_code)]
 use super::*;
 
 impl Program {

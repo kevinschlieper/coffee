@@ -157,3 +157,34 @@ extern "C" fn coffee_control_poll(core: Option<&mut Core>, limit: u8, out: Outpu
         INVALID
     }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn coffee_control_service_direction(
+    core: Option<&mut Core>,
+    direction: u32,
+    now: u64,
+    out: Output<Event>,
+) -> bool {
+    let (Some(c), Some(out)) = (core, out) else {
+        return false;
+    };
+    c.service_direction(direction, now, out).is_some()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn coffee_control_feed_byte(
+    core: Option<&mut Core>,
+    direction: u32,
+    byte: u8,
+    now: u64,
+    out: Output<Event>,
+    consumed: Output<bool>,
+) -> bool {
+    let (Some(c), Some(_), Some(out), Some(consumed)) = (core, Port::new(direction), out, consumed)
+    else {
+        return false;
+    };
+    let (used, event) = c.receive(direction, byte, now, out);
+    consumed.write(used);
+    event.is_some()
+}

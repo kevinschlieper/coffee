@@ -92,6 +92,7 @@ pub struct Pid {
     initialized: u8,
 }
 
+#[forbid(unsafe_code)]
 impl Pid {
     #[cfg(any(
         target_arch = "xtensa",
@@ -250,6 +251,7 @@ pub extern "C" fn coffee_brew_output_stop_calculate(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[forbid(unsafe_code)]
 fn decide_output_stop(
     target_valid: bool,
     target_output_g: f32,
@@ -331,8 +333,8 @@ mod tests {
     }
 
     fn predict(target: f32, flow: i32, matched: bool) -> Decision {
-        let mut decision = MaybeUninit::uninit();
-        coffee_brew_output_stop_calculate(
+        let mut decision = Decision::default();
+        decide_output_stop(
             true,
             target,
             true,
@@ -342,10 +344,9 @@ mod tests {
             i32::MAX,
             u32::MAX,
             i32::MAX,
-            Some(&mut decision),
+            &mut decision,
         );
-        // The output pointer is present, so even a rejected target writes a decision.
-        unsafe { decision.assume_init() }
+        decision
     }
 
     #[test]

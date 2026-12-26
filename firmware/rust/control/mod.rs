@@ -21,6 +21,7 @@ mod ledger;
 mod ledger_adapter;
 #[cfg(not(target_arch = "xtensa"))]
 mod probe;
+#[forbid(unsafe_code)]
 pub(crate) mod protocol;
 
 /// A generated wire field. Its numeric ID is stable across subscription views.
@@ -36,6 +37,7 @@ pub(crate) struct Signal {
     max: i32,
 }
 
+#[forbid(unsafe_code)]
 impl Signal {
     pub(crate) fn decode(&self, bytes: &[u8]) -> Option<i32> {
         let field = (bytes.get(self.offset)? & self.mask) >> self.shift;
@@ -83,6 +85,7 @@ fn copy_prefix(out: &mut [u8], data: &[u8]) -> Option<()> {
     Some(())
 }
 
+#[forbid(unsafe_code)]
 impl Descriptor {
     fn valid(&self) -> bool {
         let n = self.length as usize;
@@ -138,6 +141,7 @@ impl Descriptor {
     }
 }
 
+#[forbid(unsafe_code)]
 impl Rule {
     fn valid(&self, descriptor: &Descriptor, direction: usize) -> bool {
         if self.id == 0
@@ -169,6 +173,7 @@ impl Rule {
     }
 }
 
+#[forbid(unsafe_code)]
 impl Plan {
     fn valid(&self) -> bool {
         for d in 0..2 {
@@ -224,6 +229,7 @@ const GICAR: usize = 1;
 pub(crate) const COMMAND_BYTES: usize = protocol::FRAMES[LCC].0.length as usize;
 pub(crate) const COMMAND_HEADER: u8 = protocol::FRAMES[LCC].0.header;
 
+#[forbid(unsafe_code)]
 pub(crate) fn heater_request(frame: &[u8; COMMAND_BYTES]) -> Option<bool> {
     let (offset, mask) = protocol::HEATER;
     protocol::FRAMES[LCC]
@@ -265,6 +271,7 @@ fn copy_id(out: &mut [u8], id: &[u8]) {
     }
 }
 
+#[forbid(unsafe_code)]
 impl Core {
     fn active(&self) -> usize {
         (self.active_bank & 1) as usize
@@ -308,6 +315,7 @@ enum Port {
     Lcc = 0,
     Gicar = 1,
 }
+#[forbid(unsafe_code)]
 impl Port {
     fn new(index: u32) -> Option<Self> {
         match index {
