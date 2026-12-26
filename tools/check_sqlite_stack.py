@@ -640,7 +640,7 @@ SCALARS = {LENGTH, "sqlite3_errmsg", "sqlite3_column_type",
 OOM = "sqlite3OomFault$isra$0"
 
 
-def _same_column(code, sites, end, conversions):
+def _same_column(code, sites, end, conversions, frame):
     # Walk back to the preceding conversion. No incoming edge may skip
     # argument preparation, the conversion itself or its non-null guard.
     targets = {int(args[-1].split()[0], 16) for _, op, args in code.values()
@@ -687,8 +687,14 @@ def _same_column(code, sites, end, conversions):
             # The cursor holds an immutable statement pointer at offset
             # zero. SQLite receives the pointer, never the Rust slot.
             values[dest] = ("statement", values[args[1]])
-        elif op == "s32i" and args == ["a10", "a1", "0"] and pc > at:
-            pass  # Spill the result to the Rust frame.
+        elif op == "s32i" and pc > at and args[1] == "a1":
+            # The integrity reader saves both the text pointer and the
+            # original column number. Only accept aligned spills into
+            # this frame. No reload is used to establish either argument.
+            offset = int(args[2], 0)
+            if (values["a1"] != 1 or offset % 4 or not 0 <= offset <= frame - 4
+                    or (dest, values[dest]) not in (("a10", result), ("a11", index))):
+                return False
         elif op == "beqz" and pc > at and values[dest] == result:
             guarded = True
         else:
@@ -715,7 +721,7 @@ def verify_lengths(owner, rules):
             raise ValueError(f"missing SQLite byte count in {name}")
         for pc, targets in sites.items():
             if length in targets:
-                if targets != {length} or not _same_column(code, sites, pc, conversions):
+                if targets != {length} or not _same_column(code, sites, pc, conversions, frame):
                     raise ValueError(f"unverified SQLite column loan at {pc:#x}")
                 checked = True
     if not checked:

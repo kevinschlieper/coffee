@@ -586,22 +586,50 @@ class FirmwareReceiptTests(unittest.TestCase):
                 raw[index:index + len(before)] = before
             copy.write_bytes(raw)
 
-            # Keep both call targets and frame sizes. Invert the null
-            # branch, request a different column or change the blob
-            # flag. Each can reopen the conversion path.
-            for fn, before, after, diagnostic in (
-                    (sqlite.STORE + "expect", "7d0a1667", "7d0a5667", "column loan"),
-                    (sqlite.STORE + "expect", "1667050c0b", "1667050c1b", "column loan"),
-                    ("sqlite3ValueBytes", "47680b", "57680b", "byte count dispatch")):
-                address, size = owner.by_name[fn]
-                start = offset(address)
-                original = bytes.fromhex(before)
-                index = raw.index(original, start, start + size)
-                raw[index:index + len(original)] = bytes.fromhex(after)
+            # Keep both call targets and frame sizes. Locate argument
+            # preparation in the actual caller. The integrity reader saves
+            # two values across the count call, so the register choices and
+            # branch displacement can differ from the schema probe.
+            def break_loan(pc, mask):
+                index = offset(pc)
+                raw[index] ^= mask
                 copy.write_bytes(raw)
-                with self.assertRaisesRegex(ValueError, diagnostic):
+                with self.assertRaisesRegex(ValueError, "column loan"):
                     sqlite.verify_lengths(owner, platform.ble)
-                raw[index:index + len(original)] = original
+                raw[index] ^= mask
+                copy.write_bytes(raw)
+
+            for method in ("expect", "integrity"):
+                name = sqlite.STORE + method
+                addr, size = owner.by_name[name]
+                frame, = frames[addr]
+                body = owner.read(copy, addr, addr + size)
+                sites = {}
+                sqlite.xt.calls(body, addr, size, frame, name, call_sites=sites)
+                code = sqlite.xt.decode(body, addr, size, frame)
+                text, count = [next(pc for pc, calls in sites.items()
+                                    if owner.by_name["sqlite3_column_" + key][0] in calls)
+                               for key in ("text", "bytes")]
+                def between(op, dest=None):
+                    site, = (pc for pc, (_, mnemonic, args) in code.items()
+                             if text < pc < count and mnemonic == op
+                             and (dest is None or args[0] == dest))
+                    return site
+                if method == "expect":
+                    break_loan(between("beqz"), 0x40)  # invert the result guard
+                    break_loan(between("movi.n", "a11") + 1, 0x10)  # next column
+                else:
+                    break_loan(between("mov.n", "a10") + 1, 1)  # wrong statement
+                    break_loan(between("s32i.n", "a11") + 1, 1)  # non-stack spill
+
+            address, size = owner.by_name["sqlite3ValueBytes"]
+            start = offset(address)
+            index = raw.index(bytes.fromhex("47680b"), start, start + size)
+            raw[index] ^= 0x10  # change the blob flag
+            copy.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, "byte count dispatch"):
+                sqlite.verify_lengths(owner, platform.ble)
+            raw[index] ^= 0x10
             copy.write_bytes(raw)
 
             # Replace SQLITE_TRANSIENT with an arbitrary destructor sentinel
