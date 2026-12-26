@@ -21,14 +21,13 @@ use crate::{
 };
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 use core::mem::MaybeUninit;
-use core::ptr::NonNull;
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) use crate::boot_adapter::notify_pump;
 
-// NonNull makes the guard task-local. Only the guard can create loans,
-// all of which are bounded by a borrow of the guard itself.
-pub(crate) struct Access(NonNull<Machine>);
+// Only this module can construct the task-local guard. It carries no
+// machine pointer. The publication adapter borrows the guard itself.
+pub(crate) struct Access(core::marker::PhantomData<*mut ()>);
 
 unsafe extern "C" {
     fn coffee_brew_enter();
@@ -64,7 +63,7 @@ pub(super) use crate::control::update_preinfusion as coffee_uart_preinfusion_upd
 impl Access {
     #[cfg(any(target_arch = "xtensa", feature = "event-host"))]
     pub(crate) fn drive(&self) -> &super::State {
-        unsafe { &self.0.as_ref().pump.drive }
+        &self.view().pump.drive
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
@@ -75,26 +74,33 @@ impl Access {
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
     pub(super) fn pump_status(&self, out: &mut MaybeUninit<crate::snapshots::PumpStatus>) {
-        unsafe { super::owner_adapter::status_locked(&self.0.as_ref().pump, out) };
+        unsafe { super::owner_adapter::status_locked(&self.view().pump, out) };
     }
 
-    #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
+    #[cfg(any(
+        target_arch = "xtensa",
+        feature = "pump-host",
+        feature = "event-host",
+        feature = "lifecycle-host"
+    ))]
     pub(crate) fn view(&self) -> &Machine {
-        // SAFETY: the loan prevents any mutation through this guard and
-        // ends before the guard releases the publication lock.
-        unsafe { self.0.as_ref() }
+        machine_adapter::view(self)
+    }
+
+    fn edit(&mut self) -> &mut Machine {
+        // SAFETY: private to this guard. Hand out only the fields needed for each operation.
+        unsafe { machine_adapter::edit(self) }
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
     pub(crate) fn bind_identity(&mut self, input: [&[u8]; 4]) -> bool {
         // SAFETY: this exclusive guard also protects learning and identity.
-        unsafe { crate::identity_adapter::bind_locked(&mut self.0.as_mut().pump, input) }
+        unsafe { crate::identity_adapter::bind_locked(&mut self.edit().pump, input) }
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
     pub(crate) fn readings(&mut self) -> &mut crate::brew::observations::Observations {
-        // SAFETY: the loan ends before Drop releases the publication lock.
-        &mut unsafe { self.0.as_mut() }.readings
+        &mut self.edit().readings
     }
 
     pub(crate) fn enter() -> Self {
@@ -102,13 +108,13 @@ impl Access {
         // No driver can acquire another machine loan until Drop.
         unsafe {
             coffee_brew_enter();
-            Self(machine_adapter::borrow())
+            Self(core::marker::PhantomData)
         }
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "event-host"))]
     pub(crate) fn counters(&mut self, high: u32, dropped: u32, generation: u32) {
-        let status = unsafe { &mut self.0.as_mut().status };
+        let status = &mut self.edit().status;
         status.shot_queue_high_water = high;
         status.shot_queue_dropped = dropped;
         status.shot_loss_generation = generation;
@@ -116,14 +122,14 @@ impl Access {
 
     #[cfg(any(target_arch = "xtensa", feature = "event-host"))]
     pub(crate) fn lost(&mut self, kind: u8, at: u64) {
-        let status = unsafe { &mut self.0.as_mut().status };
+        let status = &mut self.edit().status;
         status.shot_queue_last_drop_event = kind;
         status.shot_queue_last_drop_us = at;
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "delivery-host"))]
     pub(crate) fn history(&mut self, revision: u32) {
-        let state = unsafe { self.0.as_mut() };
+        let state = self.edit();
         state.status.shot_history_revision = revision;
         state.snapshot.shot_history_revision = revision;
     }
@@ -131,22 +137,22 @@ impl Access {
     #[cfg(any(target_arch = "xtensa", feature = "record-host"))]
     pub(crate) fn record_parts(&mut self) -> (&mut Recipes, &mut crate::snapshots::DriveStop) {
         // The stop fence and recipe owner are disjoint, under the same lock.
-        let state = unsafe { self.0.as_mut() };
+        let state = self.edit();
         (&mut state.recipes, &mut state.pump.stop)
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "record-host"))]
     pub(crate) fn recipes(&mut self) -> &mut Recipes {
-        unsafe { &mut self.0.as_mut().recipes }
+        &mut self.edit().recipes
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "lifecycle-host"))]
     pub(crate) fn shot_id(&self) -> Id {
-        unsafe { self.0.as_ref().pump.drive.shot_id }
+        self.view().pump.drive.shot_id
     }
 
     pub(super) fn parts(&mut self) -> (&mut owner::Owner, &mut Recipes, &Live, &Observations) {
-        let state = unsafe { self.0.as_mut() };
+        let state = self.edit();
         (
             &mut state.pump,
             &mut state.recipes,
@@ -157,17 +163,15 @@ impl Access {
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
     pub(super) fn identity(&self) -> (&[u8; 65], Option<&Recipe>) {
-        unsafe {
-            (
-                crate::identity_adapter::for_brew(self).runtime(),
-                self.0.as_ref().recipes.active_recipe(),
-            )
-        }
+        (
+            crate::identity_adapter::for_brew(self).runtime(),
+            self.view().recipes.active_recipe(),
+        )
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
     pub(super) fn busy(&self) -> bool {
-        unsafe { self.0.as_ref().pump.drive.shot_active != 0 }
+        self.view().pump.drive.shot_active != 0
     }
 }
 
@@ -204,7 +208,7 @@ mod publication {
             // values are returned to telemetry for the unlocked calculation.
             unsafe {
                 port::readings::read_pressure(pressure);
-                self.0.as_ref().project_drive(cycle, live, input, at, out);
+                self.view().project_drive(cycle, live, input, at, out);
             }
         }
 
@@ -222,8 +226,8 @@ mod publication {
             run: &StopRun,
             sampled: u64,
         ) -> bool {
-            // SAFETY: this loan ends before the wake or BLE handoff.
-            unsafe { self.0.as_mut() }.commit_live(
+            // This loan ends before the wake or BLE handoff.
+            self.edit().commit_live(
                 input, live, at, pressure, scale, stopped, drive, backlog, prepared, run, sampled,
             )
         }
@@ -241,7 +245,7 @@ mod telemetry {
     impl Access {
         #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
         pub(crate) fn idle(&mut self, input: &Signals, now: u64) -> bool {
-            let machine = unsafe { self.0.as_mut() };
+            let machine = self.edit();
             machine
                 .pump
                 .observe_idle(input, machine.status.shot_live.phase, now)
@@ -252,7 +256,7 @@ mod telemetry {
             all(feature = "machine-events-host", feature = "pump-host")
         ))]
         pub(crate) fn run(&self) -> crate::snapshots::StopRun {
-            unsafe { self.0.as_ref() }.readings.run()
+            self.view().readings.run()
         }
 
         pub(crate) fn targets(&self) -> (f32, f32) {
@@ -262,7 +266,7 @@ mod telemetry {
         }
 
         pub(crate) fn thermal(&self, flow: &mut Inlet, input: &mut ThermalReading) {
-            let machine = unsafe { self.0.as_ref() };
+            let machine = self.view();
             *flow = super::super::projection::inlet_view(&machine.pump.drive);
             machine.thermal(input);
         }
@@ -273,7 +277,7 @@ mod telemetry {
             input: &Signals,
             powered: u64,
         ) -> bool {
-            let machine = unsafe { self.0.as_mut() };
+            let machine = self.edit();
             let reset = machine.commit_machine(snapshot, input, powered);
             // SAFETY: publish the event cursor before releasing the same lock.
             unsafe { machine.readings.publish_cursor() };

@@ -36,10 +36,26 @@ pub(crate) unsafe fn locked<T>(f: impl FnOnce(&mut Machine) -> T) -> T {
     f(unsafe { &mut *MACHINE.0.get() })
 }
 
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "pump-host",
+    feature = "event-host",
+    feature = "lifecycle-host"
+))]
+pub(crate) fn view(_guard: &crate::pump::state::Access) -> &Machine {
+    // SAFETY: Access holds the data-plane lock. No mutable loan can
+    // overlap this shared borrow of the guard.
+    unsafe { &*MACHINE.0.get() }
+}
+
 #[cfg(any(target_arch = "xtensa", feature = "record-host", feature = "pump-host"))]
-pub(crate) unsafe fn borrow() -> core::ptr::NonNull<Machine> {
-    // SAFETY: only the pump guard calls this while holding the same lock.
-    unsafe { core::ptr::NonNull::new_unchecked(MACHINE.0.get()) }
+/// # Safety
+/// Only the pump guard may expose disjoint mutable projections. Callers
+/// already using a field-specific owner must go through its authority checks.
+pub(crate) unsafe fn edit(_guard: &mut crate::pump::state::Access) -> &mut Machine {
+    // SAFETY: Access has a private constructor. Its exclusive borrow
+    // pins this loan to the lock and prevents any second projection.
+    unsafe { &mut *MACHINE.0.get() }
 }
 
 // Single-threaded component traces may seed an initial condition or
