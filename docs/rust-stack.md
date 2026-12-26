@@ -99,8 +99,9 @@ The [retained context](../firmware/rust/retained.rs) uses one
 including the candidate write. Returning the context and its fallback
 by value exceeded the 880-byte entry limit. The [timeout recorder](../firmware/rust/retained/timeout.rs)
 uses one 384-byte slot to inspect the two cores' RTC records in turn.
-Recording peaks at 784 bytes inside Rust and 880
-with the RTC driver. The watchdog entry uses 832 bytes inside Rust.
+The same slot holds the outgoing timeout. Recording peaks at 768 bytes
+inside Rust and 848 with the RTC driver. The watchdog entry uses 816
+bytes inside Rust.
 Its complete peak and the outstanding library limits are in the table
 above. Publishing a running release from the workspace uses 384 bytes
 inside Rust and 448 with the RTC driver.
@@ -592,8 +593,12 @@ any reentry. A successful replay gives no such bound.
 1. [The build gate](../tools/check_firmware_stacks.py) removes `.xt.prop`
    only from a temporary copy. It compares all allocated sections and
    `.debug_frame` with the supplied ELF. The [Rust pass](../tools/check_rust_stack.py)
-   compares the linked exports against the archive and required root set.
-   It checks the pinned ROM digest and follows the veneers to their bodies.
+   compares the linked C exports with the archive. It also checks private
+   Rust entries by their full module paths. The offline check decodes
+   each private entry's v0 symbol, requires a unique local function and
+   checks its address and frame against the evidence. Both kinds of entry
+   count in the table below. The checker verifies the pinned ROM digest
+   and follows the veneers to their bodies.
 2. The decoder compares Xtensa `entry` sizes with unwind data. Assembly and
    vendor routines without that data require separate recognition. It
    follows both sides of branches, loop back edges and fallthrough, tracks
@@ -651,8 +656,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 210 | 1,110 | 63 | 147 | 3,550 | 197 |
-| Bluetooth diagnostics | 230 | 1,140 | 67 | 163 | 3,586 | 213 |
+| Standard | 210 | 1,110 | 63 | 147 | 3,549 | 197 |
+| Bluetooth diagnostics | 230 | 1,140 | 67 | 163 | 3,585 | 213 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -1301,22 +1306,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261226030435` was built from `9d6eac8e3cc080d3952a332af5c8f58512d7f93f`.
+Firmware `20261226033001` was built from `69d5bd7c54adc3f8cecbd257f7777489acb8e8a9`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `d4603f433c484fc194c436c0417460962796f46b44afc105154828967afcad18` |
-| `stack-checks/result.json` | `c6ad24ed011fd3e242646cedbaa77caf09d1d9ab3287393173deac07a05af9a6` |
-| `recovery.elf` | `578c8c5a1665ea65cab0da6a60e03cd467623a61d404760f5e6bfb3d1b723241` |
-| `stack-checks/recovery/result.json` | `c8b7f2d28a6e99adf7211e4b8782f0d42a5f07242a5a6cb1720ee4c10449f236` |
+| `micropython.elf` | `2901d5c59740f303b40bf9b487aec7e5c27cf64143dbb4faf8a1d9d0ac33467b` |
+| `stack-checks/result.json` | `7b429034306df87a13ec8e9fdd60a05594b7257c45774ea4cc2f154094b8e1a8` |
+| `recovery.elf` | `dd934a8b1c589ce1f241734bc576e0f398c858e3349643cdd7898b96889533bc` |
+| `stack-checks/recovery/result.json` | `c047aa13a68c69b3f5d1d15264947b949788d542509137dd87fd8f7a27c5b5f7` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261226030232` was built from `d6b3b6797f41d3c49c0126e9aa88fce12a8541c3`.
+Firmware `20261226032803` was built from `43d66c5d5418437852e9b3207b78d920ee81d3dc`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `e186afbf461568d4333a91976d07e78865079d26343ee221b9daeb314670875a` |
-| `stack-checks/result.json` | `627ae4bbae866e94a3c3a4886b12679987141e02b1e5aa4b1914a2167865e94e` |
-| `recovery.elf` | `e6d8781dd931d9b0e0a4ce82f73c3d20e14bcea2846d9a491fbd4b1e34cb14e6` |
-| `stack-checks/recovery/result.json` | `dcea2d3d219621c23ee5fbdf193e19d564a56b1c89757065b725e238a58aef65` |
+| `micropython.elf` | `8ff25b20bb9ed31b8f916df76e33b579acdda0477400d87d8616ba43bd6c6f55` |
+| `stack-checks/result.json` | `d7168e53fc0afdb8121f7bb8597ede5ea0dfe96210da8e5270de32c8c2a36b69` |
+| `recovery.elf` | `18453e55a4f96e403e7cf7309ad934a1f60634af7f7923f7c3abd8799e8c2cd9` |
+| `stack-checks/recovery/result.json` | `1df016f64d5e6a5f26dcc00115518e5a185c442f9ae73da80608b87770533867` |

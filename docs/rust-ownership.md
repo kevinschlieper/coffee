@@ -1047,6 +1047,11 @@ after eight seconds the owner retains the replies and the board resets. The sepa
 a timeout and a machine-lifetime wake primitive. It holds no client
 authority, VM memory or parser reservation across the wait.
 
+[UART authorization and completion](../firmware/rust/control/authority.rs)
+borrow the control state and frame directly. The [water mode](../firmware/rust/control/owners.rs)
+and [pump priming](../firmware/rust/brew/input.rs) checks also use private
+Rust calls. The comparison harness exposes these calls to C on the host.
+
 The [machine event owner](../firmware/rust/transport/capture/events_adapter.rs)
 reserves its ring at startup. The telemetry writer publishes a decoded
 frame or gap under the same lock as the detached batch reader and
@@ -1142,10 +1147,13 @@ The [retained record owner](../firmware/rust/retained.rs) associates a
 trial with the matching release and transaction, preserves it when that
 release starts, and clears it on a different release. The [watchdog](../firmware/rust/retained/timeout.rs)
 prefers a free slot, protects a genuine panic for the same candidate
-and treats a matching timeout as already recorded. The [RTC adapter](../firmware/native_transport/coffee_panic_record.c)
-copies volatile bytes and checks generation, commit and checksum again
-before writing. Cache-disabled fault capture and RTC commit ordering
-stay in the IRAM driver.
+and treats a matching timeout as already recorded. Rust clears the
+snapshot and fills in the timeout payload in place, including the
+candidate generation, deadline and elapsed time. The [RTC adapter](../firmware/native_transport/coffee_panic_record.c)
+rechecks the generation, commit and checksum before writing. It shares
+the header and commit protocol with cache-disabled fault capture.
+The [linked tests](../tools/test_firmware_stacks.py) check that every
+instruction reachable from the four fault hooks resides in IRAM.
 
 The adapters must enforce initialization, alignment, lock scope and
 non-reentry. Rust lifetimes cannot enforce the end of a raw pointer loan
@@ -1382,6 +1390,10 @@ python3 -m unittest \
   tools.test_native_brew_data_plane tools.test_machine_boot tools.test_shot_store \
   tools.test_ota_batches tools.test_usb_ota_poc tools.test_recovery_image_verifier
 ```
+
+Each detach schedule prints a `REPLAY` line with the active and selected
+revisions, acknowledged pump duty, sync failure count and yield read
+back after reopening the database.
 
 This tests the integrated path with simulated timing, queues and drivers.
 It does not boot the complete machine or restart a real interpreter.
