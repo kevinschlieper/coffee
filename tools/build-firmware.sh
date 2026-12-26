@@ -128,12 +128,13 @@ cp "$native"/*.[ch] "$native"/*.cpp "$native"/*.hpp "$native"/*.cmake \
     --project "$project" --workspace "$workspace"
 # Even with a cached SDK, reject a stale stamp or intervening source edit
 # before the first firmware compilation.
-PYTHONPATH="$project" "$python_executable" -c \
-    'import sys; from tools.firmware_version import verify_fresh_build; verify_fresh_build(*sys.argv[1:])' \
-    "$project" "$source_revision"
+firmware_version=$(PYTHONPATH="$project" "$python_executable" -c \
+    'import sys; from tools.firmware_version import verify_fresh_build; print(verify_fresh_build(*sys.argv[1:])[0])' \
+    "$project" "$source_revision")
 bash "$project/tools/build-rust.sh" "$workspace"
 make -C "$mp/mpy-cross" -j4
 idf.py -C "$port" -B "$build_dir" \
+    -DPROJECT_VER="$firmware_version" \
     -DMICROPY_BOARD=COFFEE_CORES3 \
     -DMICROPY_FROZEN_MANIFEST="$port/boards/COFFEE_CORES3/manifest.py" \
     -DUSER_C_MODULES="$module/micropython.cmake" \

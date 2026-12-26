@@ -429,6 +429,19 @@ def validate_main_fatfs_lfn(sdkconfig_path):
             (MIN_FATFS_MAX_LFN, maximum, sdkconfig_path))
 
 
+def validate_app_version(image, name, version):
+    """Check the ESP-IDF app descriptor, independent of Coffee's own marker."""
+    # The 24-byte image header and 8-byte segment header precede
+    # esp_app_desc_t. The first 16 bytes contain magic, secure_version
+    # and two reserved words, followed by char version[32].
+    descriptor = image[32:80]
+    if len(descriptor) != 48 or int.from_bytes(descriptor[:4], "little") != 0xABCD5432:
+        raise ValueError(f"{name} image lacks an ESP-IDF application descriptor")
+    actual = descriptor[16:].split(b"\0", 1)[0]
+    if actual != version.encode("ascii"):
+        raise ValueError(f"{name} ESP-IDF application version {actual!r} does not match {version}")
+
+
 def finish(args):
     project = Path(args.project).resolve()
     workspace = Path(args.workspace).resolve()
@@ -453,6 +466,9 @@ def finish(args):
     ota_layout.validate_app_image(source_components["main"], "ota_0")
     if source_components["recovery"].stat().st_size > layout["ota_1"][3]:
         raise ValueError("recovery image exceeds the 1 MiB ota_1 slot")
+    image = source_components["main"].read_bytes()
+    validate_app_version(image, "main", version)
+    validate_app_version(source_components["recovery"].read_bytes(), "recovery", version)
     # A new board starts with erased NVS. App-only OTA never writes these partitions.
     source_components["nvs"].write_bytes(b"\xff" * layout["nvs"][3])
     littlefs_image.pack(workspace, workspace / "fs" / "user",
@@ -461,14 +477,11 @@ def finish(args):
     payload, release_id, source_manifest = build_payload(
         embedded_sources(release_sources(project)))
     release_marker = ("COFFEE_RELEASE_ID:" + release_id).encode("ascii") + b"\0"
-    image = source_components["main"].read_bytes()
     if release_marker not in image:
         raise ValueError("main app image does not contain the staged release identity")
     version_marker = ("COFFEE_FIRMWARE_VERSION:" + version).encode("ascii") + b"\0"
     if version_marker not in image:
         raise ValueError("main app image does not contain the committed firmware version")
-    if version.encode("ascii") + b"\0" not in source_components["recovery"].read_bytes():
-        raise ValueError("recovery app image does not contain the committed firmware version")
     release = Path(args.output).resolve()
     release.mkdir(mode=0o700, parents=True, exist_ok=False)
     os.chmod(release, 0o700)

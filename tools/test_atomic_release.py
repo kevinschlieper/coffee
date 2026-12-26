@@ -532,17 +532,20 @@ class AtomicReleaseTests(unittest.TestCase):
             release_id = builder.build_payload(
                 builder.embedded_sources(
                     builder.release_sources(project)))[1]
+            # ESP-IDF app descriptor at the start of the first segment.
+            header = (b"\xe9" + bytes(31) + b"\x32\x54\xcd\xab" + bytes(12) +
+                      b"20261016123456".ljust(32, b"\0") + bytes(208))
             components = {}
             for name in ("firmware", "recovery", "bootloader", "partition_table"):
                 path = root / (name + ".bin")
                 path.write_bytes(name.encode("ascii"))
                 if name == "firmware":
                     path.write_bytes(
-                        b"test-app\0COFFEE_RELEASE_ID:" +
+                        header + b"test-app\0COFFEE_RELEASE_ID:" +
                         release_id.encode("ascii") +
                         b"\0COFFEE_FIRMWARE_VERSION:20261016123456\0")
                 if name == "recovery":
-                    path.write_bytes(b"recovery-app\0" + b"20261016123456\0")
+                    path.write_bytes(header + b"recovery-app\0")
                 components[name] = path
             sdkconfig = components["firmware"].parent / "sdkconfig"
             sdkconfig.write_text(
@@ -582,6 +585,19 @@ class AtomicReleaseTests(unittest.TestCase):
                     "partition_table": components["partition_table"],
                     "output": output,
                 })()
+                # MicroPython's git version previously survived in the main
+                # descriptor despite the correct Coffee marker. An incidental
+                # copy of the stamp elsewhere must not admit either image.
+                for which, name in (("firmware", "main"), ("recovery", "recovery")):
+                    with self.subTest(image=which):
+                        path = components[which]
+                        data = path.read_bytes()
+                        path.write_bytes(data[:48] + b"v1.27.0-dirty".ljust(32, b"\0") +
+                                         data[80:] + b"20261016123456\0")
+                        with self.assertRaisesRegex(ValueError, name + " ESP-IDF"):
+                            builder.finish(finish_args)
+                        self.assertFalse(output.exists())
+                        path.write_bytes(data)
                 builder.finish(finish_args)
 
             manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
@@ -643,7 +659,7 @@ class AtomicReleaseTests(unittest.TestCase):
             sdkconfig.write_text(
                 "CONFIG_FATFS_MAX_LFN=128\nCONFIG_COMPILER_OPTIMIZATION_PERF=y\n",
                 encoding="utf-8")
-            components["firmware"].write_bytes(b"stale-app")
+            components["firmware"].write_bytes(header + b"stale-app")
             stale_output = root / "stale-bundle"
             finish_args.output = stale_output
             with mock.patch.object(builder, "_git_revision", return_value="pinned"), \

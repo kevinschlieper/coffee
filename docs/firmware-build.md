@@ -82,7 +82,9 @@ bash tools/build-firmware.sh /tmp/coffee-cores3-build
 
 The base bundle is under `/tmp/coffee-cores3-build/artifact`. The build stages
 one Git commit and tag with a Europe/Berlin timestamp and uses that version in
-both images. For a downloaded archive, verify the accompanying `.sha256` file
+both images. Packaging checks the [ESP-IDF application descriptor](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32s3/api-reference/system/app_image_format.html#application-description)
+in each image against the stamp, in addition to the Coffee version marker
+in the main image. For a downloaded archive, verify the accompanying `.sha256` file
 with `sha256sum -c` on Linux or `shasum -a 256 -c` on macOS, then extract it.
 
 Embedded Python sources omit comments and compact block indentation, continuation
