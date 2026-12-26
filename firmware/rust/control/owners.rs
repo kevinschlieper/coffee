@@ -329,7 +329,7 @@ pub unsafe extern "C" fn coffee_control_preinfusion_update(
     pump: bool,
     now: u64,
 ) -> u32 {
-    let (Some(c), Some(id)) = (core, unsafe { name(id, 33) }) else {
+    let (Some(c), Some(id)) = (core, unsafe { name(&id, 33) }) else {
         return INVALID;
     };
     if id.is_empty() || now == 0 || generation == 0 {
@@ -346,7 +346,7 @@ pub unsafe extern "C" fn coffee_control_preinfusion_stop_request(
     generation: u32,
     now: u64,
 ) -> u32 {
-    let (Some(c), Some(id)) = (core, unsafe { name(id, 33) }) else {
+    let (Some(c), Some(id)) = (core, unsafe { name(&id, 33) }) else {
         return INVALID;
     };
     if id.is_empty() || now == 0 || generation == 0 {

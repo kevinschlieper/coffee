@@ -180,7 +180,7 @@ pub unsafe extern "C" fn coffee_control_apply_service_request(
     let expiry = out.map_or(&mut discard, |v| v.write(0));
     // SAFETY: the session and request are immutable for this call,
     // while the caller exclusively lends its control owner.
-    let Some(session) = (unsafe { name(id, 64) }) else {
+    let Some(session) = (unsafe { name(&id, 64) }) else {
         return INVALID;
     };
     let core = unsafe { &mut *core };

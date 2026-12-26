@@ -66,7 +66,8 @@ pub(super) struct Input<'a> {
 
 impl Input<'_> {
     unsafe fn borrow(&self) -> Readings<'_> {
-        unsafe fn prefix<'a, T>(p: *const T, count: usize) -> &'a [T] {
+        unsafe fn prefix<T>(input: &*const T, count: usize) -> &[T] {
+            let p = *input;
             if p.is_null() {
                 return &[];
             }
@@ -80,9 +81,9 @@ impl Input<'_> {
         Readings {
             target: self.target,
             now: self.now,
-            temperatures: unsafe { prefix(self.temperatures, n) },
-            heaters: unsafe { prefix(self.heaters, m) },
-            timestamps: unsafe { prefix(self.timestamps, count) },
+            temperatures: unsafe { prefix(&self.temperatures, n) },
+            heaters: unsafe { prefix(&self.heaters, m) },
+            timestamps: unsafe { prefix(&self.timestamps, count) },
             windows: self.windows,
             count,
             temperature_axis: self.temperature_axis,

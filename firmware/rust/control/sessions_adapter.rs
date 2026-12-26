@@ -42,9 +42,9 @@ pub unsafe extern "C" fn coffee_control_open_with_role(
 ) -> u32 {
     let (Some(c), Some(id), Some(runtime), Some(profile)) = (
         core,
-        unsafe { name(id, 64) },
-        unsafe { name(runtime, 65) },
-        unsafe { name(profile, 65) },
+        unsafe { name(&id, 64) },
+        unsafe { name(&runtime, 65) },
+        unsafe { name(&profile, 65) },
     ) else {
         return INVALID;
     };

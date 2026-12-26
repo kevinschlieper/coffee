@@ -46,7 +46,7 @@ pub unsafe extern "C" fn coffee_control_request_find(
     let Some(ledger) = ledger else {
         return null_mut();
     };
-    if id == 0 || !unsafe { name(session, 64) }.is_some_and(|s| ledger.matches(s)) {
+    if id == 0 || !unsafe { name(&session, 64) }.is_some_and(|s| ledger.matches(s)) {
         return null_mut();
     }
     ledger.find(id).map_or(null_mut(), core::ptr::from_mut)
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn coffee_control_request_begin(
     if id == 0 {
         return CONFLICT;
     }
-    let Some(session) = (unsafe { name(session, 64) }) else {
+    let Some(session) = (unsafe { name(&session, 64) }) else {
         return Failure::Session as i32;
     };
     match ledger.begin(session, operation, id, fingerprint) {

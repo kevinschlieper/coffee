@@ -110,7 +110,7 @@ mod witness {
         ($entry:ident,$method:ident $(,$arg:ident:$ty:ty)*) => {
             #[unsafe(no_mangle)]
             unsafe extern "C" fn $entry(id:*const u8,$($arg:$ty),*) -> bool {
-                let Some(bytes)=(unsafe{name(id,64)}) else {return false;};
+                let Some(bytes)=(unsafe{name(&id,64)}) else {return false;};
                 let mut session=[0;64];
                 copy_id(&mut session,bytes);
                 brew::$method(&session,$($arg),*)
@@ -132,7 +132,7 @@ mod witness {
 
     #[unsafe(no_mangle)]
     unsafe extern "C" fn coffee_uart_brew_release(id: *const u8, owner: u32) {
-        let Some(bytes) = (unsafe { name(id, 64) }) else {
+        let Some(bytes) = (unsafe { name(&id, 64) }) else {
             return;
         };
         let mut session = [0; 64];

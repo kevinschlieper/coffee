@@ -55,7 +55,8 @@ reset!(
 
 // Bounded C string view. The C caller supplies readable storage up to a
 // terminator or capacity. Never borrow or retain one beyond the entry point.
-pub(super) unsafe fn name<'a>(p: *const u8, cap: usize) -> Option<&'a [u8]> {
+pub(super) unsafe fn name(input: &*const u8, cap: usize) -> Option<&[u8]> {
+    let p = *input;
     if p.is_null() {
         return None;
     }
@@ -138,6 +139,6 @@ pub extern "C" fn coffee_control_direction_enabled(c: Option<&Core>, d: u32) -> 
 #[cfg(not(target_arch = "xtensa"))]
 impl Core {
     pub(super) unsafe fn matches(&self, id: *const u8) -> bool {
-        unsafe { name(id, 64) }.is_some_and(|id| matches_id(&self.session.session_id, id))
+        unsafe { name(&id, 64) }.is_some_and(|id| matches_id(&self.session.session_id, id))
     }
 }

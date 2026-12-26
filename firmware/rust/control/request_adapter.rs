@@ -73,10 +73,13 @@ fn code(result: Result) -> Error {
 
 // Input names may come from short C strings in host traces. The target
 // already terminates every fixed-width input in copy_text_arg.
-unsafe fn session<'a>(p: *const u8) -> Result<&'a [u8]> {
+unsafe fn session(p: &*const u8) -> Result<&[u8]> {
     unsafe { name(p, 64) }.ok_or(Error::Stale)
 }
-unsafe fn bytes<'a>(p: *const u8, len: usize) -> Result<&'a [u8]> {
+// The caller supplies the initialized span for this call. The pointer
+// argument stays borrowed until fingerprinting or injection consumes it.
+unsafe fn bytes(input: &*const u8, len: usize) -> Result<&[u8]> {
+    let p = *input;
     if len == 0 {
         return Ok(&[]);
     }
@@ -116,7 +119,7 @@ unsafe extern "C" fn coffee_uart_control_publish_fingerprint(
     out: &mut [u8; 32],
 ) -> Error {
     code(
-        unsafe { bytes(payload, n) }.and_then(|data| {
+        unsafe { bytes(&payload, n) }.and_then(|data| {
             requests::digest(requests::PUBLISH, &expected.to_le_bytes(), data, out)
         }),
     )
@@ -127,7 +130,7 @@ unsafe extern "C" fn coffee_uart_control_service_fingerprint(
     n: usize,
     out: &mut [u8; 32],
 ) -> bool {
-    unsafe { bytes(payload, n) }
+    unsafe { bytes(&payload, n) }
         .is_ok_and(|data| requests::digest(requests::SERVICE, &[], data, out).is_ok())
 }
 
@@ -141,7 +144,7 @@ unsafe extern "C" fn coffee_uart_control_publish_native(
     out: &mut RequestReceipt,
 ) -> Error {
     code(
-        unsafe { session(name) }
+        unsafe { session(&name) }
             .and_then(|session| Request { session, id, out }.publish(expected, plan, hash)),
     )
 }
@@ -153,7 +156,9 @@ unsafe extern "C" fn coffee_uart_control_service_native(
     hash: &[u8; 32],
     out: &mut RequestReceipt,
 ) -> Error {
-    code(unsafe { session(name) }.and_then(|session| Request { session, id, out }.service(r, hash)))
+    code(
+        unsafe { session(&name) }.and_then(|session| Request { session, id, out }.service(r, hash)),
+    )
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_control_inject_native(
@@ -169,8 +174,8 @@ unsafe extern "C" fn coffee_uart_control_inject_native(
         return Error::Request;
     }
     code(
-        unsafe { session(name) }.and_then(|session| {
-            Request { session, id, out }.inject(d, unsafe { bytes(p, len) }?, ms)
+        unsafe { session(&name) }.and_then(|session| {
+            Request { session, id, out }.inject(d, unsafe { bytes(&p, len) }?, ms)
         }),
     )
 }
@@ -181,7 +186,7 @@ unsafe extern "C" fn coffee_uart_control_renew_native(
     ms: u32,
     out: &mut RequestReceipt,
 ) -> Error {
-    code(unsafe { session(name) }.and_then(|session| Request { session, id, out }.renew(ms)))
+    code(unsafe { session(&name) }.and_then(|session| Request { session, id, out }.renew(ms)))
 }
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
 #[unsafe(no_mangle)]
@@ -190,7 +195,7 @@ unsafe extern "C" fn coffee_uart_control_close_native(
     id: u32,
     out: &mut RequestReceipt,
 ) -> Error {
-    code(unsafe { session(name) }.and_then(|session| Request { session, id, out }.close()))
+    code(unsafe { session(&name) }.and_then(|session| Request { session, id, out }.close()))
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_control_receipt_native(
@@ -198,14 +203,14 @@ unsafe extern "C" fn coffee_uart_control_receipt_native(
     id: u32,
     out: &mut RequestReceipt,
 ) -> Error {
-    code(unsafe { session(name) }.and_then(|session| Request { session, id, out }.receipt()))
+    code(unsafe { session(&name) }.and_then(|session| Request { session, id, out }.receipt()))
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_control_status_native(
     name: *const u8,
     out: &mut MaybeUninit<runtime::Status>,
 ) -> Error {
-    code(unsafe { session(name) }.and_then(|session| requests::status(session, out)))
+    code(unsafe { session(&name) }.and_then(|session| requests::status(session, out)))
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_uart_control_poll_native(
@@ -213,7 +218,7 @@ unsafe extern "C" fn coffee_uart_control_poll_native(
     limit: u8,
     out: &mut MaybeUninit<Poll>,
 ) -> Error {
-    code(unsafe { session(name) }.and_then(|session| requests::poll(session, limit, out)))
+    code(unsafe { session(&name) }.and_then(|session| requests::poll(session, limit, out)))
 }
 #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 #[unsafe(no_mangle)]
