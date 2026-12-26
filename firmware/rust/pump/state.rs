@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     brew::preinfusion::{self as pre, Controller as Preinfusion},
-    snapshots::{DriveRequest as Request, PumpTurn},
+    snapshots::PumpTurn,
 };
 use core::mem::MaybeUninit;
 
@@ -50,9 +50,8 @@ mod startup;
 ))]
 mod stop;
 
-mod op {
-    include!(concat!(env!("OUT_DIR"), "/drive_commands.rs"));
-}
+#[cfg(not(target_arch = "xtensa"))]
+mod probe;
 const DEFAULT: u8 = 100;
 const WAITING: u8 = 1;
 const READY: u8 = 2;
@@ -134,18 +133,6 @@ fn valid(id: &Id) -> bool {
     id[0] != 0 && id[32] == 0
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_pump_initialize(out: &mut MaybeUninit<State>) {
-    // All fields are fixed arrays and numbers. Initialize directly in
-    // the publication slot, never a stack-sized copy of the controller.
-    let s = unsafe {
-        out.as_mut_ptr().write_bytes(0, 1);
-        out.assume_init_mut()
-    };
-    s.initialize();
-}
-
 impl State {
     fn initialize(&mut self) {
         self.idle_generation = 1;
@@ -190,10 +177,6 @@ impl State {
         self.pending_percent = 0;
         self.pending_recipe_id[0] = 0;
         self.pending_recipe_revision = 0;
-    }
-
-    fn select(&mut self, r: &Request) -> bool {
-        self.select_recipe(&r.recipe_id, r.revision, r.percent)
     }
 
     fn select_recipe(&mut self, id: &Id, revision: u32, percent: u32) -> bool {
@@ -244,26 +227,27 @@ impl State {
         true
     }
 
-    fn current(&self, r: &Request) -> bool {
+    // Zero generation names a live shot. Idle requests have no shot ID.
+    fn current(&self, shot: &Id, generation: u32) -> bool {
         if self.shot_active != 0 {
-            r.revision == 0 && valid(&r.shot_id) && self.shot_id == r.shot_id
+            generation == 0 && valid(shot) && self.shot_id == *shot
         } else {
             self.steam_mode == 0
-                && r.shot_id[0] == 0
-                && r.revision != 0
-                && r.revision == self.idle_generation
+                && shot[0] == 0
+                && generation != 0
+                && generation == self.idle_generation
         }
     }
 
-    fn manual(&mut self, r: &Request) -> bool {
-        if r.percent > 100
+    fn manual(&mut self, shot: &Id, generation: u32, percent: u32) -> bool {
+        if percent > 100
             || self.set_ack_uncertain != 0
             || self.brew_flush_override != 0
-            || !self.current(r)
+            || !self.current(shot, generation)
         {
             return false;
         }
-        let percent = r.percent as u8;
+        let percent = percent as u8;
         if self.shot_active != 0 {
             if self.preinfusion.enabled != 0 && self.preinfusion.phase != pre::BREW {
                 return false;
@@ -301,8 +285,8 @@ impl State {
         next(&mut self.idle_generation);
     }
 
-    fn reset(&mut self, r: &Request) -> bool {
-        if self.brew_flush_override != 0 || !self.current(r) {
+    fn reset(&mut self, shot: &Id, generation: u32, at: u64) -> bool {
+        if self.brew_flush_override != 0 || !self.current(shot, generation) {
             return false;
         }
         if self.shot_active == 0 {
@@ -319,7 +303,7 @@ impl State {
             if restore {
                 self.set_target(self.shot_recipe_percent);
             } else {
-                self.flow.handback(self.desired_percent, r.at);
+                self.flow.handback(self.desired_percent, at);
             }
         }
         if self.set_ack_uncertain != 0 {
@@ -347,82 +331,6 @@ impl State {
         self.reset_idle();
         true
     }
-}
-
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub(super) extern "C" fn coffee_pump_apply(
-    s: &mut State,
-    op: u8,
-    r: &Request,
-    settings: Option<&Settings>,
-    learning: Option<&Learning>,
-    effects: Option<&mut crate::snapshots::DriveEffects>,
-) -> bool {
-    let previous = s.desired_generation;
-    let accepted = match op {
-        op::SELECT => s.select(r),
-        op::OVERRIDE => s.manual(r),
-        op::RELEASE => {
-            s.flush(false);
-            if s.shot_active != 0 {
-                let shot = s.shot_id;
-                s.end(&shot, DEFAULT as u32);
-            } else if s.idle_request_valid != 0 {
-                s.reset_idle();
-            }
-            previous != s.desired_generation
-        }
-        op::RESET => s.reset(r),
-        #[cfg(not(target_arch = "xtensa"))]
-        op::BEGIN => s.begin(r),
-        #[cfg(not(target_arch = "xtensa"))]
-        op::END => s.end(&r.shot_id, r.percent),
-        op::CONFIGURE => settings.is_some_and(|v| s.configure(v, r.revision)),
-        op::PROMOTE => {
-            learning.is_some_and(|v| s.promote(&r.shot_id, r.revision, r.shot_revision, v))
-        }
-        op::FLUSH => s.flush(r.active != 0),
-        op::STEAM => s.steam(r.active != 0),
-        op::QUEUE_INTERFACE => {
-            if !s.request(r.start_percent, r.revision) {
-                return false;
-            }
-            s.readiness = WAITING;
-            s.calibration(&PumpTurn::EMPTY);
-            s.error[0] = 0;
-            true
-        }
-        op::STOP_FAILED => {
-            if s.shot_active == 0
-                || !decision::same(&s.shot_id, &r.shot_id)
-                || r.revision == 0
-                || s.preinfusion.generation != r.revision
-            {
-                return false;
-            }
-            s.preinfusion.stop_request_failed();
-            true
-        }
-        #[cfg(not(target_arch = "xtensa"))]
-        op::CHANGE_INTERFACE => s.request(r.start_percent, r.revision),
-        #[cfg(not(target_arch = "xtensa"))]
-        op::PREEMPT => {
-            s.preempt();
-            true
-        }
-        #[cfg(not(target_arch = "xtensa"))]
-        op::BLOOM => s.bloom(r),
-        #[cfg(not(target_arch = "xtensa"))]
-        op::SET_BLOOM_DRIVE => s.bloom_drive(r.percent),
-        _ => false,
-    };
-    if let Some(out) = effects {
-        *out = crate::snapshots::DriveEffects {
-            notify: (accepted && previous != s.desired_generation) as u8,
-            idle_started: (accepted && s.shot_active == 0 && s.idle_apply_pending != 0) as u8,
-        };
-    }
-    accepted
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "event-host"))]

@@ -2,12 +2,6 @@
 //! one publication. Only the Rust machine owner supplies storage.
 #![forbid(unsafe_code)]
 use super::*;
-#[cfg(any(
-    target_arch = "xtensa",
-    all(feature = "machine-events-host", feature = "pump-host"),
-    feature = "pump-api-host"
-))]
-use crate::snapshots::DriveEffects;
 use crate::{
     pump::{Model, learn::Fit},
     snapshots::DriveStop,
@@ -65,41 +59,6 @@ impl Owner {
     }
 }
 
-#[cfg(any(
-    target_arch = "xtensa",
-    all(feature = "machine-events-host", feature = "pump-host"),
-    feature = "pump-api-host"
-))]
-pub(super) fn command(
-    owner: &mut Owner,
-    command: u8,
-    request: &Request,
-    effects: Option<&mut DriveEffects>,
-) -> bool {
-    if owner.stop.pending != 0 && matches!(command, op::OVERRIDE | op::RESET | op::QUEUE_INTERFACE)
-    {
-        if let Some(effects) = effects {
-            *effects = DriveEffects::EMPTY;
-        }
-        return false;
-    }
-    if command == op::RELEASE {
-        owner.stop = DriveStop::EMPTY;
-    }
-    let accepted = coffee_pump_apply(&mut owner.drive, command, request, None, None, effects);
-    // A detach revokes the old client's authority even if it had no target.
-    if command == op::RELEASE
-        || (accepted
-            && matches!(
-                command,
-                op::OVERRIDE | op::RESET | op::STOP_FAILED | op::FLUSH
-            ))
-    {
-        next(&mut owner.generation);
-    }
-    accepted
-}
-
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 pub(super) fn fit(owner: &Owner, id: &Id, revision: u32, out: &mut MaybeUninit<Fit>) -> bool {
     if revision != owner.revision || !decision::same(&owner.completed, id) {
@@ -136,15 +95,7 @@ impl Owner {
         all(feature = "machine-events-host", feature = "pump-host")
     ))]
     pub(crate) fn steam(&mut self, active: u8) -> bool {
-        command(
-            self,
-            op::STEAM,
-            &Request {
-                active,
-                ..Request::EMPTY
-            },
-            None,
-        )
+        self.drive.steam(active != 0)
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]

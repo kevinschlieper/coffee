@@ -2,11 +2,11 @@
 //! decision lock. Notifications and UART work run after dropping it.
 #![forbid(unsafe_code)]
 use super::access::notify_pump as notify;
-use super::{Access, Id, Learning, Request, Settings, op, owner, shot};
+use super::{Access, Id, Learning, Settings, decision, next, owner, shot};
 use crate::{
     pump::{Model, learn::Fit},
     recorder::constants::LIVE_IDLE,
-    snapshots::{DriveEffects, DriveStop, Recipe},
+    snapshots::{DriveStop, PumpTurn, Recipe},
 };
 use core::mem::MaybeUninit;
 
@@ -25,20 +25,19 @@ pub(super) fn recipe(live: bool, out: &mut MaybeUninit<Recipe>) -> bool {
 }
 
 pub(super) fn select_interface(mode: u8, idle_generation: u32) -> bool {
-    let request = Request {
-        start_percent: mode,
-        revision: idle_generation,
-        ..Request::EMPTY
-    };
     {
         let mut access = Access::enter();
         let (pump, _, shot, _) = access.parts();
         if shot.phase != LIVE_IDLE
             || pump.worker_created == 0
-            || !owner::command(pump, op::QUEUE_INTERFACE, &request, None)
+            || pump.stop.pending != 0
+            || !pump.drive.request(mode, idle_generation)
         {
             return false;
         }
+        pump.drive.readiness = super::WAITING;
+        pump.drive.calibration(&PumpTurn::EMPTY);
+        pump.drive.error[0] = 0;
         access.pending_interface();
     }
     notify();
@@ -74,41 +73,53 @@ pub(crate) fn cancel(id: &Id, owner: u32, generation: u32, epoch: u32) -> bool {
 }
 
 pub(crate) fn failed(shot_id: Id, revision: u32) {
-    let request = Request {
-        shot_id,
-        revision,
-        ..Request::EMPTY
-    };
-    owner::command(Access::enter().parts().0, op::STOP_FAILED, &request, None);
+    let mut access = Access::enter();
+    let pump = access.parts().0;
+    let drive = &mut pump.drive;
+    if drive.shot_active != 0
+        && decision::same(&drive.shot_id, &shot_id)
+        && revision != 0
+        && drive.preinfusion.generation == revision
+    {
+        drive.preinfusion.stop_request_failed();
+        next(&mut pump.generation);
+    }
 }
 
-pub(super) fn manual(shot_id: Id, revision: u32, percent: Option<u32>) -> bool {
-    let (command, at, percent) = match percent {
-        Some(p @ 0..=100) => (op::OVERRIDE, 0, p),
-        Some(_) => return false,
-        None => (op::RESET, super::commands_adapter::clock(), 0),
+pub(super) enum Manual {
+    Override(u32),
+    Reset(u64),
+}
+
+pub(super) fn manual(shot_id: Id, generation: u32, operation: Manual) -> bool {
+    let (wake, idle) = {
+        let mut access = Access::enter();
+        let pump = access.parts().0;
+        if pump.stop.pending != 0 {
+            return false;
+        }
+        let drive = &mut pump.drive;
+        let before = drive.desired_generation;
+        let accepted = match operation {
+            Manual::Override(percent) => drive.manual(&shot_id, generation, percent),
+            Manual::Reset(at) => drive.reset(&shot_id, generation, at),
+        };
+        if !accepted {
+            return false;
+        }
+        next(&mut pump.generation);
+        (
+            before != drive.desired_generation,
+            drive.shot_active == 0 && drive.idle_apply_pending != 0,
+        )
     };
-    let request = Request {
-        shot_id,
-        revision,
-        percent,
-        at,
-        ..Request::EMPTY
-    };
-    let mut effects = DriveEffects::EMPTY;
-    let accepted = owner::command(
-        Access::enter().parts().0,
-        command,
-        &request,
-        Some(&mut effects),
-    );
-    if effects.notify != 0 {
+    if wake {
         notify();
     }
-    if effects.idle_started != 0 {
+    if idle {
         crate::control::brew::cancel_prime();
     }
-    accepted
+    true
 }
 
 #[repr(u32)]
@@ -178,7 +189,19 @@ pub(crate) fn release() {
         let mut access = Access::enter();
         let (pump, recipes, _, _) = access.parts();
         recipes.finish_request();
-        owner::command(pump, op::RELEASE, &Request::EMPTY, None)
+        pump.stop = DriveStop::EMPTY;
+        let drive = &mut pump.drive;
+        let before = drive.desired_generation;
+        drive.flush(false);
+        if drive.shot_active != 0 {
+            let shot = drive.shot_id;
+            drive.end(&shot, super::DEFAULT.into());
+        } else if drive.idle_request_valid != 0 {
+            drive.reset_idle();
+        }
+        // Detach revokes authority even when the client had no target.
+        next(&mut pump.generation);
+        before != drive.desired_generation
     };
     if wake {
         notify();
@@ -187,11 +210,15 @@ pub(crate) fn release() {
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) fn flush(active: bool) -> bool {
-    let request = Request {
-        active: active.into(),
-        ..Request::EMPTY
+    let wake = {
+        let mut access = Access::enter();
+        let pump = access.parts().0;
+        let changed = pump.drive.flush(active);
+        if changed {
+            next(&mut pump.generation);
+        }
+        changed
     };
-    let wake = owner::command(Access::enter().parts().0, op::FLUSH, &request, None);
     if wake {
         notify();
     }

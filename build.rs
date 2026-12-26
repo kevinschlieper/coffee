@@ -94,11 +94,9 @@ const RECORDS: &[(&str, &str)] = &[
     ("pump_flow_debug_command", "PumpReceipt"),
     ("pump_flow_debug_decision", "PumpDebug"),
     ("pump_turn", "PumpTurn"),
-    ("drive_effects", "DriveEffects"),
     ("drive_view", "DriveView"),
     ("drive_inlet", "Inlet"),
     ("pump_strength_status", "PumpStatus"),
-    ("drive_request", "DriveRequest"),
     ("drive_stop", "DriveStop"),
     ("drive_run", "DriveRun"),
     ("drive_telemetry", "DriveTelemetry"),
@@ -493,7 +491,7 @@ fn main() {
         ("COFFEE_STEAM_MODE_SOURCE_", "steam_sources.rs"),
         ("COFFEE_RADIO_", "radio_commands.rs"),
         ("COFFEE_TARE_CMD_", "tare_commands.rs"),
-        ("COFFEE_DRIVE_", "drive_commands.rs"),
+        ("COFFEE_DRIVE_", "acquisition.rs"),
         ("COFFEE_DIMMER_", "dimmer_commands.rs"),
         ("COFFEE_PAIR_", "pair_commands.rs"),
         ("COFFEE_WORKER_IO_", "worker_commands.rs"),
@@ -523,11 +521,7 @@ fn main() {
                     "pub(in crate::ota) "
                 } else if matches!(
                     prefix,
-                    "COFFEE_DRIVE_"
-                        | "COFFEE_DIMMER_"
-                        | "COFFEE_DB_"
-                        | "COFFEE_ISSUE_"
-                        | "COFFEE_WORKER_IO_"
+                    "COFFEE_DIMMER_" | "COFFEE_DB_" | "COFFEE_ISSUE_" | "COFFEE_WORKER_IO_"
                 ) {
                     "pub(super) "
                 } else {
@@ -574,16 +568,6 @@ fn main() {
                     || (prefix == "COFFEE_TARE_CMD_"
                         && matches!(key, "READ" | "PLAN" | "ENQUEUED" | "BUSY"))
                     || (prefix == "COFFEE_METER_" && matches!(key, "GRAPH_RESET" | "POINT"))
-                    || prefix == "COFFEE_DRIVE_"
-                        && matches!(
-                            key,
-                            "PREEMPT"
-                                | "BEGIN"
-                                | "END"
-                                | "BLOOM"
-                                | "SET_BLOOM_DRIVE"
-                                | "CHANGE_INTERFACE"
-                        )
                 {
                     writeln!(commands, "#[cfg(not(target_arch=\"xtensa\"))]").unwrap();
                 }

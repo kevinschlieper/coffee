@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 use super::*;
 
+use crate::snapshots::PumpRecipe;
+include!(concat!(env!("OUT_DIR"), "/acquisition.rs"));
+
 const MAX_REVISION: u32 = 0x7fff_fffe;
 
 impl State {
@@ -14,27 +17,29 @@ impl State {
         self.calibration_ready = self.frequency_valid;
     }
 
-    pub(super) fn begin(&mut self, r: &Request) -> bool {
+    pub(super) fn begin(&mut self, id: &Id, recipe: &PumpRecipe, at: u64) -> bool {
+        let mut shot = [0; 33];
         if self.brew_flush_override != 0
-            || r.revision == 0
-            || r.percent > 100
-            || !valid(&r.shot_id)
-            || !valid(&r.recipe_id)
+            || recipe.recipe_revision == 0
+            || recipe.pump_strength_percent > 100
+            || !decision::copy_id(&mut shot, id)
+            || recipe.recipe_id[0] == 0
+            || recipe.recipe_id.iter().all(|&byte| byte != 0)
         {
             return false;
         }
-        let pre = r.active != 0;
+        let pre = recipe.preinfusion_enabled != 0;
         let mut preinfusion = if pre {
             let mut slot = MaybeUninit::uninit();
             let Some(controller) = Preinfusion::begin(
                 &mut slot,
                 true,
-                r.start_percent,
-                r.threshold,
-                r.bloom,
-                r.at,
-                r.pressurized,
-                r.abort_seconds,
+                recipe.preinfusion_start_percent,
+                recipe.preinfusion_target_pressure_mbar,
+                recipe.bloom_duration_s,
+                at,
+                recipe.pressurized_bloom_duration_s,
+                ACQUIRE_SECONDS as f32,
             ) else {
                 return false;
             };
@@ -49,26 +54,30 @@ impl State {
         let base = if idle && self.flow_enabled != 0 && !pre {
             target
         } else {
-            r.percent as u8
+            recipe.pump_strength_percent
         };
         self.shot_active = 1;
         self.flow_shot_revision = self.flow_revision;
-        self.shot_id = r.shot_id;
-        self.shot_recipe_percent = r.percent as u8;
+        self.shot_id = shot;
+        self.shot_recipe_percent = recipe.pump_strength_percent;
         self.restore_calibration();
         self.active_override = manual as u8;
         self.active_override_percent = if manual { target } else { 0 };
         self.clear_pending();
         self.idle_request_valid = 0;
         self.idle_apply_pending = 0;
-        self.flow
-            .begin(&self.flow_settings, r.grams, r.seconds, base);
+        self.flow.begin(
+            &self.flow_settings,
+            recipe.target_output_g,
+            recipe.target_time_s,
+            base,
+        );
         if manual {
             self.flow.manual(target);
         }
         self.reset_once = 0;
         self.set_target(if pre {
-            r.start_percent
+            recipe.preinfusion_start_percent
         } else if idle {
             target
         } else {
@@ -82,18 +91,20 @@ impl State {
         true
     }
 
-    pub(super) fn bloom(&mut self, r: &Request) -> bool {
+    pub(super) fn bloom(
+        &mut self,
+        at: u64,
+        valid: bool,
+        fresh: bool,
+        pressure: i32,
+        bloom: f32,
+        pressurized: f32,
+    ) -> bool {
         if self.shot_active == 0
             || self.preinfusion.enabled == 0
-            || !self.preinfusion.observe(
-                true,
-                r.at,
-                r.pressure_valid != 0,
-                r.pressure_fresh != 0,
-                r.pressure,
-                r.bloom,
-                r.pressurized,
-            )
+            || !self
+                .preinfusion
+                .observe(true, at, valid, fresh, pressure, bloom, pressurized)
         {
             return false;
         }

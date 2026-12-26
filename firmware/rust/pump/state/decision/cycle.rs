@@ -56,29 +56,12 @@ impl State {
         result: &mut Result,
     ) {
         let shot = input.shot;
-        let mut request = Request {
-            revision: recipe.recipe_revision,
-            percent: recipe.pump_strength_percent as u32,
-            grams: recipe.target_output_g,
-            seconds: recipe.target_time_s,
-            active: recipe.preinfusion_enabled,
-            start_percent: recipe.preinfusion_start_percent,
-            threshold: recipe.preinfusion_target_pressure_mbar,
-            bloom: recipe.bloom_duration_s,
-            pressurized: recipe.pressurized_bloom_duration_s,
-            at: shot.start_monotonic_us,
-            abort_seconds: op::ACQUIRE_SECONDS as f32,
-            ..Request::EMPTY
-        };
         let id = if recipe.shot_id[0] != 0 {
             &recipe.shot_id
         } else {
             &shot.shot_id
         };
-        if !copy_id(&mut request.shot_id, id)
-            || !copy_id(&mut request.recipe_id, &recipe.recipe_id)
-            || !self.begin(&request)
-        {
+        if !self.begin(id, recipe, shot.start_monotonic_us) {
             return;
         }
         result.started = 1;
@@ -100,15 +83,14 @@ impl State {
 
     fn observe_bloom(&mut self, input: &Input<'_>, recipe: &PumpRecipe, r: &mut Result) {
         let m = input.m;
-        r.pre_changed |= self.bloom(&Request {
-            at: input.now,
-            pressure_valid: m.pressure_valid,
-            pressure_fresh: input.fresh as u8,
-            pressure: m.filtered_pressure_mbar,
-            bloom: recipe.bloom_duration_s,
-            pressurized: recipe.pressurized_bloom_duration_s,
-            ..Request::EMPTY
-        }) as u8;
+        r.pre_changed |= self.bloom(
+            input.now,
+            m.pressure_valid != 0,
+            input.fresh,
+            m.filtered_pressure_mbar,
+            recipe.bloom_duration_s,
+            recipe.pressurized_bloom_duration_s,
+        ) as u8;
         let p = &mut self.preinfusion;
         if p.phase == pre::PRESSURIZED {
             if input.fresh {

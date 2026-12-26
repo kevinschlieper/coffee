@@ -1,7 +1,10 @@
 //! Copy optional C strings before locking. No client buffer survives a call.
-use super::{Access, Id, Learning, Settings, commands, commands::FlowWrite};
+use super::{
+    Access, Learning, Settings,
+    commands::{self, FlowWrite, Manual},
+};
 use crate::{
-    id_adapter::shot_id,
+    id_adapter::{optional_shot_id, shot_id},
     pump::{Model, learn::Fit},
     snapshots::{PumpStatus, Recipe},
 };
@@ -59,26 +62,20 @@ unsafe extern "C" fn coffee_data_plane_pump_strength_auto_stop_admit(
     })
 }
 
-unsafe fn optional(ptr: *const u8) -> Option<Id> {
-    if ptr.is_null() || unsafe { *ptr } == 0 {
-        Some([0; 33])
-    } else {
-        unsafe { shot_id(ptr) }
-    }
-}
-
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_data_plane_pump_strength_override(
     percent: u32,
     id: *const u8,
     generation: u32,
 ) -> bool {
-    unsafe { optional(id) }.is_some_and(|shot| commands::manual(shot, generation, Some(percent)))
+    unsafe { optional_shot_id(id) }
+        .is_some_and(|shot| commands::manual(shot, generation, Manual::Override(percent)))
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_data_plane_pump_strength_reset(id: *const u8, generation: u32) -> bool {
-    unsafe { optional(id) }.is_some_and(|shot| commands::manual(shot, generation, None))
+    unsafe { optional_shot_id(id) }
+        .is_some_and(|shot| commands::manual(shot, generation, Manual::Reset(clock())))
 }
 
 #[unsafe(no_mangle)]

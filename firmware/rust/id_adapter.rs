@@ -16,6 +16,14 @@ pub(crate) unsafe fn shot_id(ptr: *const u8) -> Option<[u8; 33]> {
     None
 }
 
+pub(crate) unsafe fn optional_shot_id(ptr: *const u8) -> Option<[u8; 33]> {
+    if ptr.is_null() || unsafe { *ptr } == 0 {
+        Some([0; 33])
+    } else {
+        unsafe { shot_id(ptr) }
+    }
+}
+
 // The VM supplies the full immutable string and an exclusive native field.
 // Neither crosses a callback and the field is initialized only on success.
 #[unsafe(no_mangle)]

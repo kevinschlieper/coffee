@@ -97,9 +97,6 @@ void coffee_pump_view(const coffee_pump_strength_state_t *, coffee_drive_view_t 
     char * = nullptr, coffee_shot_preinfusion_t * = nullptr,
     coffee_drive_inlet_t * = nullptr, coffee_pump_flow_settings_t * = nullptr);
 void coffee_pump_initialize(coffee_pump_strength_state_t *);
-bool coffee_pump_apply(coffee_pump_strength_state_t *, uint8_t,
-    const coffee_drive_request_t *, const coffee_pump_flow_settings_t * = nullptr,
-    const coffee_pump_flow_learning_state_t * = nullptr, coffee_drive_effects_t * = nullptr);
 int32_t coffee_pump_receipt(coffee_pump_strength_state_t *, uint8_t,
                             coffee_pump_turn_t *, bool idle = false);
 }
@@ -110,10 +107,6 @@ static inline coffee_drive_view_t pump_view(const coffee_pump_strength_state_t &
     coffee_drive_view_t view;
     coffee_pump_view(&state, &view, id, pre, nullptr, settings);
     return view;
-}
-
-static inline bool pump_drive_id(char *out, const char *id) {
-    return id == nullptr || !*id || coffee_pump_strength_copy_id(out, id);
 }
 
 static inline void coffee_pump_strength_init(
@@ -131,140 +124,51 @@ static inline void coffee_pump_strength_worker_available(
     coffee_pump_receipt(state, COFFEE_DIMMER_AVAILABLE, &t);
 }
 
-static inline bool coffee_pump_strength_interface_request(
+extern "C" {
+bool coffee_pump_strength_interface_request(
     coffee_pump_strength_state_t *state, uint8_t mode,
-    uint32_t expected_idle_generation) {
-    coffee_drive_request_t r = {};
-    r.start_percent = mode;
-    r.revision = expected_idle_generation;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_CHANGE_INTERFACE, &r);
-}
-
-static inline void coffee_pump_strength_interface_preempt_for_shot(
-    coffee_pump_strength_state_t *state) {
-    coffee_drive_request_t r = {};
-    if (state) coffee_pump_apply(state, COFFEE_DRIVE_PREEMPT, &r);
-}
-
-static inline bool coffee_pump_strength_brew_flush_set(
-    coffee_pump_strength_state_t *state, bool active) {
-    coffee_drive_request_t r = {};
-    r.active = active;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_FLUSH, &r);
-}
-
-static inline bool coffee_pump_strength_update_steam_mode(
-    coffee_pump_strength_state_t *state, bool active) {
-    coffee_drive_request_t r = {};
-    r.active = active;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_STEAM, &r);
-}
-
-static inline bool coffee_pump_strength_select_recipe(
+    uint32_t expected_idle_generation);
+void coffee_pump_strength_interface_preempt_for_shot(
+    coffee_pump_strength_state_t *state);
+bool coffee_pump_strength_brew_flush_set(
+    coffee_pump_strength_state_t *state, bool active);
+bool coffee_pump_strength_update_steam_mode(
+    coffee_pump_strength_state_t *state, bool active);
+bool coffee_pump_strength_select_recipe(
     coffee_pump_strength_state_t *state, const char *recipe_id,
-    uint32_t revision, uint32_t percent) {
-    coffee_drive_request_t r = {};
-    if (!pump_drive_id(r.recipe_id, recipe_id)) return false;
-    r.percent = percent;
-    r.revision = revision;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_SELECT, &r);
-}
-
-static inline bool coffee_pump_strength_begin_shot(
+    uint32_t revision, uint32_t percent);
+bool coffee_pump_strength_begin_shot(
     coffee_pump_strength_state_t *state, const char *shot_id,
     const char *recipe_id, uint32_t recipe_revision, uint32_t recipe_percent,
     float target_output_g = 0.0f, float target_time_s = 0.0f,
     bool preinfusion_enabled = false, uint8_t preinfusion_start_percent = 30,
     uint16_t preinfusion_target_pressure_mbar = 3000,
     float bloom_duration_s = 5.0f, uint64_t shot_start_us = 0,
-    float pressurized_bloom_duration_s = 0.0f) {
-    coffee_drive_request_t r = {};
-    if (!pump_drive_id(r.shot_id, shot_id) || !pump_drive_id(r.recipe_id, recipe_id))
-        return false;
-    r.revision = recipe_revision;
-    r.percent = recipe_percent;
-    r.grams = target_output_g;
-    r.seconds = target_time_s;
-    r.active = preinfusion_enabled;
-    r.start_percent = preinfusion_start_percent;
-    r.threshold = preinfusion_target_pressure_mbar;
-    r.bloom = bloom_duration_s;
-    r.pressurized = pressurized_bloom_duration_s;
-    r.at = shot_start_us;
-    r.abort_seconds = coffee_victoria_acquisition_abort.value;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_BEGIN, &r);
-}
-
-static inline bool coffee_pump_strength_preinfusion_observe(
+    float pressurized_bloom_duration_s = 0.0f);
+bool coffee_pump_strength_preinfusion_observe(
     coffee_pump_strength_state_t *state, uint64_t now_us,
     bool pressure_valid, bool pressure_fresh,
     int32_t filtered_pressure_mbar, float bloom_duration_s,
-    float pressurized_bloom_duration_s = 0.0f) {
-    coffee_drive_request_t r = {};
-    r.at = now_us;
-    r.pressure_valid = pressure_valid;
-    r.pressure_fresh = pressure_fresh;
-    r.pressure = filtered_pressure_mbar;
-    r.bloom = bloom_duration_s;
-    r.pressurized = pressurized_bloom_duration_s;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_BLOOM, &r);
-}
-
-static inline bool coffee_pump_strength_preinfusion_set_drive(
-    coffee_pump_strength_state_t *state, uint32_t percent) {
-    coffee_drive_request_t r = {};
-    r.percent = percent;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_SET_BLOOM_DRIVE, &r);
-}
-
-static inline bool coffee_pump_strength_override(
+    float pressurized_bloom_duration_s = 0.0f);
+bool coffee_pump_strength_preinfusion_set_drive(
+    coffee_pump_strength_state_t *state, uint32_t percent);
+bool coffee_pump_strength_override(
     coffee_pump_strength_state_t *state, uint32_t percent,
-    const char *expected_shot_id, uint32_t expected_idle_generation) {
-    coffee_drive_request_t r = {};
-    if (!pump_drive_id(r.shot_id, expected_shot_id)) return false;
-    r.revision = expected_idle_generation;
-    r.percent = percent;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_OVERRIDE, &r);
-}
-
-static inline bool coffee_pump_strength_reset(
+    const char *expected_shot_id, uint32_t expected_idle_generation);
+bool coffee_pump_strength_reset(
     coffee_pump_strength_state_t *state, const char *expected_shot_id,
-    uint32_t expected_idle_generation, uint64_t handback_us = 0) {
-    coffee_drive_request_t r = {};
-    if (!pump_drive_id(r.shot_id, expected_shot_id)) return false;
-    r.revision = expected_idle_generation;
-    r.at = handback_us;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_RESET, &r);
-}
-
-static inline bool coffee_pump_strength_end_shot(
+    uint32_t expected_idle_generation, uint64_t handback_us = 0);
+bool coffee_pump_strength_end_shot(
     coffee_pump_strength_state_t *state, const char *expected_shot_id,
-    uint32_t end_percent = COFFEE_PUMP_STRENGTH_DEFAULT_PERCENT) {
-    coffee_drive_request_t r = {};
-    if (!pump_drive_id(r.shot_id, expected_shot_id)) return false;
-    r.percent = end_percent;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_END, &r);
-}
-
-
-static inline bool coffee_pump_strength_flow_configure_settings(
+    uint32_t end_percent = COFFEE_PUMP_STRENGTH_DEFAULT_PERCENT);
+bool coffee_pump_strength_flow_configure_settings(
     coffee_pump_strength_state_t *state,
     const coffee_pump_flow_settings_t *settings,
-    uint32_t expected_revision) {
-    coffee_drive_request_t r = {};
-    r.revision = expected_revision;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_CONFIGURE, &r, settings);
-}
-
-static inline bool coffee_pump_strength_flow_learning_promote(
+    uint32_t expected_revision);
+bool coffee_pump_strength_flow_learning_promote(
     coffee_pump_strength_state_t *state, const char *ended_shot_id,
     uint32_t expected_flow_revision, uint32_t expected_shot_revision,
-    const coffee_pump_flow_learning_state_t *learning) {
-    coffee_drive_request_t r = {};
-    if (!pump_drive_id(r.shot_id, ended_shot_id)) return false;
-    r.revision = expected_flow_revision;
-    r.shot_revision = expected_shot_revision;
-    return state && coffee_pump_apply(state, COFFEE_DRIVE_PROMOTE, &r, nullptr, learning);
+    const coffee_pump_flow_learning_state_t *learning);
 }
 
 static inline void coffee_pump_strength_startup_calibration_update(
