@@ -956,6 +956,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                         verify_receipt(elf, changed, recovery=True)
 
     def test_receipt_is_bound_to_the_image_and_requires_consistent_bounds(self):
+        from tools import check_rust_stack as xt
         work = Path(os.environ["COFFEE_BUILD_WORKSPACE"])
         elf = Path(os.environ["COFFEE_DIAG_BUILD_PATH"]) / "micropython.elf"
         receipt = work / "stack-checks/result.json"
@@ -1052,7 +1053,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                     elif change == "statement_prefix":
                         rust["storage"]["statement_prefix_bytes"]["coffee_db_fit_next"] -= 16
                     elif change == "admission_prefix":
-                        rust["storage"]["statement_prefix_bytes"]["coffee_db_apply"] -= 16
+                        rust["storage"]["statement_prefix_bytes"][xt.DB_APPLY] -= 16
                     elif change == "query_prefix":
                         rust["storage"]["statement_prefix_bytes"]["coffee_db_query"] -= 16
                     elif change == "storage_limit":
@@ -1111,7 +1112,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                         rust["platform"]["roots"]["coffee_telemetry_task"]["prefix_bytes"] = 16
                     elif change in ("detached_recorder", "detached_receiver"):
                         graph = rust["platform"]["functions"]
-                        name = ("coffee::ota::update_adapter::slot::execute" if change == "detached_receiver"
+                        name = (xt.OTA_EXECUTE if change == "detached_receiver"
                                 else "<coffee::recorder::telemetry::State>::sample_thermal")
                         address = next(a for a, n in graph.items() if n["name"] == name)
                         for caller in graph.values():

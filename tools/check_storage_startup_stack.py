@@ -53,8 +53,8 @@ FUNCTION_MATCHERS = {
     "storage_cycle": lambda name: name == io.CYCLE,
     "initialize_storage": lambda name: name == io.WORKSPACE + "mount",
     **{key: (lambda name, key=key: name == key) for key in io.SD_ADAPTERS},
-    "coffee::ota::usb::authority::mount": lambda name: name == "coffee::ota::usb::authority::mount",
-    "coffee::ota::update_adapter::slot::execute": lambda name: name == "coffee::ota::update_adapter::slot::execute",
+    rust_stack.OTA_MOUNT: lambda name: name == rust_stack.OTA_MOUNT,
+    rust_stack.OTA_EXECUTE: lambda name: name == rust_stack.OTA_EXECUTE,
     **{key: (lambda name, key=key: name == key) for key in sorted(rust_stack.SLOT_DRIVERS)},
     "coffee::ota::usb::nvs::persist": lambda name:
         name == "coffee::ota::usb::nvs::persist",
@@ -87,7 +87,7 @@ FUNCTION_MATCHERS = {
     "status_error": lambda name: name == io.HEALTH + "error",
     "database_health": lambda name: name == io.HEALTH + "database",
     "coffee_db_query": lambda name: name == "coffee_db_query",
-    "coffee_db_apply": lambda name: name == "coffee_db_apply",
+    rust_stack.DB_APPLY: lambda name: name == rust_stack.DB_APPLY,
     "coffee_db_start": lambda name: name == "coffee_db_start",
     "sqlite3_prepare_v2": lambda name: name == "sqlite3_prepare_v2",
     "sqlite3LockAndPrepare": lambda name: name == "sqlite3LockAndPrepare",
@@ -121,10 +121,10 @@ COMPILED_FRAME_BUDGETS = {
     "coffee_storage_task": 224,
     "storage_cycle": 256,
     "initialize_storage": 384,
-    "coffee::ota::usb::authority::mount": 512,
+    rust_stack.OTA_MOUNT: 512,
     "coffee_sd_mount": 384,
     "coffee_db_start": 512,
-    "coffee::ota::update_adapter::slot::execute": 512,
+    rust_stack.OTA_EXECUTE: 512,
     **dict.fromkeys(sorted(rust_stack.SLOT_DRIVERS), 256),
     "coffee::ota::usb::nvs::persist": 256,
     "mbedtls_sha256_update": 256,
@@ -178,12 +178,12 @@ CALL_EDGES = (
     ("storage_cycle", "initialize_storage"),
     ("storage_cycle", "coffee_db_start"),
     ("storage_cycle", "storage_capture"),
-    ("storage_cycle", "coffee::ota::update_adapter::slot::execute"),
+    ("storage_cycle", rust_stack.OTA_EXECUTE),
     ("storage_cycle", "storage_shot_service"),
     ("storage_cycle", "storage_task_log_batch"),
     ("storage_cycle", "resource_drain"),
     ("initialize_storage", "coffee_db_start"),
-    ("initialize_storage", "coffee::ota::usb::authority::mount"),
+    ("initialize_storage", rust_stack.OTA_MOUNT),
     ("initialize_storage", "refresh_catalog"),
     ("initialize_storage", "status_error"),
     ("storage_capture", "refresh_catalog"),
@@ -204,11 +204,11 @@ CALL_EDGES = (
     ("storage_shot_event", "coffee_storage_take"),
     ("storage_shot_event", "coffee_storage_deliver"),
     ("storage_shot_loss", "coffee_storage_deliver"),
-    ("coffee_storage_deliver", "coffee_db_apply"),
+    ("coffee_storage_deliver", rust_stack.DB_APPLY),
     ("coffee_storage_deliver", "recover_delivery"),
     ("coffee_storage_deliver", "report_delivery"),
     ("coffee_storage_deliver", "coffee_db_fit_begin"),
-    ("recover_delivery", "coffee_db_apply"),
+    ("recover_delivery", rust_stack.DB_APPLY),
     ("recover_delivery", "report_delivery"),
     ("report_delivery", "database_health"),
     ("storage_shot_service", "coffee_db_fit_next"),
@@ -223,7 +223,7 @@ CALL_EDGES = (
     ("journal_read", "ota_record_valid"),
     ("journal_select", "ota_record_valid"),
     ("ota_record_valid", "ota_record_crc32"),
-    ("coffee::ota::update_adapter::slot::execute", "coffee_queue_take"),
+    (rust_stack.OTA_EXECUTE, "coffee_queue_take"),
 ) + tuple(zip(THERMAL_FIT_SELECT_PATH, THERMAL_FIT_SELECT_PATH[1:]))
 
 SHOT_STORE_SQL_PREPARE_PATH = (
@@ -238,8 +238,8 @@ SQL_EXECUTE = SHOT_STORE_SQL_PREPARE_PATH
 # Its linked prefix includes the active transaction, cleanup, and query
 # frames. The SQL compiler and VM retain separate native stacks.
 ADMISSION_PATHS = (
-    ("coffee_db_apply",) + SQL_EXECUTE,
-    ("coffee_db_apply", "sqlite3_step"),
+    (rust_stack.DB_APPLY,) + SQL_EXECUTE,
+    (rust_stack.DB_APPLY, "sqlite3_step"),
 )
 DELIVERY_FAILURE = ("report_delivery", "database_health")
 SHOT_EVENT_SQL_PATHS = ADMISSION_PATHS + (DELIVERY_FAILURE, ("coffee_db_fit_begin",))
@@ -358,7 +358,7 @@ def _resource_history_guarded_depth(frame_sizes, steady_outer_depth,
 def _update_storage_depths(outer_depth, frames, io_allowance=FILE_CAP):
     """Charge the full Rust prefix, including the candidate re-read on reuse."""
     adapter = max(frames[key] for key in rust_stack.SLOT_DRIVERS)
-    return {"update worker": outer_depth + frames["coffee::ota::update_adapter::slot::execute"] +
+    return {"update worker": outer_depth + frames[rust_stack.OTA_EXECUTE] +
             adapter + io_allowance}
 
 
@@ -367,7 +367,7 @@ def _usb_ota_poc_nvs_initialization_depths(task_frame, retry_outer_depth,
                                           nvs_allowance=FILE_CAP):
     """Bound the short NVS cache load separately from later SQLite startup."""
     initializer = sum(frames[name] for name in (
-        "initialize_storage", "coffee::ota::usb::authority::mount"))
+        "initialize_storage", rust_stack.OTA_MOUNT))
     return {
         "POC NVS cold startup": task_frame + initializer + nvs_allowance,
         "POC NVS mount retry": retry_outer_depth + initializer + nvs_allowance,
@@ -499,7 +499,7 @@ def _max_compiled_path_depth(frame_sizes, paths):
 
 
 HISTORY_QUERIES = ("coffee_db_query", "coffee_db_fit_next")
-DEBUG_QUERIES = ("coffee_debug_store",)
+DEBUG_QUERIES = (rust_stack.DEBUG_STORE,)
 
 
 def _shot_event_owner_depth(frame_sizes, steady_outer_depth):
@@ -553,15 +553,15 @@ def _statement_prefixes(rust):
              ("coffee_db_start", "sqlite3_finalize"),
              ("coffee_db_start", "sqlite3_prepare_v2"),
              ("coffee_db_start", "coffee_sql_stage"),
-             ("coffee_db_apply", "sqlite3_finalize"),
-             ("coffee_db_apply", "sqlite3_close"),
-             ("coffee_db_apply", "sqlite3_shutdown"),
-             ("coffee_db_apply", "sqlite3_bind_text"),
-             ("coffee_db_apply", "sqlite3_bind_blob"),
-             ("coffee_db_apply", "sqlite3_step"),
-             ("coffee_db_apply", "sqlite3_reset"),
-             ("coffee_db_apply", "sqlite3_clear_bindings"),
-             ("coffee_db_apply", "sqlite3_prepare_v2"))
+             (rust_stack.DB_APPLY, "sqlite3_finalize"),
+             (rust_stack.DB_APPLY, "sqlite3_close"),
+             (rust_stack.DB_APPLY, "sqlite3_shutdown"),
+             (rust_stack.DB_APPLY, "sqlite3_bind_text"),
+             (rust_stack.DB_APPLY, "sqlite3_bind_blob"),
+             (rust_stack.DB_APPLY, "sqlite3_step"),
+             (rust_stack.DB_APPLY, "sqlite3_reset"),
+             (rust_stack.DB_APPLY, "sqlite3_clear_bindings"),
+             (rust_stack.DB_APPLY, "sqlite3_prepare_v2"))
     # Each public owner has to reach all three phases of its own loan.
     # A linked step through another operation cannot witness this one.
     loans += tuple((entry, target) for entry in (*DEBUG_QUERIES, *HISTORY_QUERIES)
@@ -589,7 +589,7 @@ def _statement_prefixes(rust):
         return [graph[pc] for pc in seen]
 
     # The first-failure scope is now entirely within the Rust apply loan.
-    operations = {node["name"] for node in descendants("coffee_db_apply")}
+    operations = {node["name"] for node in descendants(rust_stack.DB_APPLY)}
     for boundary in ("begin", "end"):
         if "coffee::storage::sqlite_adapter::vfs::" + boundary not in operations:
             raise ValueError(f"unverified SQLite diagnostic {boundary}")
@@ -621,7 +621,7 @@ def _statement_prefixes(rust):
     loans += tuple(("coffee_db_fit_next", target) for target in (
         "sqlite3_bind_text", "sqlite3_bind_int64", "sqlite3_column_int64",
         "sqlite3_column_blob", "sqlite3_column_text"))
-    loans += tuple(("coffee_debug_store", target)
+    loans += tuple((rust_stack.DEBUG_STORE, target)
                    for target in ("sqlite3_bind_blob", "sqlite3_reset", "sqlite3_clear_bindings"))
     for bridge, target in loans:
         if not any(target in node["platform_callees"].values()
@@ -631,7 +631,7 @@ def _statement_prefixes(rust):
     return result
 
 
-def _io_guard(rust, entry="coffee::ota::update_adapter::slot::execute"):
+def _io_guard(rust, entry=rust_stack.OTA_EXECUTE):
     """Charge the full I/O ceiling at each first driver call from Rust.
 
     Follow the final storage task graph so intermediate Rust and C frames
@@ -676,10 +676,10 @@ def verify_storage_depths(rust, read_entry):
               "storage_shot_event", "storage_shot_loss", "coffee_storage_take",
               "coffee_storage_deliver", "recover_delivery", "report_delivery",
               "database_health",
-              "coffee_db_apply", "coffee_db_fit_begin", "coffee_db_fit_next",
+              rust_stack.DB_APPLY, "coffee_db_fit_begin", "coffee_db_fit_next",
               "storage_shot_query", "coffee_db_query",
               "initialize_storage", "coffee_db_start",
-              "coffee::ota::usb::authority::mount", "coffee::ota::update_adapter::slot::execute",
+              rust_stack.OTA_MOUNT, rust_stack.OTA_EXECUTE,
               "storage_capture", "storage_task_log_batch", "refresh_catalog",
               *RESOURCE_HISTORY_CATALOG_PATH, *rust_stack.SLOT_DRIVERS}
     owners.update(name for path in RESOURCE_HISTORY_APPEND_PATHS for name in path)
@@ -701,8 +701,8 @@ def verify_storage_depths(rust, read_entry):
            for name in path if name.startswith("sqlite3")}
     for name in {*SQL_EXECUTE, *THERMAL_FIT_SELECT_PATH, *sql, "sqlite3_step"}:
         frames[name] = read_entry(name, FUNCTION_MATCHERS[name])
-    for name in ("coffee::ota::update_adapter::slot::execute", "coffee::ota::usb::authority::mount",
-                 "coffee_db_apply", "coffee_storage_take", "coffee_db_fit_begin",
+    for name in (rust_stack.OTA_EXECUTE, rust_stack.OTA_MOUNT,
+                 rust_stack.DB_APPLY, "coffee_storage_take", "coffee_db_fit_begin",
                  *DEBUG_QUERIES, *HISTORY_QUERIES):
         frames[name] = max(rust["entry_peaks_bytes"][name],
                            rust["retained_at_callback_bytes"][name])
@@ -725,9 +725,9 @@ def verify_storage_depths(rust, read_entry):
         "catalog": max(_log_guard(rust), cycle + frames["refresh_catalog"] + max(
             frames["initialize_storage"], frames["storage_capture"], frames["storage_task_log_batch"])),
         "NVS setup": max(_usb_ota_poc_nvs_initialization_depths(entry, cycle, frames).values()),
-        "journal": max(_io_guard(rust, "coffee::ota::usb::authority::mount"),
+        "journal": max(_io_guard(rust, rust_stack.OTA_MOUNT),
                        cycle + frames["initialize_storage"] + _journal_guarded_depth((
-                           frames["coffee::ota::usb::authority::mount"],
+                           frames[rust_stack.OTA_MOUNT],
                            max(frames[name] for name in rust_stack.JOURNAL_READ)))),
         "update worker": max(_io_guard(rust), _update_storage_depths(cycle, frames)["update worker"]),
     })
@@ -788,7 +788,7 @@ def verify_storage(rust):
         raise ValueError("missing selected storage paths")
     if depths["update worker"] + owner < _io_guard(rust):
         raise ValueError("missing update driver prefix")
-    if depths["journal"] + owner < _io_guard(rust, "coffee::ota::usb::authority::mount"):
+    if depths["journal"] + owner < _io_guard(rust, rust_stack.OTA_MOUNT):
         raise ValueError("missing update mount prefix")
     for name, native in depths.items():
         depth = owner + native
@@ -855,7 +855,7 @@ def _check_elf(elf, toolchain_dir, rust=None):
 
     journal_path_frames = tuple(
         frame_sizes[key] for key in (
-            "coffee::ota::usb::authority::mount", "journal_load", "journal_read", "journal_select",
+            rust_stack.OTA_MOUNT, "journal_load", "journal_read", "journal_select",
             "ota_record_valid", "ota_record_crc32"))
 
     prefixes = _statement_prefixes(rust)
@@ -866,11 +866,11 @@ def _check_elf(elf, toolchain_dir, rust=None):
     tasks._verify_storage_allocations(objdump, elf, all_symbols)
     # Charge all live Rust frames at the deepest platform transition,
     # including network setup, join, and release of the final block.
-    for name in ("coffee::ota::update_adapter::slot::execute", "coffee::ota::usb::authority::mount",
+    for name in (rust_stack.OTA_EXECUTE, rust_stack.OTA_MOUNT,
                  "coffee_storage_take", "coffee_db_fit_begin"):
         frame_sizes[name] = max(rust["entry_peaks_bytes"][name],
                                 rust["retained_at_callback_bytes"][name])
-    for entry in ("coffee_db_apply", *DEBUG_QUERIES, *HISTORY_QUERIES):
+    for entry in (rust_stack.DB_APPLY, *DEBUG_QUERIES, *HISTORY_QUERIES):
         frame_sizes[entry] = max(prefixes[entry], rust["entry_peaks_bytes"][entry])
 
     startup_depth = sum(frame_sizes[key] for key in STARTUP_PATH)
@@ -915,10 +915,10 @@ def _check_elf(elf, toolchain_dir, rust=None):
     journal_decode_depth = max(journal_decode_depth,
         frame_sizes["journal_read"] + roots["coffee::ota::record::valid"],
         rust["functions"][hex(symbols["journal_select"][0])]["peak_bytes"])
-    if frame_sizes["journal_load"] + journal_decode_depth > roots["coffee::ota::usb::authority::mount"]:
+    if frame_sizes["journal_load"] + journal_decode_depth > roots[rust_stack.OTA_MOUNT]:
         raise ValueError("journal validation exceeds the linked mount prefix")
     journal_io = _journal_guarded_depth((
-        frame_sizes["coffee::ota::usb::authority::mount"],
+        frame_sizes[rust_stack.OTA_MOUNT],
         max(frame_sizes[name] for name in rust_stack.JOURNAL_READ)))
     mount_journal_depth = (max(steady_outer_depth, frame_sizes["coffee_storage_task"])
                            + initializer_frame_depth + journal_io)
@@ -932,7 +932,7 @@ def _check_elf(elf, toolchain_dir, rust=None):
         catalog_owner_depth = max(catalog_owner_depth, _log_guard(rust))
         resource_history_owner_depth = max(resource_history_owner_depth,
                                            _io_guard(rust, io.RESOURCE + "drain"))
-        mount_journal_depth = max(mount_journal_depth, _io_guard(rust, "coffee::ota::usb::authority::mount"))
+        mount_journal_depth = max(mount_journal_depth, _io_guard(rust, rust_stack.OTA_MOUNT))
         update_depths["update worker"] = max(update_depths["update worker"], _io_guard(rust))
     known_depth = max(startup_depth, staging_prepare_depth,
                       retry_mount_depth, retry_store_depth,

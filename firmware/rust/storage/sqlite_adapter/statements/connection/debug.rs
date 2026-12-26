@@ -33,8 +33,7 @@ packed_payload!(CommandWire);
 
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(in crate::storage) extern "C" fn coffee_debug_store(owner: Handle) -> bool {
+pub(in crate::storage) fn persist(owner: Handle) -> bool {
     use crate::pump::state::capture_adapter as capture;
     let Some(slot) = capture::take() else {
         return false;
@@ -44,6 +43,12 @@ pub(in crate::storage) extern "C" fn coffee_debug_store(owner: Handle) -> bool {
         db.write_debug(slot.record()).err().unwrap_or(0)
     });
     capture::restore(slot, rc)
+}
+
+#[cfg(all(not(target_arch = "xtensa"), feature = "pump-host"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_debug_store(owner: Handle) -> bool {
+    persist(owner)
 }
 
 #[cfg(not(target_arch = "xtensa"))]

@@ -62,7 +62,7 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
             "storage_shot_loss": 2,
             "recover_delivery": 4,
             "report_delivery": 5,
-            "coffee_db_apply": 192,
+            rust_stack.DB_APPLY: 192,
             "sqlite3_step": 21,
             "sqlite3_prepare_v2": 23,
             "sqlite3LockAndPrepare": 24,
@@ -76,7 +76,8 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
         event_sql = _shot_event_owner_depth(frames, steady_outer_depth)
         loss_discard = _shot_loss_owner_depth(frames, steady_outer_depth)
         staging_prepare = sum(frames[name] for name in STAGING_PREPARE_PATH)
-        frames.update(storage_shot_query=32, coffee_db_query=832, coffee_debug_store=272)
+        frames.update({"storage_shot_query": 32, "coffee_db_query": 832,
+                       rust_stack.DEBUG_STORE: 272})
         query = _shot_query_owner_depth(frames, steady_outer_depth)
         self.assertEqual(query, 23 + 1 + 32 + 832 + 23 + 24 + 25 + 26 + 27 + 28)
         owner = max(event_sql, loss_discard, query)
@@ -131,14 +132,14 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
 
     def test_update_storage_paths_include_candidate_reuse_and_keep_stack_reserve(self):
         frames = dict.fromkeys(rust_stack.SLOT_DRIVERS, 32)
-        frames["coffee::ota::update_adapter::slot::execute"] = 464
+        frames[rust_stack.OTA_EXECUTE] = 464
         frames.update(coffee_slot_read=64,
                       coffee_image_hash_update=48, coffee_stage_read=80)
         depths = _update_storage_depths(144, frames)
         self.assertEqual(depths, {"update worker": 3760})
         self.assertLessEqual(max(depths.values()), 8192 - 2048)
 
-        for key in ("coffee::ota::update_adapter::slot::execute", "coffee_queue_take", "coffee_slot_write", "coffee_slot_read", "coffee_stage_read",
+        for key in (rust_stack.OTA_EXECUTE, "coffee_queue_take", "coffee_slot_write", "coffee_slot_read", "coffee_stage_read",
                     *rust_stack.JOURNAL_READ, *rust_stack.JOURNAL_WRITE):
             large = dict(frames)
             large[key] += 3000
@@ -148,15 +149,15 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
     def test_poc_nvs_path_is_separate_from_initializer_sql_path(self):
         frames = {
             "initialize_storage": 256,
-            "coffee::ota::usb::authority::mount": 384,
+            rust_stack.OTA_MOUNT: 384,
         }
         depths = _usb_ota_poc_nvs_initialization_depths(32, 96, frames)
         self.assertEqual(depths, {
             "POC NVS cold startup": 3744,
             "POC NVS mount retry": 3808,
         })
-        self.assertNotIn("coffee::ota::usb::authority::mount", STARTUP_PATH)
-        self.assertNotIn("coffee::ota::usb::authority::mount", RETRY_MOUNT_PATH)
+        self.assertNotIn(rust_stack.OTA_MOUNT, STARTUP_PATH)
+        self.assertNotIn(rust_stack.OTA_MOUNT, RETRY_MOUNT_PATH)
         self.assertLessEqual(max(depths.values()), 8192 - 2048)
 
     def test_indirect_call_parser_keeps_inlined_poc_writer_dependencies(self):
@@ -199,7 +200,7 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
                       database_health=112)
         self.assertEqual(_shot_loss_owner_depth(frames, 16), 384)
         frames["storage_shot_loss"] = 96
-        frames["coffee_db_apply"] = 256
+        frames[rust_stack.DB_APPLY] = 256
         self.assertEqual(_shot_loss_owner_depth(frames, 16), 512)
 
     def test_primary_frame_extraction_preserves_helper_path_frame(self):

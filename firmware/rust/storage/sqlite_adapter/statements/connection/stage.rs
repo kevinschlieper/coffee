@@ -1,10 +1,11 @@
 //! PSRAM is a zeroed, aligned Stage allocation. Applying an event pins
 //! this allocation until the last receipt, even across a fatal VFS error.
-use super::{DB, Handle, MISUSE, Store};
-use crate::{
-    snapshots::{ShotEvent, ShotLoss},
-    storage::admission::Stage,
-};
+#[cfg(not(target_arch = "xtensa"))]
+use super::Handle;
+use super::{DB, MISUSE, Store};
+#[cfg(not(target_arch = "xtensa"))]
+use crate::snapshots::{ShotEvent, ShotLoss};
+use crate::storage::admission::{Input, Stage};
 
 impl Store {
     pub(in crate::storage) fn error_scope<T>(&mut self, call: impl FnOnce(&mut Self) -> T) -> T {
@@ -19,25 +20,34 @@ impl Store {
 impl Store {
     #[cfg(any(target_arch = "xtensa", feature = "delivery-host"))]
     #[inline(always)]
-    pub(in crate::storage) fn apply(
-        &mut self,
-        event: Option<&ShotEvent>,
-        loss: Option<&ShotLoss>,
-    ) -> i32 {
-        // The task and owner pair is checked for each admission.
-        unsafe { coffee_db_apply(self.task, self.owner, event, loss) }
+    pub(in crate::storage) fn apply(&mut self, input: Input<'_>) -> i32 {
+        apply(self, input)
     }
 }
 
-#[inline(never)]
+// Capture the caller's task here, just like the real storage worker.
+// A test client supplies only the owner and the borrowed input.
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_db_apply(
-    task: Handle,
-    owner: Handle,
-    event: Option<&ShotEvent>,
-    loss: Option<&ShotLoss>,
-) -> i32 {
-    let mut store = Store { task, owner };
+extern "C" fn coffee_shot_store_apply_event(owner: Handle, event: Option<&ShotEvent>) -> i32 {
+    let (Some(mut db), Some(event)) = (Store::client(owner), event) else {
+        return MISUSE;
+    };
+    apply(&mut db, Input::Event(event))
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_shot_store_apply_loss(owner: Handle, loss: Option<&ShotLoss>) -> i32 {
+    let (Some(mut db), Some(loss)) = (Store::client(owner), loss) else {
+        return MISUSE;
+    };
+    apply(&mut db, Input::Loss(loss))
+}
+
+#[inline(never)]
+fn apply(store: &mut Store, input: Input<'_>) -> i32 {
+    let (task, owner) = (store.task, store.owner);
     let Some(loan) = DB.access(task, owner, |s| {
         if s.busy() {
             return Err(5);
@@ -54,11 +64,11 @@ unsafe extern "C" fn coffee_db_apply(
     };
     match loan {
         Err(code) => code,
-        Ok(None) => store.run_admission(None, event, loss),
+        Ok(None) => store.run_admission(None, input),
         Ok(Some(mut stage)) => {
             // SAFETY: the session marks this loan active before returning
             // the pointer. Neither close nor a nested caller can obtain it.
-            let rc = store.run_admission(Some(unsafe { stage.as_mut() }), event, loss);
+            let rc = store.run_admission(Some(unsafe { stage.as_mut() }), input);
             super::super::cleanup(task, owner, true);
             rc
         }

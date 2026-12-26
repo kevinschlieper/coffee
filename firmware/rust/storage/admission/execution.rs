@@ -235,7 +235,7 @@ impl Store {
         &mut self,
         op: u8,
         row: &StagedShot,
-        event: Option<&ShotEvent>,
+        input: Input<'_>,
         reply: &mut SqlReceipt,
     ) -> Outcome {
         if op == ROLLBACK {
@@ -244,7 +244,7 @@ impl Store {
         if matches!(op, ROLLBACK | CLEAR) {
             return self.discard_current(&row.start.id);
         }
-        let Some(e) = event else {
+        let Input::Event(e) = input else {
             self.drain();
             return Err(MISUSE);
         };
@@ -284,16 +284,16 @@ impl Store {
     pub(in crate::storage) fn run_admission(
         &mut self,
         stage: Option<&mut Stage>,
-        event: Option<&ShotEvent>,
-        loss: Option<&ShotLoss>,
+        input: Input<'_>,
     ) -> i32 {
         let Some(Stage { state, row }) = stage else {
-            return if loss
-                .is_some_and(|l| !validation::start(&l.start) || l.failed_at_us > MAX_TIME)
-            {
-                MISUSE
-            } else {
-                DROPPED
+            return match input {
+                Input::Loss(loss)
+                    if !validation::start(&loss.start) || loss.failed_at_us > MAX_TIME =>
+                {
+                    MISUSE
+                }
+                _ => DROPPED,
             };
         };
         let mut reply = SqlReceipt::default();
@@ -304,14 +304,14 @@ impl Store {
                 reply: &mut reply,
                 message: &mut message,
             }
-            .advance(state, row, event, loss);
+            .advance(state, row, input);
             if let Some(reason) = message {
                 self.error(reason, reply.code);
             }
             if op == DONE {
                 return reply.code;
             }
-            reply.code = code(self.perform_admission(op, row, event, &mut reply));
+            reply.code = code(self.perform_admission(op, row, input, &mut reply));
         }
         self.drain();
         MISUSE

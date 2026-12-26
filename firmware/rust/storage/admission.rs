@@ -12,6 +12,14 @@ mod execution;
 mod pending;
 mod validation;
 mod writes;
+// Each turn applies exactly one borrowed input, including a retry of
+// the secondary loss after the first one has been acknowledged by SQLite.
+#[derive(Clone, Copy)]
+pub(super) enum Input<'a> {
+    Event(&'a ShotEvent),
+    Loss(&'a ShotLoss),
+}
+
 const DONE: u8 = 0;
 const CLEAR: u8 = 1;
 const ROLLBACK: u8 = 2;
@@ -420,13 +428,7 @@ impl Turn<'_> {
         a.issue(Step::Finalized, FINALIZE)
     }
 
-    fn advance(
-        &mut self,
-        a: &mut Admission,
-        row: &mut StagedShot,
-        event: Option<&ShotEvent>,
-        loss: Option<&ShotLoss>,
-    ) -> u8 {
+    fn advance(&mut self, a: &mut Admission, row: &mut StagedShot, input: Input<'_>) -> u8 {
         let step = core::mem::replace(&mut a.step, Step::Dispatch);
         let rc = self.reply.code;
         match step {
@@ -453,9 +455,9 @@ impl Turn<'_> {
                     _ => {}
                 }
             }
-            Step::Dispatch if loss.is_some() => {
-                if let Some(l) = loss {
-                    return self.loss(a, row, l);
+            Step::Dispatch => {
+                if let Input::Loss(loss) = input {
+                    return self.loss(a, row, loss);
                 }
             }
             Step::Orphans if rc == OK => return a.issue(Step::Finish, DELETE_ORPHANS),
@@ -469,7 +471,7 @@ impl Turn<'_> {
             }
             _ => {}
         }
-        let Some(e) = event else {
+        let Input::Event(e) = input else {
             return self.finish(MISUSE);
         };
         match step {

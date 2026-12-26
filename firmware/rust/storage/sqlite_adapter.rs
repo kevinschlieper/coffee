@@ -93,7 +93,7 @@ unsafe extern "C" fn coffee_db_test_connection(task: Handle, store: Handle) -> H
 mod statements;
 pub(super) use statements::connection::ProfileWrite;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(super) use statements::connection::debug::coffee_debug_store;
+pub(super) use statements::connection::debug::persist as persist_debug;
 
 // Preserve pointer alignment in both the binding and queued records,
 // including the numeric prefix when copied on a 64-bit host.

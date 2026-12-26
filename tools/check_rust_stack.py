@@ -279,6 +279,13 @@ DIAGNOSTICS = {
     "coffee_scale_readback_reply",
     "coffee_scale_probe",
 }
+# Shared by the Rust, platform and storage checks. A private entry is
+# identified by its complete module path in all three graphs.
+OTA_EXECUTE = "coffee::ota::update_adapter::slot::execute"
+OTA_MOUNT = "coffee::ota::usb::authority::mount"
+DB_APPLY = "coffee::storage::sqlite_adapter::statements::connection::stage::apply"
+DEBUG_STORE = "coffee::storage::sqlite_adapter::statements::connection::debug::persist"
+
 OTA_COMMON = {"coffee::ota::usb::valid_authority", "coffee::ota::record::checksum",
               "coffee::ota::record::valid"}
 # Direct calls from the single recovery owner. The recovery graph
@@ -314,7 +321,7 @@ RECOVERY_ROOTS = OTA_COMMON | RECOVERY_CALLERS.keys()
 ROOTS = OTA_COMMON | {
     *START_JOURNAL,
     "coffee_clock_sync_status", "coffee_clock_next", "coffee_clock_synchronized",
-    *PRODUCERS, "coffee::ota::update_adapter::slot::execute", "coffee::ota::usb::authority::mount",
+    *PRODUCERS, OTA_EXECUTE, OTA_MOUNT,
     "coffee_usb_drain_start", "coffee_usb_drain_read",
     "coffee_data_plane_ota_status",
     "coffee_data_plane_usb_ota_poc_status", "coffee_data_plane_usb_ota_poc_diagnostics",
@@ -326,7 +333,7 @@ ROOTS = OTA_COMMON | {
     "coffee_storage_task", "coffee_storage_take", "coffee_storage_deliver",
     "coffee_sqlite_vfs_copy_last_error", "coffee_vfs_error",
     "coffee_vfs_claim", "coffee_vfs_release",
-    "coffee_db_apply",
+    DB_APPLY,
     *DISPLAY_LAYOUT, "coffee::display::mailbox_adapter::snapshot",
     "coffee_layout_parse_begin", "coffee_layout_parse_end",
     "coffee_display_field", "coffee_display_ui_text_valid", "coffee_display_ui_font_name",
@@ -401,7 +408,7 @@ ROOTS = OTA_COMMON | {
     "coffee_data_plane_job", "coffee_data_plane_job_payload",
     "coffee_db_fit_begin", "coffee_db_fit_next",
     "coffee_flow_restore", "coffee_flow_set", "coffee_data_plane_flow_debug_capture_status",
-    "coffee_debug_store",
+    DEBUG_STORE,
     "coffee::transport::capture::history::restore", "coffee_history_settings", "coffee_history_set",
     "coffee_data_plane_status",
     "coffee_data_plane_control_owner_wait", "coffee_data_plane_control_owner_wake",

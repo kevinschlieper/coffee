@@ -2,7 +2,7 @@
 //! releases the data-plane lock before touching the database.
 #![forbid(unsafe_code)]
 use super::{
-    admission::DROPPED,
+    admission::{DROPPED, Input},
     delivery_adapter::{self as io, Delivery},
 };
 use crate::{
@@ -77,7 +77,7 @@ impl Delivery<'_> {
             return true;
         }
 
-        match self.store.apply(Some(event), None) {
+        match self.store.apply(Input::Event(event)) {
             DROPPED => {
                 io::dropped();
                 return true;
@@ -102,7 +102,7 @@ impl Delivery<'_> {
     // changes the revision, so a stale receipt leaves the ledger intact.
     #[inline(never)]
     pub(super) fn recover(&mut self, loss: &mut ShotLoss) -> bool {
-        if !matches!(self.store.apply(None, Some(loss)), 0 | DROPPED) {
+        if !matches!(self.store.apply(Input::Loss(loss)), 0 | DROPPED) {
             self.report(true);
             return false;
         }
@@ -113,7 +113,7 @@ impl Delivery<'_> {
             loss.failed_at_us = loss.secondary_failed_at_us;
             loss.quality_flags = loss.secondary_quality_flags;
             loss.minimum_duration_observed = loss.secondary_minimum_duration_observed;
-            if !matches!(self.store.apply(None, Some(loss)), 0 | DROPPED) {
+            if !matches!(self.store.apply(Input::Loss(loss)), 0 | DROPPED) {
                 self.report(true);
                 return false;
             }

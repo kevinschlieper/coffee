@@ -811,9 +811,9 @@ def verify(rust):
     callbacks = reachable([roots[io.TASK]["address"]])
     destinations = {target for pc in callbacks for target in graph[pc]["callees"]}
     linked = {graph.get(pc, rust["functions"].get(pc, {})).get("name") for pc in destinations}
-    required = {sqlite.STORE + "close", "coffee_db_apply",
+    required = {sqlite.STORE + "close", xt.DB_APPLY,
                 "<coffee::storage::database::Status>::revoke",
-                "sqlite3_vfs_register", "coffee_db_start", "coffee_debug_store",
+                "sqlite3_vfs_register", "coffee_db_start", xt.DEBUG_STORE,
                 "coffee::storage::sqlite_adapter::vfs::begin", "coffee::storage::sqlite_adapter::vfs::end",
                 "sqlite3_config", "sqlite3_extended_errcode", "sqlite3_log",
                 "sqlite3_initialize", "sqlite3_shutdown", "sqlite3_db_config",
@@ -831,7 +831,7 @@ def verify(rust):
                 "coffee::recorder::queue_adapter::history", io.HEALTH + "database",
                 "coffee::storage::failures::database", "coffee_sqlite_vfs_copy_last_error",
                 "coffee_storage_read", "coffee::wake::ui",
-                "coffee::ota::update_adapter::slot::execute", "coffee::ota::usb::authority::mount",
+                xt.OTA_EXECUTE, xt.OTA_MOUNT,
                 "<coffee::ota::media::Active>::commit",
                 "coffee::ota::media::load", "coffee_rtc_context_read", "coffee_rtc_context_commit",
                 "coffee_slot_select_recovery",
@@ -909,7 +909,7 @@ def verify(rust):
     volume = reachable([mount])
     media = {graph[pc]["name"] for pc in volume}
     required = io.SD_ADAPTERS | {io.HEALTH + "error", io.REFRESH, io.LOG_WRITER + "open_current",
-        "coffee_file_remove", "coffee_file_exists", "coffee_db_start", "coffee::ota::usb::authority::mount",
+        "coffee_file_remove", "coffee_file_exists", "coffee_db_start", xt.OTA_MOUNT,
         "esp_vfs_fat_info", "spi_bus_initialize", "esp_vfs_fat_sdspi_mount"}
     if missing := required - media:
         raise ValueError(f"unverified mount operations: {sorted(missing)}")
@@ -935,7 +935,7 @@ def verify(rust):
         raise ValueError(f"unverified query operations: {sorted(missing)}")
     # Check cold startup and every remount independently of activation.
     # A missing SD read must fail even if another task can still read it.
-    mounted = reachable(pc for pc in callbacks if graph[pc]["name"] == "coffee::ota::usb::authority::mount")
+    mounted = reachable(pc for pc in callbacks if graph[pc]["name"] == xt.OTA_MOUNT)
     effects_at_mount = {graph.get(t, rust["functions"].get(t, {})).get("name")
                         for pc in mounted for t in graph[pc]["callees"]}
     required = {"coffee::ota::usb::nvs::load", "coffee::ota::usb::nvs::diagnostics",
@@ -949,7 +949,7 @@ def verify(rust):
         raise ValueError("update mount holds journal or NVS frames over storage writes")
     # Check every storage-worker driver from its production caller, even
     # when the remaining journal code also uses the same IDF operation.
-    workers = [pc for pc in callbacks if graph[pc]["name"] == "coffee::ota::update_adapter::slot::execute"]
+    workers = [pc for pc in callbacks if graph[pc]["name"] == xt.OTA_EXECUTE]
     if len(workers) != 1:
         raise ValueError("unverified USB storage worker")
     # Require the production consumer in the Rust storage cycle. The

@@ -154,7 +154,7 @@ impl Workspace {
     }
     #[inline(always)]
     pub(super) fn debug(&mut self) -> bool {
-        super::sqlite_adapter::coffee_debug_store(self.db)
+        super::sqlite_adapter::persist_debug(self.db)
     }
     pub(super) fn fitting(&self) -> bool {
         Store::client(self.db)
