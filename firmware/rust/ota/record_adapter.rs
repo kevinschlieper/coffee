@@ -1,10 +1,10 @@
 //! SD journal wire format and C string boundaries. Only image markers
 //! supplied by the two firmware drivers have static lifetime.
-use super::record::{self, Id, Record, hex};
+use super::record::{Id, Record, hex};
 #[cfg(not(target_arch = "xtensa"))]
 use super::{
     STAGED,
-    record::{MAX_IMAGE, select},
+    record::{self, MAX_IMAGE, select},
 };
 #[cfg(not(target_arch = "xtensa"))]
 use core::mem::MaybeUninit;
