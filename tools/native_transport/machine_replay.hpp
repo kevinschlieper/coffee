@@ -197,7 +197,7 @@ static bool replay_machine_shot(const char *dir) {
     // Subsequent reattachment and storage errors cannot reopen this boot.
     coffee_data_plane_startup_confirmed();
     const auto confirmed_at = boot_nvs::writes.size();
-    replay_delayed_ack(id);
+    const auto acknowledged = replay_delayed_ack(id);
 
     // A client cursor is independent of the recorder and the brew owner.
     // Reattachment must preserve the frame history and its sequence.
@@ -307,7 +307,8 @@ static bool replay_machine_shot(const char *dir) {
     edit.pump_strength_percent = 77;
     coffee_sqlite_vfs_fail_next(COFFEE_SQLITE_VFS_FAIL_SYNC);
     issue(COFFEE_SHOT_REQUEST_RECIPE_REVISE, nullptr);
-    assert(coffee_sqlite_vfs_test_failures_consumed() == 1);
+    const auto sync_failures = coffee_sqlite_vfs_test_failures_consumed();
+    assert(sync_failures == 1);
     assert(storage_status().shot_store_state == 2 && storage_status().shot_store_error[0]);
     submit(COFFEE_SHOT_REQUEST_TEMPERATURE_LEARNING_RESET);
     g_now_us += 4999999;
@@ -417,5 +418,9 @@ static bool replay_machine_shot(const char *dir) {
     assert(!stage_count && boot_nvs::writes.size() == confirmed_at);
     const auto retained = replay_recipe();
     assert(retained.revision == 2 && retained.pump_strength_percent == 65);
+    printf("REPLAY shot_revision=%u selected_revision=%u pump_ack=%u%% "
+           "sync_failures=%u saved_yield=%.2fg\n",
+           unsigned(shot.recipe.revision), unsigned(retained.revision), unsigned(acknowledged),
+           unsigned(sync_failures), shot.final_yield_cg / 100.0);
     return true;
 }

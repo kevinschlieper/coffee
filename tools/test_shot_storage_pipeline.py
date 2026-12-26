@@ -6297,6 +6297,11 @@ int main(int argc, char **argv) {
                     participants = {row[0]: row[2:4] for row in confirmed["participants"]}
                     self.assertEqual(participants["touch"], ["touch_first_sample_returned", "ok"])
                     self.assertEqual(participants["display"], ["shot_sound_ready", "degraded"])
+                    # Surface the durable readback for each schedule without dumping
+                    # the complete boot journal into every host test log.
+                    summary, = (line for line in replay.stdout.splitlines()
+                                if line.startswith("REPLAY "))
+                    print(f"{summary} schedule={schedule[2:]}", flush=True)
             store = subprocess.run([executable, "--storage"], cwd=ROOT, text=True,
                                    capture_output=True, timeout=30)
             self.assertEqual(store.returncode, 0, store.stdout + store.stderr)

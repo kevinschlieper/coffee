@@ -91,7 +91,7 @@ extern "C" bool pump_wait(uint64_t) {
     return false; // Yield at the first idle wait.
 }
 
-static void replay_delayed_ack(const char *id) {
+static uint8_t replay_delayed_ack(const char *id) {
     replay_dimmer::shot = id;
     // The board has a UART dimmer. Any attempted I2C transaction fails
     // this trace, including an unexpected switch to the other interface.
@@ -101,4 +101,5 @@ static void replay_delayed_ack(const char *id) {
     assert(replay_dimmer::writes == 2 && done.desired_generation == replay_dimmer::replacement &&
            done.desired_percent == 56 && done.acknowledged_valid && done.acknowledged_percent == 56 &&
            done.shot_recipe_percent == 75);
+    return done.acknowledged_percent;
 }
