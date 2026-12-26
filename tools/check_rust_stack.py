@@ -67,7 +67,7 @@ PUMP_DRIVERS = {
     "coffee_bus_create", "coffee_bus_attach", "coffee_bus_remove", "coffee_bus_destroy",
     "coffee_bus_reset_pins", "coffee_bus_read", "coffee_bus_write", "coffee_bus_probe",
     "coffee_bus_invalid_state", "pump_pressure_start_conversion", "pump_pressure_read_conversion",
-    "pump_clock", "pump_uart", "pump_preference", "pump_power_sample", "pump_exchange",
+    "pump_clock", "pump_uart", "pump_preference", "pump_power_sample", "pump_delay", "pump_wait",
 }
 # Keep the per-call cap for all reusable entries, including the storage
 # subroutines whose caller budgets depend on it. The brew task now owns

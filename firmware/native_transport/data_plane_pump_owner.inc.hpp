@@ -105,16 +105,13 @@ TickType_t pump_timeout(uint64_t micros) {
     return ticks == 0 ? 1 : ticks;
 }
 
-extern "C" int32_t pump_exchange(uint8_t op, coffee_pump_turn_t *turn) {
-    switch (op) {
-    case COFFEE_DIMMER_CLOCK_DELAY:
-        vTaskDelay(pump_timeout(turn->timeout_us));
-        return 0;
-    case COFFEE_DIMMER_WAIT:
-        (void)ulTaskNotifyTake(pdTRUE, pump_timeout(turn->timeout_us));
-        return 0;
-    default: return 0;
-    }
+extern "C" void pump_delay(uint64_t micros) {
+    vTaskDelay(pump_timeout(micros));
+}
+
+extern "C" bool pump_wait(uint64_t micros) {
+    (void)ulTaskNotifyTake(pdTRUE, pump_timeout(micros));
+    return true; // Only a finite replay leaves the worker loop.
 }
 
 extern "C" uint64_t pump_clock() { return now_us(); }

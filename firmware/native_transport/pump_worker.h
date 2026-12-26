@@ -3,11 +3,16 @@
 #include "pump_flow_debug.h"
 #include "pressure_sensor.h"
 
+#ifdef __cplusplus
+extern "C" void coffee_pump_task(void *unused);
+#endif
+
+#ifndef ESP_PLATFORM
+// Only standalone host probes exchange a complete turn. The board
+// receives individual driver arguments and never sees these records.
 // Single-turn synchronous commands. No callee may retain a pointer.
 // A target and debug receipt refer to one generation, even if an updated
 // request arrives between sending the command and receiving the ACK.
-#define COFFEE_DIMMER_CLOCK_DELAY 1U
-#define COFFEE_DIMMER_WAIT 2U
 #define COFFEE_DIMMER_TARGET 3U
 #define COFFEE_DIMMER_RESERVE 4U
 #define COFFEE_DIMMER_ACK 5U
@@ -28,16 +33,9 @@
 #define COFFEE_DIMMER_CANCELLED 20U
 #define COFFEE_DIMMER_AVAILABLE 21U
 #define COFFEE_DIMMER_STARTUP 22U
-#define COFFEE_DIMMER_INSTALL 23U
-#define COFFEE_DIMMER_ROUTE 24U
-#define COFFEE_DIMMER_FLUSH 25U
-#define COFFEE_DIMMER_DELETE 26U
-#define COFFEE_DIMMER_TX 27U
-#define COFFEE_DIMMER_RX 28U
 
 typedef struct {
     coffee_pump_flow_debug_command_t receipt;
-    uint64_t timeout_us;
     uint32_t generation;
     uint8_t mode;
     uint8_t active;
@@ -51,6 +49,14 @@ typedef struct {
     char shot_id[COFFEE_SHOT_ID_BYTES];
     char error[COFFEE_PUMP_STRENGTH_ERROR_BYTES];
 } coffee_pump_turn_t;
+#endif
+
+#define COFFEE_DIMMER_INSTALL 23U
+#define COFFEE_DIMMER_ROUTE 24U
+#define COFFEE_DIMMER_FLUSH 25U
+#define COFFEE_DIMMER_DELETE 26U
+#define COFFEE_DIMMER_TX 27U
+#define COFFEE_DIMMER_RX 28U
 
 typedef struct {
     uint8_t flags;

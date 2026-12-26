@@ -1,10 +1,7 @@
 //! Synchronous Port A calls on non-copyable handles. A failed release
 //! returns its token for retry. The board and replay supply the same ABI.
 use super::port::{self, Buffers};
-use crate::{
-    pressure::Converter,
-    snapshots::{PumpPower, PumpTurn},
-};
+use crate::{pressure::Converter, snapshots::PumpPower};
 use core::{
     cell::UnsafeCell,
     ffi::c_void,
@@ -35,7 +32,8 @@ unsafe extern "C" {
     fn pump_uart(action: u8, bytes: *const u8, argument: u32) -> i32;
     safe fn pump_preference(mode: u8) -> i32;
     fn pump_power_sample(sample: &mut PumpPower);
-    fn pump_exchange(operation: u8, turn: &mut PumpTurn) -> i32;
+    safe fn pump_delay(micros: u64);
+    safe fn pump_wait(micros: u64) -> bool;
 }
 
 impl Bus {
@@ -110,9 +108,27 @@ pub(super) fn selection(mode: u8) -> i32 {
 pub(super) fn power(sample: &mut PumpPower) {
     unsafe { pump_power_sample(sample) }
 }
-pub(super) fn exchange(operation: u8, turn: &mut PumpTurn) -> i32 {
-    unsafe { pump_exchange(operation, turn) }
+pub(super) fn delay(micros: u64) {
+    pump_delay(micros)
 }
+pub(super) fn wait(micros: u64) -> bool {
+    pump_wait(micros)
+}
+
+// The standalone parity trace scripts the other owners. The complete
+// machine replay and firmware call those Rust owners directly.
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+pub(super) fn scripted(operation: u8, turn: &mut crate::snapshots::PumpTurn, timeout: u32) -> i32 {
+    unsafe extern "C" {
+        fn pump_test_request(
+            operation: u8,
+            turn: &mut crate::snapshots::PumpTurn,
+            timeout: u32,
+        ) -> i32;
+    }
+    unsafe { pump_test_request(operation, turn, timeout) }
+}
+
 pub(super) fn uart(action: u8, argument: u32) -> i32 {
     // All operations except transmit ignore the buffer.
     if action == port::TRANSMIT {

@@ -403,35 +403,36 @@ void ulTaskNotifyTake(bool, TickType_t timeout) {
 }
 
 #ifndef REFERENCE
-#define pump_exchange board_exchange
+#define pump_wait board_wait
 #endif
 #include "data_plane_pump_owner.inc.hpp"
 
 #ifndef REFERENCE
-#undef pump_exchange
-static int32_t (*exchange_hook)(uint8_t, coffee_pump_turn_t *);
-extern "C" int32_t pump_exchange(uint8_t op, coffee_pump_turn_t *turn) {
-    return exchange_hook(op, turn);
+#undef pump_wait
+static void (*after_wait)();
+extern "C" bool pump_wait(uint64_t micros) {
+    board_wait(micros);
+    if (after_wait) after_wait();
+    return run.waits < waits_per_run;
 }
 
-static int32_t test_exchange(uint8_t op, coffee_pump_turn_t *turn) {
+extern "C" int32_t pump_test_request(uint8_t op, coffee_pump_turn_t *turn, uint32_t timeout) {
     switch (op) {
     // This isolated trace supplies the same scripted prime grants and
     // failures to both pump workers. The combined replay uses real leases.
     case COFFEE_DIMMER_CLAIM:
-        return coffee_uart_startup_prime_claim(static_cast<uint32_t>(turn->timeout_us), &turn->generation);
+        return coffee_uart_startup_prime_claim(timeout, &turn->generation);
     case COFFEE_DIMMER_OWNED:
         return coffee_uart_startup_prime_current(turn->generation);
     case COFFEE_DIMMER_START:
-        return coffee_uart_startup_prime_start(turn->generation, static_cast<uint32_t>(turn->timeout_us));
+        return coffee_uart_startup_prime_start(turn->generation, timeout);
     case COFFEE_DIMMER_RELEASE:
         return coffee_uart_startup_prime_release(turn->generation, true);
     case COFFEE_DIMMER_RESERVE: return flow_debug_capture_command_reserve(turn->shot_id);
     case COFFEE_DIMMER_DEBUG: flow_debug_capture_command(&turn->receipt, turn->shot_id); return 0;
     case COFFEE_DIMMER_CANCEL: flow_debug_capture_command_cancel(turn->shot_id); return 0;
-    default: break;
+    default: abort();
     }
-    return board_exchange(op, turn);
 }
 #endif
 
@@ -475,12 +476,7 @@ static void exercise(Scenario scenario, Fault fault, uint8_t selected, uint8_t m
     expected_device = {};
     adc_device = {};
 #else
-    exchange_hook = [](uint8_t op, coffee_pump_turn_t *turn) -> int32_t {
-        auto result = test_exchange(op, turn);
-        return (op == COFFEE_DIMMER_WAIT && run.waits == waits_per_run) ? -1 : result;
-    };
     coffee_pump_task(nullptr);
-    exchange_hook = nullptr;
     read_pump_publication();
     assert(!run.installed && !expected_bus.live && !expected_device.live && !adc_device.live);
 #endif
@@ -520,9 +516,7 @@ static void test_lifetime(bool *failure, bool reopen) {
     auto &s = s_pump_strength;
     coffee_pump_strength_init(&s);
     coffee_pump_strength_worker_available(&s, true, nullptr);
-    exchange_hook = [](uint8_t op, coffee_pump_turn_t *turn) -> int32_t {
-        auto result = test_exchange(op, turn);
-        if (op != COFFEE_DIMMER_WAIT) return result;
+    after_wait = [] {
         if (run.waits == 1) {
             assert(run.starts == 1 && !run.reads && adc_device.live);
             run.scenario = CHANGE;
@@ -540,10 +534,9 @@ static void test_lifetime(bool *failure, bool reopen) {
                 assert(run.starts == 2 && s_pressure_status.generation == 2);
             }
         }
-        return run.waits == waits_per_run ? -1 : result;
     };
     coffee_pump_task(nullptr);
-    exchange_hook = nullptr;
+    after_wait = nullptr;
     read_pump_publication();
     assert(run.waits == waits_per_run && !run.installed && !expected_bus.live);
     if (failure) assert(s_pump_link_status.interface_mode == UART);

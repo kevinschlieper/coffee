@@ -4,8 +4,7 @@ use super::*;
 
 impl Pump<'_> {
     pub(super) fn delay(&mut self, us: u64) {
-        self.io.turn.timeout_us = us;
-        self.send(CLOCK_DELAY);
+        driver::delay(us);
     }
 
     pub(super) fn gap(&mut self) {
@@ -25,12 +24,12 @@ impl Pump<'_> {
                 deadline = deadline.min(next);
             }
         }
-        self.io.turn.timeout_us = if deadline == u64::MAX {
+        let timeout = if deadline == u64::MAX {
             u64::MAX
         } else {
             deadline.saturating_sub(self.now())
         };
-        self.running = self.send(WAIT) >= 0;
+        self.running = driver::wait(timeout);
     }
 
     fn diagnostics(&mut self) {

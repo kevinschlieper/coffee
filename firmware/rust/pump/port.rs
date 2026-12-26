@@ -240,12 +240,17 @@ impl Pump<'_> {
                 return super::state::Access::receipt(op, &mut self.io.turn);
             }
             #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
-            CLAIM => self.io.turn.timeout_us = 1_000_000,
-            #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
-            START => self.io.turn.timeout_us = 3_000_000,
-            _ => {}
+            _ => {
+                let timeout = match op {
+                    CLAIM => 1_000_000,
+                    START => 3_000_000,
+                    _ => 0,
+                };
+                driver::scripted(op, &mut self.io.turn, timeout)
+            }
+            #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
+            _ => 0,
         }
-        driver::exchange(op, &mut self.io.turn)
     }
 
     fn publish(&self) {

@@ -1,5 +1,5 @@
 #pragma once
-#include "pump_port.hpp"
+#include "pump_worker.h"
 
 // The fake device responds on the wire. The real worker takes a target,
 // waits for the ACK, accounts for its generation and chooses the next SET.
@@ -63,16 +63,6 @@ static int32_t serial(uint8_t op, const uint8_t *bytes, uint32_t arg) {
         abort();
     }
 }
-
-static int32_t wait(uint8_t op, coffee_pump_turn_t *turn) {
-    if (op == COFFEE_DIMMER_CLOCK_DELAY) {
-        assert(turn->timeout_us && turn->timeout_us <= 100000);
-        advance_radio(g_now_us + turn->timeout_us);
-        return 0;
-    }
-    assert(op == COFFEE_DIMMER_WAIT && writes == 2);
-    return -1; // Yield at the first idle wait.
-}
 }
 
 extern "C" void *coffee_bus_create() { abort(); }
@@ -92,8 +82,13 @@ extern "C" int32_t pump_uart(uint8_t op, const uint8_t *bytes, uint32_t argument
 }
 extern "C" int32_t pump_preference(uint8_t mode) { assert(!mode); return 2; }
 extern "C" void pump_power_sample(coffee_pump_power_t *out) { *out = {}; }
-extern "C" int32_t pump_exchange(uint8_t op, coffee_pump_turn_t *turn) {
-    return replay_dimmer::wait(op, turn);
+extern "C" void pump_delay(uint64_t micros) {
+    assert(micros && micros <= 100000);
+    advance_radio(g_now_us + micros);
+}
+extern "C" bool pump_wait(uint64_t) {
+    assert(replay_dimmer::writes == 2);
+    return false; // Yield at the first idle wait.
 }
 
 static void replay_delayed_ack(const char *id) {
