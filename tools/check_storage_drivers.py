@@ -32,7 +32,9 @@ CARD_SEND = {
 TASK = "coffee_storage_task"
 # boot_resources.h SHOTS (the owned Block, including I/O and query
 # scratch) and JSON (detached reply). Check the actual allocator calls.
-STORAGE_RESERVATIONS = {19: 39360, 20: 32768}
+# The update slot includes a persistent digest (120 bytes plus the
+# active flag and padding), so the SHOTS reservation grew by 128.
+STORAGE_RESERVATIONS = {19: 39488, 20: 32768}
 RESERVE = 2048
 WATCH = "coffee_watch_task"
 # Two sibling calls in app_main, before MicroPython creates mp_task.

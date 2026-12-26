@@ -611,6 +611,12 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
             # an L32R starting at the second byte. This Wi-Fi object has
             # no CFI. Require its ENTRY and decode all reachable branches.
             frame = 80
+        elif (frames is None and (name, size) == ("ieee80211_add_supportedchannels", 59)
+              and (context, target) == ("TLS", "pthread_key_create")):
+            # The last L8UI byte and the following ADDI.N can encode
+            # L32R after relocation. The vendor object lacks CFI. Require
+            # ENTRY and a full decode below, including the band branch.
+            frame = 32
         elif (frames is None and (name, size) == ("wifi_nvs_cfg_init", 2736)
               and (context, target) in {("TLS", "pthread_key_create"),
                                         ("shutdown", "esp_register_shutdown_handler"),

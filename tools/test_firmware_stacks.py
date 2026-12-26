@@ -504,6 +504,32 @@ class FirmwareReceiptTests(unittest.TestCase):
                 raw[slot:slot + 3] = saved
                 copy.write_bytes(raw)
 
+            # Diagnostic 20261226015316 placed the pthread literal at
+            # the displacement encoded across L8UI and ADDI.N. A genuine
+            # L32R in the same vendor routine must still be rejected.
+            name = "ieee80211_add_supportedchannels"
+            start, size = owner.by_name[name]
+            body = radio.reference_body(owner, start, size, name, 32, start + 44, "TLS")
+            self.assertEqual(body[start + 42][:2], (start + 45, "l8ui"))
+            self.assertEqual(body[start + 45][:2], (start + 47, "addi.n"))
+            load, = (pc for pc, (_, op, _) in body.items() if op == "l32r")
+            caller = "wifi_thread_semphr_get_wrapper"
+            start, size = owner.by_name[caller]
+            frame, = owner.frames[start]
+            caller_body = radio.reference_body(owner, start, size, caller, frame, start, "TLS")
+            literal, = (int(args[1].split()[0], 16) for _, op, args in caller_body.values()
+                        if op == "l32r" and "<pthread_key_create>" in args[1])
+            delta = (literal - ((load + 3) & ~3)) // 4
+            self.assertTrue(-65536 <= delta < 0)
+            site = offset(load) + 1
+            saved = raw[site:site + 2]
+            raw[site:site + 2] = (65536 + delta).to_bytes(2, "little")
+            copy.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, "unexpected TLS reference to pthread_key_create"):
+                radio.verify_tls_sites(owner)
+            raw[site:site + 2] = saved
+            copy.write_bytes(raw)
+
             # Insert another reachable load of the same TLS setter.
             # The allocated pointer inventory alone cannot detect this.
             start, size = owner.by_name["mp_thread_set_state"]
