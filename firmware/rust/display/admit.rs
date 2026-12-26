@@ -37,6 +37,55 @@ pub(super) fn text(value: &[u8], capacity: usize) -> bool {
     value.len() < capacity && value.iter().all(|&b| b >= 0x20)
 }
 
+// Exact workspace spellings and tuple lengths. The binding decodes
+// only the argument types selected by this command. A graph may omit
+// the pressure trace, bloom window or pump marker.
+const COMMANDS: &[(&[u8], usize, u8)] = &[
+    (b"when", 3, WHEN),
+    (b"endWhen", 1, END_WHEN),
+    (b"drawReadyGraph", 1, READY_GRAPH),
+    (b"drawTemperatureGraph", 1, TEMPERATURE_GRAPH),
+    (b"drawLiveGraph", 1, LIVE_GRAPH),
+    (b"drawPlan", 1, PLAN),
+    (b"drawStatistics", 1, STATISTICS),
+    (b"drawValue", 7, TEXT),
+    (b"fillScreen", 2, FILL_SCREEN),
+    (b"setTextWrap", 2, TEXT_WRAP),
+    (b"setTextColor", 3, TEXT_COLOR),
+    (b"setFont", 2, FONT),
+    (b"setTextSize", 2, TEXT_SIZE),
+    (b"drawString", 4, TEXT),
+    (b"drawRightString", 4, TEXT_RIGHT),
+    (b"drawLine", 6, LINE),
+    (b"drawSmoothLine", 6, LINE),
+    (b"drawCircle", 5, CIRCLE),
+    (b"fillCircle", 5, FILL_CIRCLE),
+    (b"drawArc", 8, ARC),
+];
+
+pub(super) fn command(name: &[u8], count: usize, out: &mut UiCommand) -> bool {
+    if name == b"drawTaskGraph" {
+        out.opcode = TASK_GRAPH;
+        return matches!(count, 7 | 8 | 11 | 13);
+    }
+    for &(key, length, opcode) in COMMANDS {
+        if count == length && name == key {
+            out.opcode = opcode;
+            out.args[4] = i16::from(key == b"drawSmoothLine");
+            return true;
+        }
+    }
+    false
+}
+
+pub(super) fn text_size(size: f32) -> i16 {
+    if (0.25..=4.0).contains(&size) {
+        (size * 1000.0 + 0.5) as i16
+    } else {
+        0
+    }
+}
+
 pub(super) struct TaskPlot {
     pub span: u32,
     pub observed: u32,
@@ -208,7 +257,14 @@ pub(super) fn link(commands: &mut [UiCommand]) -> i32 {
                 parent = core::mem::replace(&mut start.args[0], i as i16);
             }
             TASK_GRAPH => graph = true,
-            TEXT | TEXT_RIGHT if !commands[i].template_valid() => return -1,
+            // Reject invalid primitives before releasing the GIL, even
+            // when a stale layout generation would prevent publication.
+            // Admission later checks the actual panel orientation.
+            TEXT | TEXT_RIGHT | LINE | CIRCLE | FILL_CIRCLE | ARC
+                if !commands[i].valid(MAX_WIDTH, MAX_HEIGHT) =>
+            {
+                return -1;
+            }
             _ => (),
         }
     }

@@ -3050,7 +3050,7 @@ int main() {
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         source = read_native_source((CORE_DIR / "coffee_uart.c"))
-        start = source.index("static bool coffee_display_ui_name_is(")
+        start = source.index("static bool coffee_display_ui_integer(")
         ready_start = source.index("\nstatic double coffee_ready_number(", start)
         bound_start = source.index(
             "\nstatic uint8_t coffee_display_ui_field(", ready_start)
@@ -3372,8 +3372,6 @@ int main() {
     assert(!coffee_display_ui_parse_command(wrap(&list), &command, &graph));
     bloom_end.integer = 9500;
     bloom_enabled.integer = 2;
-    assert(!coffee_display_ui_integer(wrap(&bloom_enabled), 0, 1,
-                                      &command.payload.graph_args[4]));
     assert(!coffee_display_ui_parse_task_graph(items, 11, &command, &graph));
     assert(!coffee_display_ui_parse_command(wrap(&list), &command, &graph));
     bloom_enabled.integer = 1;
@@ -4161,97 +4159,6 @@ int main() {
             path.write_text(witness)
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
                                     "-Werror", "-I", str(CORE_DIR), str(path), *rust_link_args(), "-o", str(binary)],
-                                   text=True, capture_output=True)
-            self.assertEqual(built.returncode, 0, built.stderr)
-            completed = subprocess.run([str(binary)], capture_output=True)
-            self.assertEqual(completed.returncode, 0, completed.stderr)
-
-    def test_display_binding_accepts_qstr_and_str_but_rejects_bytes(self):
-        compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-        self.assertIsNotNone(compiler)
-        source = read_native_source((CORE_DIR / "coffee_uart.c"))
-        name_start = source.index("static bool coffee_display_ui_name_is(")
-        name_end = source.index("\nstatic bool coffee_display_ui_integer(", name_start)
-        name_helper = source[name_start:name_end]
-        text_start = source.index("static bool coffee_display_ui_text(", name_end)
-        text_end = source.index("\nstatic bool coffee_display_ui_graph_bytes(", text_start)
-        text_helper = source[text_start:text_end]
-        witness = r'''
-#include "display_ui_contract.h"
-#include <assert.h>
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <string.h>
-typedef uintptr_t mp_obj_t;
-typedef struct { int id; } mp_obj_type_t;
-typedef struct {
-    const mp_obj_type_t *type;
-    const char *data;
-    size_t length;
-} fake_string_t;
-static const mp_obj_type_t mp_type_str = {1};
-static const mp_obj_type_t mp_type_bytes = {2};
-
-// Match the pinned obj.h contract: QSTR or exact str; bytes are separate.
-static bool mp_obj_is_qstr(mp_obj_t object) { return (object & 7U) == 2U; }
-static bool mp_obj_is_exact_type(mp_obj_t object, const mp_obj_type_t *type) {
-    return object != 0 && (object & 7U) == 0U &&
-        ((const fake_string_t *)(uintptr_t)object)->type == type;
-}
-#define mp_obj_is_str(object) \
-    (mp_obj_is_qstr(object) || mp_obj_is_exact_type(object, &mp_type_str))
-#define mp_obj_is_str_or_bytes(object) \
-    (mp_obj_is_str(object) || mp_obj_is_exact_type(object, &mp_type_bytes))
-#define MP_OBJ_NEW_QSTR(qstr) (((mp_obj_t)(qstr) << 3) | 2U)
-#define MP_OBJ_QSTR_VALUE(object) ((object) >> 3)
-static const char *mp_obj_str_get_data(mp_obj_t object, size_t *length) {
-    if (mp_obj_is_qstr(object)) {
-        assert(MP_OBJ_QSTR_VALUE(object) == 1U);
-        *length = strlen("drawString");
-        return "drawString";
-    }
-    assert(mp_obj_is_str_or_bytes(object));
-    const fake_string_t *value = (const fake_string_t *)(uintptr_t)object;
-    *length = value->length;
-    return value->data;
-}
-''' + name_helper + "\n" + text_helper + r'''
-int main(void) {
-    fake_string_t string = {&mp_type_str, "drawString", 10};
-    fake_string_t bytes = {&mp_type_bytes, "drawString", 10};
-    mp_obj_t string_object = (mp_obj_t)(uintptr_t)&string;
-    mp_obj_t bytes_object = (mp_obj_t)(uintptr_t)&bytes;
-    mp_obj_t interned_name = MP_OBJ_NEW_QSTR(1);
-    assert(coffee_display_ui_name_is(interned_name, "drawString"));
-    assert(coffee_display_ui_name_is(string_object, "drawString"));
-    assert(!coffee_display_ui_name_is(bytes_object, "drawString"));
-
-    char output[32] = {};
-    assert(coffee_display_ui_text(interned_name, output, sizeof(output)));
-    assert(strcmp(output, "drawString") == 0);
-    assert(coffee_display_ui_text(string_object, output, sizeof(output)));
-    memset(output, 'x', sizeof(output));
-    assert(!coffee_display_ui_text(bytes_object, output, sizeof(output)));
-    assert(output[0] == 'x');
-    const char seven_cups[] = "\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95";
-    const char eight_cups[] = "\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95\xe2\x98\x95";
-    fake_string_t multibyte_ok = {&mp_type_str, seven_cups, sizeof(seven_cups) - 1};
-    fake_string_t multibyte_long = {&mp_type_str, eight_cups, sizeof(eight_cups) - 1};
-    assert(coffee_display_ui_text((mp_obj_t)(uintptr_t)&multibyte_ok,
-                                 output, 24));
-    assert(!coffee_display_ui_text((mp_obj_t)(uintptr_t)&multibyte_long,
-                                  output, 24));
-    return 0;
-}
-'''
-        with tempfile.TemporaryDirectory(prefix="coffee-display-ui-string-api-") as directory:
-            path = Path(directory) / "string_api.c"
-            binary = Path(directory) / "string_api"
-            path.write_text(witness)
-            built = subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra",
-                                    "-Werror", "-I", str(CORE_DIR), str(path),
-                                    *rust_link_args(), "-o", str(binary)],
                                    text=True, capture_output=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             completed = subprocess.run([str(binary)], capture_output=True)

@@ -1,5 +1,12 @@
 #include "coffee_uart_layout.inc.h"
 
+static bool coffee_display_ui_name_is(mp_obj_t object, const char *expected) {
+    if (!mp_obj_is_str(object)) return false;
+    size_t length = 0;
+    const char *value = mp_obj_str_get_data(object, &length);
+    return length == strlen(expected) && memcmp(value, expected, length) == 0;
+}
+
 static mp_obj_t coffee_display_member(mp_obj_t object, const char *name) {
     if (!mp_obj_is_type(object, &mp_type_dict)) return mp_const_none;
     mp_map_elem_t *element = mp_map_lookup(mp_obj_dict_get_map(object),
@@ -293,7 +300,7 @@ static mp_obj_t coffee_uart_display_ui_wake(mp_obj_t runtime_object,
     int16_t seconds;
     copy_text_arg(expected_runtime, sizeof(expected_runtime), runtime_object,
                   false);
-    if (!coffee_display_ui_integer(seconds_object, 1, 30, &seconds)) {
+    if (!coffee_display_ui_integer(seconds_object, &seconds) || seconds < 1 || seconds > 30) {
         mp_raise_ValueError(MP_ERROR_TEXT("wake seconds must be an integer from 1 to 30"));
     }
     return coffee_data_plane_display_ui_wake(
@@ -304,7 +311,7 @@ static MP_DEFINE_CONST_FUN_OBJ_2(coffee_uart_display_ui_wake_obj,
 
 static mp_obj_t coffee_uart_display_rotation_initialize(mp_obj_t rotation_object) {
     int16_t rotation;
-    if (!coffee_display_ui_integer(rotation_object, 0, 3, &rotation)) {
+    if (!coffee_display_ui_integer(rotation_object, &rotation) || rotation < 0 || rotation > 3) {
         mp_raise_ValueError(MP_ERROR_TEXT("display rotation must be from 0 to 3"));
     }
     return coffee_data_plane_display_rotation_initialize(
@@ -315,7 +322,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(coffee_uart_display_rotation_initialize_obj,
 
 static mp_obj_t coffee_uart_display_rotation_request(mp_obj_t rotation_object) {
     int16_t rotation;
-    if (!coffee_display_ui_integer(rotation_object, 0, 3, &rotation)) {
+    if (!coffee_display_ui_integer(rotation_object, &rotation) || rotation < 0 || rotation > 3) {
         mp_raise_ValueError(MP_ERROR_TEXT("display rotation must be from 0 to 3"));
     }
     return coffee_data_plane_display_rotation_request(

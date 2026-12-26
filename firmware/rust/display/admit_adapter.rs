@@ -11,6 +11,23 @@ unsafe fn with_name<T>(ptr: *const u8, len: usize, op: impl FnOnce(&[u8]) -> T) 
     Some(op(unsafe { core::slice::from_raw_parts(ptr, len) }))
 }
 
+// All command storage belongs to the active parse reservation. A failed
+// decode rejects the whole list before the panel can see any of it.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_display_command(
+    ptr: *const u8,
+    len: usize,
+    count: usize,
+    command: &mut UiCommand,
+) -> bool {
+    unsafe { with_name(ptr, len, |name| admit::command(name, count, command)) }.unwrap_or(false)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_display_text_size(size: f32) -> i16 {
+    admit::text_size(size)
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_display_field(ptr: *const u8, len: usize) -> u8 {
     unsafe { with_name(ptr, len, admit::binding) }.unwrap_or(0)

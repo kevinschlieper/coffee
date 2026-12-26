@@ -85,6 +85,25 @@ assert native.ui_validate(frame) and native.ui_publish(frame)
 frame[2][1] = "edited"
 gc.collect()
 assert native.panel_text() == "Pulling"
+# Exercise both tuple shapes and exact opcodes through the production VM.
+screen = frame[0]
+# Interned and dynamically assembled strings both work. Text capacity
+# counts UTF-8 bytes, including room for the terminating byte.
+for op in ("drawString", "".join(("draw", "String"))):
+    assert native.ui_validate([screen, (op, "☕" * 7, 1, 2)])
+for op, text in ((b"drawString", "ok"), ("drawString", b"no"), ("drawString", "☕" * 8)):
+    assert not native.ui_validate([screen, (op, text, 1, 2)])
+assert native.ui_validate([screen, ("setTextSize", 0.25), ("setTextSize", 4),
+    ("drawRightString", "g", 32, 24), ("drawLine", 1, 2, 3, 4, 5),
+    ("drawSmoothLine", 1, 2, 3, 4, 5), ("drawCircle", 15, 16, 32, 0),
+    ("drawArc", 16, 16, 12, 4, 0, 360, 15)])
+for bad in [("drawString" + chr(0) + "x", "s", 1, 2), ("drawString", "s", 1),
+            ("drawSmoothLine", 1, 2, 3, 4), ("drawCircle", 0, 0, 33, 1),
+            ("drawArc", 16, 16, 12, 4, 0, 361, 15), ("drawString", "s", -1, 0),
+            ("drawString", "s", 320, 0), ("setTextSize", True),
+            ("setTextSize", 0.2499), ("setTextSize", 4.01), ("setTextSize", float("nan"))]:
+    assert not native.ui_validate([screen, bad])
+    assert native.panel_text() == "Pulling"
 for bad in (frame[1:], frame[:-1], [frame[0], ("when", "brew" + chr(0) + "tail", True),
                                    frame[2], frame[3]]):
     assert not native.ui_validate(bad)

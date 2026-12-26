@@ -173,6 +173,9 @@ typedef struct {
 extern "C" {
 #endif
 void coffee_display_graph_clear(coffee_display_ui_graph_t *);
+bool coffee_display_command(const char *name, size_t length, size_t count,
+                            coffee_display_ui_command_t *command);
+int16_t coffee_display_text_size(float size);
 bool coffee_display_task_graph(coffee_display_ui_command_t *, coffee_display_ui_graph_t *,
                                bool legacy, const int32_t values[9]);
 int coffee_display_link(coffee_display_ui_command_t *commands, size_t count);

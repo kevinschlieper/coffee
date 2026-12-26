@@ -1,16 +1,8 @@
-static bool coffee_display_ui_name_is(mp_obj_t object, const char *expected) {
-    if (!mp_obj_is_str(object)) return false;
-    size_t length = 0;
-    const char *value = mp_obj_str_get_data(object, &length);
-    return length == strlen(expected) && memcmp(value, expected, length) == 0;
-}
-
-static bool coffee_display_ui_integer(mp_obj_t object, int minimum,
-                                      int maximum, int16_t *output) {
+static bool coffee_display_ui_integer(mp_obj_t object, int16_t *output) {
     if (object == mp_const_true || object == mp_const_false ||
         !mp_obj_is_small_int(object)) return false;
     mp_int_t value = mp_obj_get_int(object);
-    if (value < minimum || value > maximum) return false;
+    if (value < INT16_MIN || value > INT16_MAX) return false;
     *output = (int16_t)value;
     return true;
 }
@@ -148,8 +140,8 @@ static mp_obj_t coffee_uart_display_ready_graph(size_t n_args, const mp_obj_t *a
             channels[channel][i] = coffee_ready_number(items[i]);
     }
     int16_t width = 0, height = 0;
-    if (!coffee_display_ui_integer(args[3], 240, 320, &width) ||
-        !coffee_display_ui_integer(args[4], 240, 320, &height) ||
+    if (!coffee_display_ui_integer(args[3], &width) ||
+        !coffee_display_ui_integer(args[4], &height) ||
         !((width == 320 && height == 240) || (width == 240 && height == 320)))
         mp_raise_ValueError(MP_ERROR_TEXT("unsupported ready graph geometry"));
     mp_obj_t commands = mp_obj_new_list(0, NULL);
@@ -204,146 +196,77 @@ static bool coffee_display_ui_parse_command(mp_obj_t object,
     if (!coffee_display_ui_sequence(object, &items, &length) || length == 0) {
         return false;
     }
-    mp_obj_t name = items[0];
+    if (!mp_obj_is_str(items[0])) return false;
+    size_t name_length;
+    const char *name = mp_obj_str_get_data(items[0], &name_length);
+    if (!coffee_display_command(name, name_length, length, command)) return false;
     int16_t *args = command->args;
-    if (coffee_display_ui_name_is(name, "when") && length == 3) {
+    switch (command->opcode) {
+    case COFFEE_DISPLAY_UI_WHEN:
         if (!mp_obj_is_str(items[1]) ||
             (items[2] != mp_const_true && items[2] != mp_const_false)) return false;
-        command->opcode = COFFEE_DISPLAY_UI_WHEN;
         command->binding = coffee_display_ui_field(items[1]);
         args[1] = items[2] == mp_const_true;
         return command->binding != 0;
-    }
-    if (coffee_display_ui_name_is(name, "endWhen") && length == 1) {
-        command->opcode = COFFEE_DISPLAY_UI_END_WHEN;
-        return true;
-    }
-    if (coffee_display_ui_name_is(name, "drawReadyGraph") && length == 1) {
-        command->opcode = COFFEE_DISPLAY_UI_READY_GRAPH;
-        return true;
-    }
-    if (coffee_display_ui_name_is(name, "drawTemperatureGraph") && length == 1) {
-        command->opcode = COFFEE_DISPLAY_UI_TEMPERATURE_GRAPH;
-        return true;
-    }
-    if (coffee_display_ui_name_is(name, "drawLiveGraph") && length == 1) {
-        command->opcode = COFFEE_DISPLAY_UI_LIVE_GRAPH;
-        return true;
-    }
-    if (coffee_display_ui_name_is(name, "drawPlan") && length == 1) {
-        command->opcode = COFFEE_DISPLAY_UI_PLAN;
-        return true;
-    }
-    if (coffee_display_ui_name_is(name, "drawStatistics") && length == 1) {
-        command->opcode = COFFEE_DISPLAY_UI_STATISTICS;
-        return true;
-    }
-    if (coffee_display_ui_name_is(name, "drawValue") && length == 7) {
-        if (!mp_obj_is_str(items[1])) return false;
-        command->opcode = COFFEE_DISPLAY_UI_TEXT;
-        command->binding = coffee_display_ui_field(items[1]);
-        if (!command->binding ||
-            !coffee_display_ui_text(items[2], command->payload.text,
-                                    sizeof(command->payload.text)) ||
-            !coffee_display_ui_text(items[3], (char *)&args[2], 8)) return false;
-        if (items[6] == mp_const_true) command->opcode = COFFEE_DISPLAY_UI_TEXT_RIGHT;
-        else if (items[6] != mp_const_false) return false;
-        return coffee_display_ui_integer(items[4], 0, COFFEE_DISPLAY_MAX_WIDTH - 1, &args[0]) &&
-            coffee_display_ui_integer(items[5], 0, COFFEE_DISPLAY_MAX_HEIGHT - 1, &args[1]);
-    }
-    if (coffee_display_ui_name_is(name, "fillScreen") && length == 2) {
-        command->opcode = COFFEE_DISPLAY_UI_FILL_SCREEN;
+    case COFFEE_DISPLAY_UI_FILL_SCREEN:
         return coffee_display_ui_color(items[1], &command->color);
-    }
-    if (coffee_display_ui_name_is(name, "setTextWrap") && length == 2) {
-        command->opcode = COFFEE_DISPLAY_UI_TEXT_WRAP;
+    case COFFEE_DISPLAY_UI_TEXT_WRAP:
         if (items[1] != mp_const_true && items[1] != mp_const_false) return false;
-        args[0] = items[1] == mp_const_true ? 1 : 0;
+        args[0] = items[1] == mp_const_true;
         return true;
-    }
-    if (coffee_display_ui_name_is(name, "setTextColor") && length == 3) {
-        command->opcode = COFFEE_DISPLAY_UI_TEXT_COLOR;
+    case COFFEE_DISPLAY_UI_TEXT_COLOR:
         return coffee_display_ui_bound_color(items[1], command) &&
                coffee_display_ui_color(items[2], &command->background_color);
-    }
-    if (coffee_display_ui_name_is(name, "setFont") && length == 2) {
-        command->opcode = COFFEE_DISPLAY_UI_FONT;
+    case COFFEE_DISPLAY_UI_FONT: {
         if (!mp_obj_is_str(items[1])) return false;
-        size_t font_length = 0;
+        size_t font_length;
         const char *font_name = mp_obj_str_get_data(items[1], &font_length);
-        uint8_t font = 0;
-        if (!coffee_display_ui_font_name(font_name, font_length, &font))
-            return false;
-        command->font = font;
-        return true;
+        return coffee_display_ui_font_name(font_name, font_length, &command->font);
     }
-    if (coffee_display_ui_name_is(name, "setTextSize") && length == 2) {
-        command->opcode = COFFEE_DISPLAY_UI_TEXT_SIZE;
+    case COFFEE_DISPLAY_UI_TEXT_SIZE: {
         float value;
         if (mp_obj_is_float(items[1])) {
             value = (float)mp_obj_get_float(items[1]);
         } else {
-            int16_t integer = 0;
-            if (!coffee_display_ui_integer(items[1], 1, 4, &integer)) return false;
+            int16_t integer;
+            if (!coffee_display_ui_integer(items[1], &integer)) return false;
             value = (float)integer;
         }
-        if (!isfinite(value) || value < 0.25f || value > 4.0f) return false;
-        args[0] = (int16_t)(value * 1000.0f + 0.5f);
-        return true;
+        args[0] = coffee_display_text_size(value);
+        return args[0] != 0;
     }
-    if ((coffee_display_ui_name_is(name, "drawString") ||
-         coffee_display_ui_name_is(name, "drawRightString")) && length == 4) {
-        command->opcode = coffee_display_ui_name_is(name, "drawString") ?
-            COFFEE_DISPLAY_UI_TEXT : COFFEE_DISPLAY_UI_TEXT_RIGHT;
+    case COFFEE_DISPLAY_UI_TEXT:
+    case COFFEE_DISPLAY_UI_TEXT_RIGHT:
+        if (length == 7) {
+            if (!mp_obj_is_str(items[1]) ||
+                (items[6] != mp_const_true && items[6] != mp_const_false)) return false;
+            if (items[6] == mp_const_true) command->opcode = COFFEE_DISPLAY_UI_TEXT_RIGHT;
+            command->binding = coffee_display_ui_field(items[1]);
+            return command->binding &&
+                   coffee_display_ui_text(items[2], command->payload.text,
+                                          sizeof(command->payload.text)) &&
+                   coffee_display_ui_text(items[3], (char *)&args[2], 8) &&
+                   coffee_display_ui_integer(items[4], &args[0]) &&
+                   coffee_display_ui_integer(items[5], &args[1]);
+        }
         return coffee_display_ui_text(items[1], command->payload.text,
-                   sizeof(command->payload.text)) &&
-               coffee_display_ui_integer(items[2], 0,
-                   COFFEE_DISPLAY_MAX_WIDTH - 1, &args[0]) &&
-               coffee_display_ui_integer(items[3], 0,
-                   COFFEE_DISPLAY_MAX_HEIGHT - 1, &args[1]);
+                                      sizeof(command->payload.text)) &&
+               coffee_display_ui_integer(items[2], &args[0]) &&
+               coffee_display_ui_integer(items[3], &args[1]);
+    case COFFEE_DISPLAY_UI_LINE:
+    case COFFEE_DISPLAY_UI_CIRCLE:
+    case COFFEE_DISPLAY_UI_FILL_CIRCLE:
+    case COFFEE_DISPLAY_UI_ARC:
+        if (length < 2 || length - 2 > sizeof(command->args) / sizeof(*args)) return false;
+        for (size_t i = 0; i < length - 2; ++i) {
+            if (!coffee_display_ui_integer(items[i + 1], &args[i])) return false;
+        }
+        return coffee_display_ui_bound_color(items[length - 1], command);
+    case COFFEE_DISPLAY_UI_TASK_GRAPH:
+        return coffee_display_ui_parse_task_graph(items, length, command, graph);
+    default:
+        return length == 1;
     }
-    if (length == 6 && (coffee_display_ui_name_is(name, "drawLine") ||
-                        coffee_display_ui_name_is(name, "drawSmoothLine"))) {
-        command->opcode = COFFEE_DISPLAY_UI_LINE;
-        args[4] = coffee_display_ui_name_is(name, "drawSmoothLine");
-        return coffee_display_ui_integer(items[1], 0,
-                   COFFEE_DISPLAY_MAX_WIDTH - 1, &args[0]) &&
-               coffee_display_ui_integer(items[2], 0,
-                   COFFEE_DISPLAY_MAX_HEIGHT - 1, &args[1]) &&
-               coffee_display_ui_integer(items[3], 0,
-                   COFFEE_DISPLAY_MAX_WIDTH - 1, &args[2]) &&
-               coffee_display_ui_integer(items[4], 0,
-                   COFFEE_DISPLAY_MAX_HEIGHT - 1, &args[3]) &&
-               coffee_display_ui_bound_color(items[5], command);
-    }
-    if ((coffee_display_ui_name_is(name, "drawCircle") ||
-         coffee_display_ui_name_is(name, "fillCircle")) && length == 5) {
-        command->opcode = coffee_display_ui_name_is(name, "drawCircle") ?
-            COFFEE_DISPLAY_UI_CIRCLE : COFFEE_DISPLAY_UI_FILL_CIRCLE;
-        return coffee_display_ui_integer(items[1], 0,
-                   COFFEE_DISPLAY_MAX_WIDTH - 1, &args[0]) &&
-               coffee_display_ui_integer(items[2], 0,
-                   COFFEE_DISPLAY_MAX_HEIGHT - 1, &args[1]) &&
-               coffee_display_ui_integer(items[3], 0, 32, &args[2]) &&
-               coffee_display_ui_bound_color(items[4], command);
-    }
-    if (coffee_display_ui_name_is(name, "drawArc") && length == 8) {
-        command->opcode = COFFEE_DISPLAY_UI_ARC;
-        return coffee_display_ui_integer(items[1], 0,
-                   COFFEE_DISPLAY_MAX_WIDTH - 1, &args[0]) &&
-               coffee_display_ui_integer(items[2], 0,
-                   COFFEE_DISPLAY_MAX_HEIGHT - 1, &args[1]) &&
-               coffee_display_ui_integer(items[3], 0, 32, &args[2]) &&
-               coffee_display_ui_integer(items[4], 0, 32, &args[3]) &&
-               coffee_display_ui_integer(items[5], 0, 360, &args[4]) &&
-               coffee_display_ui_integer(items[6], 0, 360, &args[5]) &&
-               coffee_display_ui_bound_color(items[7], command);
-    }
-    if (coffee_display_ui_name_is(name, "drawTaskGraph")) {
-        return coffee_display_ui_parse_task_graph(items, length,
-                                                  command, graph);
-    }
-    return false;
 }
 
 static int coffee_display_ui_parse_begin(mp_obj_t object, size_t *count, bool *has_graph) {

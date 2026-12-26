@@ -688,6 +688,10 @@ fn main() {
     assert!(maximum < i16::MAX as usize && font_count > 0);
     writeln!(ops, "pub const MAX_COMMANDS: usize = {maximum};").unwrap();
     writeln!(ops, "pub const FONT_COUNT: u8 = {font_count};").unwrap();
+    for field in ["MAX_WIDTH", "MAX_HEIGHT"] {
+        let value = sizes[format!("COFFEE_DISPLAY_{field}").as_str()];
+        writeln!(ops, "pub const {field}: u16 = {value};").unwrap();
+    }
     fs::write(output.join("display_ops.rs"), ops).unwrap();
     // A command payload is always fully initialized. Decode graph words
     // from the same raw bytes as the text without reading a union in Rust.
