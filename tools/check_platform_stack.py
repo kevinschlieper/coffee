@@ -616,9 +616,11 @@ def verify(rust):
         if imports != required or effects != expected:
             raise ValueError(f"unverified client calls from {name}: {sorted(imports)}, "
                              f"shared driver operations {sorted(effects)}")
-    for op, driver in (("wait", "xQueueSemaphoreTake"), ("wake", "xQueueGenericSend"),
-                       ("wake_ui", "xQueueGenericSend"), ("wake_for_scale", "xQueueGenericSend")):
-        entry = "coffee_data_plane_control_owner_" + op
+    for entry, driver in (
+            ("coffee_data_plane_control_owner_wait", "xQueueSemaphoreTake"),
+            ("coffee_data_plane_control_owner_wake", "xQueueGenericSend"),
+            ("coffee::wake::ui", "xQueueGenericSend"),
+            ("coffee::wake::scale", "xQueueGenericSend")):
         calls = reachable([roots[entry]["address"]])
         if driver not in {graph[pc]["name"] for pc in calls}:
             raise ValueError(f"unverified {entry} semaphore operation")
