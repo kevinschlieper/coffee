@@ -297,24 +297,24 @@ def verify(rust):
         reached = walk(graph, root)
         expanded.update(reached)
         effects = {graph[pc]["name"] for pc in reached}
-        if entry == "coffee_recovery_mount":
+        if entry == xt.RECOVERY_MOUNT:
             required = {"i2c_new_master_bus", "i2c_master_bus_add_device", "i2c_master_transmit",
                         "i2c_master_transmit_receive", "gpio_config", "esp_vfs_fat_sdspi_mount",
                         "sdspi_host_do_transaction"}
         else:
             required = {"mbedtls_sha256_update", "mbedtls_sha256_finish", "vfs_fat_read", "vTaskDelay"}
         if entry == "coffee_recovery_run":
-            required.update({"coffee_recover_slots", "coffee_recover_sd", "coffee_recovery_mount",
+            required.update({xt.RECOVER_SLOTS, xt.RECOVER_SD, xt.RECOVERY_MOUNT,
                              "esp_ota_mark_app_valid_cancel_rollback", "esp_restart_noos",
                              "coffee::ota::usb::nvs::load", "nvs_get_blob",
                              "coffee_panic_record_prepare_boot", "nvs_flash_init", "nvs_close",
                              "nvs_set_u32", "nvs_set_i32", "nvs_commit",
                              "usb_serial_jtag_wait_tx_done"})
-        elif entry == "coffee_recover_slots":
+        elif entry == xt.RECOVER_SLOTS:
             required.update({"coffee::ota::usb::nvs::persist", "coffee::ota::usb::nvs::profile",
                              "nvs_set_blob", "esp_partition_write", "esp_partition_erase_range",
                              "esp_ota_set_boot_partition", "nvs::NVSHandleSimple::commit()"})
-        elif entry == "coffee_recover_sd":
+        elif entry == xt.RECOVER_SD:
             # Require both digest passes and every phase of the
             # transaction, including abort, below the SD entry.
             required.update({"coffee::ota::media::load", "<coffee::ota::media::Active>::commit",

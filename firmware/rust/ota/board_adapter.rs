@@ -52,7 +52,6 @@ pub(super) fn mount() -> bool {
     let mut card = ptr::null_mut();
     unsafe { mount_sd(&mut card) }
 }
-#[cfg_attr(target_arch = "xtensa", unsafe(export_name = "coffee_recovery_mount"))]
 #[inline(never)]
 pub(super) fn prepare(
     start: &mut u64,

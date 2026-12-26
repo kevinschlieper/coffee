@@ -66,7 +66,6 @@ pub(in crate::ota) mod io {
     }
 
     #[inline(never)]
-    #[cfg_attr(target_arch = "xtensa", unsafe(export_name = "coffee_recover_slots"))]
     pub(in crate::ota) fn slots(
         report: &mut crate::ota::report::Report,
         record: &mut Authority,

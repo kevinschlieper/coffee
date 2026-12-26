@@ -34,7 +34,6 @@ pub(super) fn failed(slot: u8, record: &Record, code: i32) {
 }
 // Exclusive entry from the single recovery main task. The static records,
 // path and hash workspaces stay out of the flash driver's call chain.
-#[cfg_attr(target_arch = "xtensa", unsafe(export_name = "coffee_recover_sd"))]
 #[inline(never)]
 pub(super) fn execute(
     report: &mut super::report::Report,

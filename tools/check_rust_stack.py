@@ -319,9 +319,12 @@ BOOT_DRIVERS = {"coffee_boot_" + operation for operation in (
     "flush", "restart",
 )} | NVS_READ | {"coffee_panic_record_prepare_boot", "nvs_flash_init"}
 RECOVERY_DRIVERS = SLOT_RECOVERY_DRIVERS | SD_DRIVERS | BOARD_DRIVERS | BOOT_DRIVERS
-RECOVERY_CALLERS = {"coffee_recovery_mount": BOARD_DRIVERS,
-                    "coffee_recover_slots": SLOT_RECOVERY_DRIVERS,
-                    "coffee_recover_sd": SD_DRIVERS,
+RECOVERY_MOUNT = "coffee::ota::board_adapter::prepare"
+RECOVER_SD = "coffee::ota::sd_adapter::execute"
+RECOVER_SLOTS = "coffee::ota::usb::recover_adapter::io::slots"
+RECOVERY_CALLERS = {RECOVERY_MOUNT: BOARD_DRIVERS,
+                    RECOVER_SLOTS: SLOT_RECOVERY_DRIVERS,
+                    RECOVER_SD: SD_DRIVERS,
                     "coffee_recovery_run": RECOVERY_DRIVERS}
 RECOVERY_ROOTS = OTA_COMMON | RECOVERY_CALLERS.keys()
 ROOTS = OTA_COMMON | {
