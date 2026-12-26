@@ -284,12 +284,13 @@ OTA_COMMON = {"coffee_usb_ota_poc_record_valid", "coffee_ota_record_crc32",
 # Direct calls from the single recovery owner. The recovery graph
 # must expand every one down to ROM or a checked leaf. No allowance.
 REPORT_DRIVERS = {"coffee_boot_save", "coffee_boot_warning", "coffee_recover_phase"}
-SLOT_RECOVERY_DRIVERS = REPORT_DRIVERS | {"coffee_recover_" + operation for operation in (
+IMAGE_HASH = {"coffee_image_hash_" + operation for operation in ("start", "update", "end", "free")}
+SLOT_RECOVERY_DRIVERS = REPORT_DRIVERS | IMAGE_HASH | {"coffee_recover_" + operation for operation in (
     "clock", "stat", "open", "read", "close", "erase", "write",
-    "hash_start", "hash_update", "hash_end", "hash_free", "select",
+    "select",
 )} | {"coffee_recovery_yield_image"} | NVS_WRITE
-IMAGE_DRIVERS = {"coffee_image_" + operation for operation in (
-    "stat", "open", "read", "close", "hash_start", "hash_update", "hash_end", "hash_free",
+IMAGE_DRIVERS = IMAGE_HASH | {"coffee_image_" + operation for operation in (
+    "stat", "open", "read", "close",
 )} | {"coffee_recovery_yield_image"}
 SD_DRIVERS = JOURNAL_READ | JOURNAL_WRITE | IMAGE_DRIVERS | REPORT_DRIVERS | {"coffee_recover_select"} | {
     "coffee_sd_" + operation for operation in (

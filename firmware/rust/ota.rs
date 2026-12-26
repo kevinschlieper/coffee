@@ -8,6 +8,12 @@ mod activation;
 mod board;
 #[cfg(any(feature = "board-host", target_arch = "xtensa"))]
 mod board_adapter;
+#[cfg(any(
+    feature = "image-host",
+    feature = "recovery-host",
+    target_arch = "xtensa"
+))]
+mod digest_adapter;
 #[cfg(any(feature = "queue-host", target_arch = "xtensa"))]
 mod dispatch;
 #[cfg(any(

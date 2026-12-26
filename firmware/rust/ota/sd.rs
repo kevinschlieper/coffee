@@ -20,6 +20,13 @@ pub(super) struct Workspace {
     diagnostic: media::Diagnostic,
 }
 impl Workspace {
+    // Slot and SD recovery are disjoint boot paths. Lend the same
+    // preallocated digest to the selected transfer.
+    #[cfg(any(target_arch = "xtensa", feature = "boot-host"))]
+    pub(super) fn digest(&mut self) -> &mut super::digest_adapter::Context {
+        &mut self.checks.contexts[0]
+    }
+
     pub(super) const EMPTY: Self = Self {
         path: Path::EMPTY,
         checks: image::Checks::EMPTY,

@@ -62,10 +62,6 @@ pub(in crate::ota) mod io {
         safe fn coffee_recover_open(slot: u8) -> Option<Handle>;
         fn coffee_recover_close(file: Handle) -> bool;
         fn coffee_recover_read(file: Handle, bytes: *mut u8, size: u32) -> u32;
-        safe fn coffee_recover_hash_start() -> bool;
-        fn coffee_recover_hash_update(bytes: *const u8, size: u32) -> bool;
-        fn coffee_recover_hash_end(digest: &mut [u8; 32]) -> bool;
-        safe fn coffee_recover_hash_free();
         safe fn coffee_recovery_yield_image();
     }
 
@@ -75,9 +71,10 @@ pub(in crate::ota) mod io {
         report: &mut crate::ota::report::Report,
         record: &mut Authority,
         scratch: &mut [u8; 16384],
+        context: &mut crate::ota::digest_adapter::Context,
         main: &mut crate::ota::partition_adapter::Main,
     ) -> Outcome {
-        let mut recovery = Recovery::new(report, scratch, main, record.generation());
+        let mut recovery = Recovery::new(report, scratch, context, main, record.generation());
         recover::restore(&mut recovery, record)
     }
     #[cfg(not(target_arch = "xtensa"))]
@@ -92,6 +89,7 @@ pub(in crate::ota) mod io {
             &mut crate::ota::report::Report::new(None),
             record,
             scratch,
+            &mut crate::ota::digest_adapter::Context::new(),
             &mut unsafe { crate::ota::partition_adapter::Main::fixture(partition, capacity) },
         )
     }
@@ -124,26 +122,6 @@ pub(in crate::ota) mod io {
             unsafe {
                 coffee_recover_close(self.0);
             }
-        }
-    }
-
-    pub(in crate::ota::usb) struct Hash(());
-    impl Hash {
-        pub(in crate::ota::usb) fn start() -> Option<Self> {
-            let guard = Self(());
-            coffee_recover_hash_start().then_some(guard)
-        }
-        pub(in crate::ota::usb) fn update(&mut self, bytes: &[u8]) -> bool {
-            unsafe { coffee_recover_hash_update(bytes.as_ptr(), bytes.len() as u32) }
-        }
-        pub(in crate::ota::usb) fn finish(self) -> Option<[u8; 32]> {
-            let mut out = [0; 32];
-            unsafe { coffee_recover_hash_end(&mut out) }.then_some(out)
-        }
-    }
-    impl Drop for Hash {
-        fn drop(&mut self) {
-            coffee_recover_hash_free()
         }
     }
 }

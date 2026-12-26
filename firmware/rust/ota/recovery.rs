@@ -44,6 +44,7 @@ fn start(memory: &mut Memory, entry: u64, boot: io::Boot) -> Result<(), Failure>
                 &mut memory.report,
                 &mut memory.authority,
                 memory.block.initialized(),
+                memory.work.digest(),
                 &mut main,
             ) {
                 Outcome::Error => {

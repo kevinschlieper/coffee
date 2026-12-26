@@ -12,6 +12,7 @@ const _: () = {
 pub(super) struct Recovery<'a> {
     report: &'a mut crate::ota::report::Report,
     block: &'a mut [u8; 16384],
+    context: &'a mut crate::ota::digest_adapter::Context,
     main: &'a mut crate::ota::partition_adapter::Main,
     generation: u32,
 }
@@ -20,12 +21,14 @@ impl<'a> Recovery<'a> {
     pub(super) fn new(
         report: &'a mut crate::ota::report::Report,
         block: &'a mut [u8; 16384],
+        context: &'a mut crate::ota::digest_adapter::Context,
         main: &'a mut crate::ota::partition_adapter::Main,
         generation: u32,
     ) -> Self {
         Self {
             report,
             block,
+            context,
             main,
             generation,
         }
@@ -46,7 +49,7 @@ impl<'a> Recovery<'a> {
         if !erased {
             return false;
         }
-        let Some(mut hash) = io::Hash::start() else {
+        let Some(mut hash) = self.context.start() else {
             return false;
         };
         let mut offset = 0;

@@ -1,7 +1,5 @@
-// Synchronous recovery drivers. The sole caller is app_main. The file
-// and digest lifetimes belong to the Rust transfer, including on failure.
-static mbedtls_sha256_context recovery_hash;
-
+// Synchronous recovery drivers. app_main lends the partition for a single
+// call. The file lifetime belongs to the Rust transfer, including on failure.
 uint64_t coffee_recover_clock(void) { return (uint64_t)esp_timer_get_time(); }
 
 uint32_t coffee_recover_stat(uint8_t slot) {
@@ -30,15 +28,3 @@ bool coffee_recover_write(const esp_partition_t *partition, uint32_t offset,
 bool coffee_recover_select(const esp_partition_t *partition) {
     return select_main(partition);
 }
-
-bool coffee_recover_hash_start(void) {
-    mbedtls_sha256_init(&recovery_hash);
-    return mbedtls_sha256_starts(&recovery_hash, 0) == 0;
-}
-bool coffee_recover_hash_update(const uint8_t *bytes, uint32_t count) {
-    return mbedtls_sha256_update(&recovery_hash, bytes, count) == 0;
-}
-bool coffee_recover_hash_end(uint8_t *digest) {
-    return mbedtls_sha256_finish(&recovery_hash, digest) == 0;
-}
-void coffee_recover_hash_free(void) { mbedtls_sha256_free(&recovery_hash); }

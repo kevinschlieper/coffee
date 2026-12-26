@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <new>
 #include <vector>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -39,6 +40,8 @@ static coffee_usb_ota_poc_record_t durable;
 static uint64_t s_clock_us = 100;
 static uint32_t s_erase_calls = 0;
 static uint32_t s_read_calls = 0;
+static mbedtls_sha256_context *s_live_hash;
+static bool reject_hash_start;
 static uint32_t s_hash_calls = 0;
 static uint32_t s_write_calls = 0;
 static uint32_t s_yield_calls = 0;
@@ -123,12 +126,12 @@ static esp_err_t esp_partition_write(const esp_partition_t *partition,
 }
 
 static void mbedtls_sha256_init(mbedtls_sha256_context *context) {
-    context->bytes.clear();
-    context->active = false;
+    assert(!s_live_hash);
+    s_live_hash = new (context) mbedtls_sha256_context{};
 }
 
 static int mbedtls_sha256_starts(mbedtls_sha256_context *context, int is384) {
-    if (is384) return -1;
+    if (is384 || reject_hash_start) return -1;
     context->bytes.clear();
     context->active = true;
     return 0;
@@ -161,9 +164,12 @@ static int mbedtls_sha256_finish(mbedtls_sha256_context *context,
 }
 
 static void mbedtls_sha256_free(mbedtls_sha256_context *context) {
-    context->bytes.clear();
-    context->active = false;
+    assert(s_live_hash == context);
+    context->~mbedtls_sha256_context();
+    s_live_hash = nullptr;
 }
+
+#include "coffee_image_digest.inc.h"
 
 extern "C" bool commit_authority(const coffee_usb_ota_poc_record_t *record) {
     assert(coffee_usb_ota_poc_record_valid(record));
@@ -216,7 +222,7 @@ static void make_identity(coffee_usb_ota_poc_slot_t *identity, size_t size) {
 
 static void reset_witness() {
     memset(s_flash, 0, sizeof(s_flash));
-    reject_close = reject_erase = reject_selection = false;
+    reject_hash_start = reject_close = reject_erase = reject_selection = false;
     selected = persists = 0;
     memset(&s_saved_profile, 0, sizeof(s_saved_profile));
     s_clock_us = 100;
@@ -241,7 +247,7 @@ int main() {
     auto copy = [&](uint32_t capacity = sizeof(s_flash)) {
         auto boot = good;
         const auto result = coffee_recover_slots(&boot, s_image_scratch, capacity, &s_partition);
-        assert(!recovery_hash.active && !persists);
+        assert(!s_live_hash && !persists);
         return result == COFFEE_USB_OTA_POC_RECOVERY_REBOOT_RESTORED;
     };
 
@@ -291,6 +297,10 @@ int main() {
     assert(s_erase_calls == 1 && s_read_calls == 2 && s_write_calls == 1);
     assert(s_profile_write_calls == 1 && s_saved_profile.valid == 1);
     assert(s_saved_profile.bytes_read < size);
+
+    reset_witness();
+    reject_hash_start = true;
+    assert(!copy() && !s_read_calls && !s_write_calls && !selected);
 
     reset_witness();
     s_fail_hash_call = 2;

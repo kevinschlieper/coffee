@@ -834,7 +834,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                         target = {
                             "slot_read": "coffee_recover_read",
                             "slot_flash": "coffee_recover_write",
-                            "slot_hash": "coffee_recover_hash_end",
+                            "slot_hash": "coffee_image_hash_end",
                             "confirm": "coffee_boot_confirm",
                             "flush": "coffee_boot_flush",
                             "save": "coffee_boot_save",

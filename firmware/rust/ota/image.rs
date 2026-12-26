@@ -3,8 +3,9 @@
 //! Both the release marker and the checksum can straddle read boundaries.
 #![forbid(unsafe_code)]
 use super::{
+    digest_adapter::{Context, Hash},
     identity::Scanner,
-    image_adapter::{self as io, Context, File, Hash, Path},
+    image_adapter::{self as io, File, Path},
     record::Id,
     usb::hex,
 };
