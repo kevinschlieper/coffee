@@ -2,6 +2,7 @@
 //! the retained signature. A failed mailbox read cannot wake a blank panel.
 mod buffers;
 mod orientation;
+use super::timing::{Display, Draw, Plan, Reason};
 use super::*;
 use crate::{Context, startup::worker as checkpoint};
 use calendar::{Schedule, allows_sleep};
@@ -253,7 +254,7 @@ impl Owner {
     // Keep their scratch out of the frame retained across the OTA read.
     #[inline(never)]
     fn power(&mut self, panel: &mut Panel<'_>) -> Option<Plan> {
-        let mut plan = coffee_display_plan(&mut self.display, &panel.turn.input);
+        let mut plan = self.display.plan(&panel.turn.input);
         if plan.reason == Reason::Idle {
             let sleep = settings::sleep();
             if sleep.enabled && sleep.scheduled {
@@ -283,7 +284,7 @@ impl Owner {
             panel.sound(&mut self.speaker)?;
         }
         if panel.orient()? {
-            coffee_display_applied(&mut self.display, ROTATED, 0, false);
+            self.display.rotated();
             return Some(());
         }
         presentation_adapter::inputs(&mut panel.turn.input);
@@ -316,7 +317,7 @@ impl Owner {
         if plan.draw == Draw::Overlay {
             let installing = buffers.update()?.paint(panel.surface()?, overlay?);
             presented = Some(panel.present()?);
-            coffee_display_applied(&mut self.display, OVERLAY, 0, false);
+            self.display.overlay_presented();
             if installing {
                 buffers.update()?.presented();
             }
@@ -327,8 +328,7 @@ impl Owner {
             let signature = buffers.render(None, panel.turn.input.stale)?;
             let unchanged = plan.draw != Draw::Redraw && self.signature == signature;
             if !unchanged {
-                panel.turn.input.stale =
-                    locked(|state| coffee_display_ui_stale(state.ui.available));
+                panel.turn.input.stale = locked(|state| state.ui.stale());
                 let stale = panel.turn.input.stale;
                 buffers.render(Some(panel.surface()?), stale)?;
             }
@@ -340,12 +340,8 @@ impl Owner {
                 Some(panel.present()?)
             };
             self.signature = signature;
-            coffee_display_applied(
-                &mut self.display,
-                LAYOUT,
-                generation,
-                panel.turn.input.stale,
-            );
+            self.display
+                .layout_applied(generation, panel.turn.input.stale);
         }
         if let Some((rendered, finished)) = presented {
             if locked(|state| state.finish(rendered, finished)) {

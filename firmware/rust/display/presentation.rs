@@ -1,8 +1,8 @@
 //! Display task accounting. The profile is cumulative across VM restarts.
 //! All counters preserve the wire format's unsigned wrap semantics.
 #![forbid(unsafe_code)]
-use super::{Input, Reason};
-use crate::snapshots::{DataPlaneStatus as Status, DisplayProfile, copy_text};
+use super::Input;
+use crate::snapshots::{DataPlaneStatus as Status, DisplayProfile};
 
 pub(super) struct Metrics {
     pub profile: DisplayProfile,
@@ -61,7 +61,10 @@ impl Metrics {
     }
 }
 
-pub(super) fn plan(s: &mut Counters, reason: Reason, manual: bool) {
+#[cfg(any(target_arch = "xtensa", feature = "screen-host"))]
+pub(super) fn plan(s: &mut Counters, reason: super::timing::Reason, manual: bool) {
+    use super::timing::Reason;
+    use crate::snapshots::copy_text;
     let label: &[u8] = match reason {
         Reason::Uart => b"uart",
         Reason::Manual => b"manual",
@@ -144,7 +147,7 @@ impl Metrics {
     pub fn snapshot(&self, out: &mut Status) {
         out.display_ui_storage_available = self.ui.storage.into();
         out.display_ui_available = self.ui.available.into();
-        out.display_ui_stale = super::coffee_display_ui_stale(self.ui.available).into();
+        out.display_ui_stale = self.ui.stale().into();
         out.display_ui_generation = self.ui.generation;
         out.display_ui_command_count = self.ui.count;
         out.display_ui_last_publish_us = self.ui.published;
@@ -178,6 +181,12 @@ pub(super) struct Ui {
 }
 
 impl Ui {
+    // A retained layout remains installed across a client restart.
+    // Publication age is diagnostic until replacement or geometry reset.
+    pub fn stale(&self) -> bool {
+        !self.available
+    }
+
     pub fn inputs(&self, input: &mut Input, now: u64, uart: u64, wake: Option<u64>) {
         *input = Input {
             now,
@@ -186,7 +195,7 @@ impl Ui {
             generation: self.generation,
             idle_ms: 30_000,
             awake: input.awake,
-            stale: super::coffee_display_ui_stale(self.available),
+            stale: self.stale(),
             button: false,
             overlay: false,
         };

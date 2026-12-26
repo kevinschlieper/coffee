@@ -23,8 +23,6 @@ struct ScheduleClock {
 #endif
 
 #ifndef ESP_PLATFORM
-enum class PowerReason : uint8_t { Idle, Uart, Manual, Ota, Restoring, KeptAwake };
-
 struct Input {
     uint64_t now, uart, requested_until;
     uint32_t generation, idle_ms;
@@ -61,26 +59,7 @@ extern "C" void coffee_display_task(void *);
 struct Driver {
     void *(*service)(void *, Exchange *);
 };
-extern "C" bool coffee_display_ui_stale(bool available);
 extern "C" bool coffee_test_rotation(void *, const Driver *);
-class DisplayOwner {
-    [[maybe_unused]] alignas(8) uint64_t storage[2] = {};
-public:
-    DisplayOwner() = default;
-    DisplayOwner(const DisplayOwner &) = delete;
-    DisplayOwner &operator=(const DisplayOwner &) = delete;
-};
-
-enum class Draw : uint8_t { IfChanged, CompareSignature, Redraw, Overlay };
-struct Plan {
-    PowerReason reason;
-    Draw draw;
-    bool manual;
-};
-enum class Event : uint8_t { Layout, Overlay, Rotated };
-extern "C" Plan coffee_display_plan(DisplayOwner *, const Input *);
-extern "C" void coffee_display_applied(DisplayOwner *, Event, uint32_t generation, bool stale);
-
 #endif
 
 }  // namespace coffee_display_timing

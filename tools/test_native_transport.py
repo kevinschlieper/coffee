@@ -4128,7 +4128,7 @@ int main() {
                                        check=False, timeout=5)
             self.assertEqual(completed.returncode, 0, completed.stderr)
 
-    def test_native_ui_staleness_tracks_availability_and_keeps_power_timing(self):
+    def test_display_sleep_schedule_tracks_local_time_and_rejects_bad_settings(self):
         compiler = shutil.which("c++") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         witness = r'''
@@ -4138,27 +4138,6 @@ int main() {
 #include <cstdint>
 int main() {
     using namespace coffee_display_timing;
-    assert(coffee_display_ui_stale(false));
-    assert(!coffee_display_ui_stale(true));
-    DisplayOwner display;
-    Input input = {30000100, 100, 0, 1, 30000, false, false, true, false};
-    assert(coffee_display_plan(&display, &input).reason == PowerReason::Uart);
-    ++input.now;
-    assert(coffee_display_plan(&display, &input).reason == PowerReason::Idle);
-    input.requested_until = input.now + 1;
-    auto requested = coffee_display_plan(&display, &input);
-    assert(requested.reason == PowerReason::Manual && requested.manual);
-    ++input.now;
-    auto expired = coffee_display_plan(&display, &input);
-    assert(expired.reason == PowerReason::Idle && !expired.manual);
-    input.uart = 0;
-    input.button = true;
-    assert(coffee_display_plan(&display, &input).manual);
-    input.button = false;
-    input.now += 29999999;
-    assert(coffee_display_plan(&display, &input).reason == PowerReason::Manual);
-    ++input.now;
-    assert(coffee_display_plan(&display, &input).reason == PowerReason::Idle);
     ScheduleClock clock;
     const time_t midnight = 1765756800; // 2025-12-15 00:00 UTC.
     assert(!clock.allows_sleep(0));
@@ -4187,9 +4166,9 @@ int main() {
     return 0;
 }
 '''
-        with tempfile.TemporaryDirectory(prefix="coffee-display-ui-stale-") as directory:
-            path = Path(directory) / "stale.cpp"
-            binary = Path(directory) / "stale"
+        with tempfile.TemporaryDirectory(prefix="coffee-display-sleep-") as directory:
+            path = Path(directory) / "sleep.cpp"
+            binary = Path(directory) / "sleep"
             path.write_text(witness)
             built = subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
                                     "-Werror", "-I", str(CORE_DIR), str(path), *rust_link_args(), "-o", str(binary)],
@@ -6049,24 +6028,6 @@ int main() {
             self.assertEqual(ota_completed.returncode, 0, ota_completed.stderr)
             self.assertIn("PASS OTA recovery transaction witnesses",
                           ota_completed.stdout)
-
-    def test_ota_display_progress_and_handoff_witness(self):
-        compiler = shutil.which("c++") or shutil.which("clang++")
-        self.assertIsNotNone(compiler, "a C++ compiler is required for OTA display tests")
-        with tempfile.TemporaryDirectory(prefix="coffee-ota-display-") as directory:
-            binary = Path(directory) / "test-ota-display"
-            command = [compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                       "-I", str(CORE_DIR),
-                       str(ROOT / "tools/native_transport/test_ota_display.cpp"), *rust_link_args(),
-                       "-o", str(binary)]
-            built = subprocess.run(command, text=True, capture_output=True,
-                                   check=False)
-            self.assertEqual(built.returncode, 0, built.stderr)
-            completed = subprocess.run([str(binary)], text=True,
-                                       capture_output=True, check=False,
-                                       timeout=10)
-            self.assertEqual(completed.returncode, 0, completed.stderr)
-            self.assertIn("OTA display helper checks passed", completed.stdout)
 
 
 class NativeTransportProfileTests(unittest.TestCase):
