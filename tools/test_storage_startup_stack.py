@@ -132,7 +132,7 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
     def test_update_storage_paths_include_candidate_reuse_and_keep_stack_reserve(self):
         frames = dict.fromkeys(rust_stack.SLOT_DRIVERS, 32)
         frames.update(coffee_receive_execute=464, coffee_slot_read=64,
-                      coffee_slot_hash_update=48, coffee_stage_read=80)
+                      coffee_image_hash_update=48, coffee_stage_read=80)
         depths = _update_storage_depths(144, frames)
         self.assertEqual(depths, {"update worker": 3760})
         self.assertLessEqual(max(depths.values()), 8192 - 2048)

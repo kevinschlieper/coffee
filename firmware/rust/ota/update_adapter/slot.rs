@@ -5,6 +5,7 @@ use super::Loan;
 pub(in crate::ota) use super::queue::{clock, locked, publish_job};
 use crate::ota::usb::nvs;
 use crate::ota::{
+    digest_adapter::{Context, Digest},
     journal::Journal,
     record::Id,
     record_adapter::embedded,
@@ -28,10 +29,6 @@ unsafe extern "C" {
     fn coffee_slot_write(file: Handle, data: *const u8, len: u32) -> bool;
     fn coffee_slot_close(file: Handle) -> bool;
     fn coffee_slot_sync(file: Handle) -> bool;
-    fn coffee_slot_hash_begin() -> bool;
-    fn coffee_slot_hash_update(data: *const u8, len: u32) -> bool;
-    fn coffee_slot_hash_end(out: &mut [u8; 32]) -> bool;
-    fn coffee_slot_hash_free();
     fn coffee_slot_main(state: &mut u8) -> Option<Handle>;
     safe fn coffee_slot_health() -> u64;
     safe fn coffee_slot_mark_valid() -> bool;
@@ -138,27 +135,48 @@ impl Block {
     pub(in crate::ota) fn dma() -> Option<Self> {
         unsafe { coffee_stage_dma(DMA) }.map(|handle| Self(handle, DMA))
     }
-    pub(in crate::ota) fn receive() -> Option<Self> {
-        Self::allocate(BLOCK)
-    }
-    pub(in crate::ota) fn loan(&self) -> Loan {
-        Loan(self.0)
-    }
     pub(in crate::ota) fn allocate(bytes: u32) -> Option<Self> {
         unsafe { coffee_slot_alloc(bytes) }.map(|handle| Self(handle, bytes))
     }
-    pub(in crate::ota) fn copy(&mut self, bytes: &[u8]) {
-        if bytes.len() <= self.1 as usize {
-            // The held socket block and the slot allocation are distinct.
-            unsafe {
-                ptr::copy_nonoverlapping(bytes.as_ptr(), self.0.as_ptr(), bytes.len());
-            }
+    pub(in crate::ota) fn copy(&mut self, bytes: &[u8]) -> Option<&[u8]> {
+        if bytes.len() > self.1 as usize {
+            return None;
+        }
+        // The socket block and the owned allocation are disjoint.
+        unsafe {
+            ptr::copy_nonoverlapping(bytes.as_ptr(), self.0.as_ptr(), bytes.len());
+            Some(core::slice::from_raw_parts(self.0.as_ptr(), bytes.len()))
         }
     }
 }
 impl Drop for Block {
     fn drop(&mut self) {
         unsafe { coffee_slot_free(self.0) }
+    }
+}
+
+// This is the only allocation lent to the external USB producer. Initialize
+// once at admission so an acknowledged prefix always consists of valid bytes.
+// DMA and flash scratch instead expose just the initialized result of a read.
+pub(in crate::ota) struct UploadBlock(Block);
+impl UploadBlock {
+    pub(in crate::ota) fn receive() -> Option<Self> {
+        let block = Block::allocate(BLOCK)?;
+        unsafe { block.0.as_ptr().write_bytes(0, BLOCK as usize) }
+        Some(Self(block))
+    }
+    pub(in crate::ota) fn loan(&self) -> Loan {
+        Loan(self.0.0)
+    }
+    pub(in crate::ota) fn copy(&mut self, bytes: &[u8]) -> bool {
+        self.0.copy(bytes).is_some()
+    }
+    pub(in crate::ota) fn prefix(&self, len: u32) -> Option<&[u8]> {
+        // After the queue handoff, the producer cannot refill the loan
+        // until this write has published its receipt.
+        let block = &self.0;
+        (len <= block.1)
+            .then(|| unsafe { core::slice::from_raw_parts(block.0.as_ptr(), len as usize) })
     }
 }
 
@@ -186,9 +204,6 @@ impl File {
     pub(in crate::ota) fn unbuffered(&mut self) -> bool {
         unsafe { coffee_slot_unbuffered(self.0) }
     }
-    pub(in crate::ota) fn write(&mut self, block: &Block, len: u32) -> bool {
-        len <= block.1 && unsafe { coffee_slot_write(self.0, block.0.as_ptr(), len) }
-    }
     pub(in crate::ota) fn sync(&mut self) -> bool {
         unsafe { coffee_slot_sync(self.0) }
     }
@@ -205,28 +220,7 @@ impl Drop for File {
     }
 }
 
-pub(in crate::ota) struct Hash(());
-impl Hash {
-    pub(in crate::ota) fn update_bytes(&mut self, data: &[u8]) -> bool {
-        unsafe { coffee_slot_hash_update(data.as_ptr(), data.len() as u32) }
-    }
-    pub(in crate::ota) fn begin() -> Option<Self> {
-        let guard = Self(());
-        unsafe { coffee_slot_hash_begin() }.then_some(guard)
-    }
-    pub(in crate::ota) fn update(&mut self, block: &Block, len: u32) -> bool {
-        len <= block.1 && unsafe { coffee_slot_hash_update(block.0.as_ptr(), len) }
-    }
-    pub(in crate::ota) fn finish(self) -> Option<[u8; 32]> {
-        let mut digest = [0; 32];
-        unsafe { coffee_slot_hash_end(&mut digest) }.then_some(digest)
-    }
-}
-impl Drop for Hash {
-    fn drop(&mut self) {
-        unsafe { coffee_slot_hash_free() }
-    }
-}
+pub(in crate::ota) type Hash = Digest<Context>;
 
 pub(in crate::ota) struct Body(());
 impl Body {
@@ -348,8 +342,17 @@ impl Main {
         }
         Self::running()
     }
-    pub(in crate::ota) fn read(&self, data: &mut Block, offset: u32, len: u32) -> bool {
-        len <= data.1 && unsafe { coffee_slot_read(self.0, offset, data.0, len) }
+    pub(in crate::ota) fn read<'a>(
+        &self,
+        data: &'a mut Block,
+        offset: u32,
+        len: u32,
+    ) -> Option<&'a [u8]> {
+        if len > data.1 || !unsafe { coffee_slot_read(self.0, offset, data.0, len) } {
+            return None;
+        }
+        // The driver initialized exactly len bytes on success.
+        Some(unsafe { core::slice::from_raw_parts(data.0.as_ptr(), len as usize) })
     }
 }
 pub(in crate::ota) fn identity() -> Option<&'static Id> {

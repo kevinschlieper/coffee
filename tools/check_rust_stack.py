@@ -92,13 +92,12 @@ TASK_STACK = {"coffee_brew_task": 4096, "coffee_telemetry_task": 4096,
 JOURNAL_READ = {"coffee_journal_open", "coffee_journal_read", "coffee_journal_tail",
                 "coffee_journal_close"}
 JOURNAL_WRITE = {"coffee_journal_write", "coffee_journal_flush", "coffee_journal_sync"}
-SLOT_DRIVERS = JOURNAL_READ | JOURNAL_WRITE | {
+IMAGE_HASH = {"coffee_image_hash_" + operation for operation in ("start", "update", "end", "free")}
+SLOT_DRIVERS = JOURNAL_READ | JOURNAL_WRITE | IMAGE_HASH | {
     "coffee_queue_take",
     "coffee_slot_lock", "coffee_slot_clock", "coffee_slot_free",
     "coffee_slot_remove", "coffee_slot_open", "coffee_slot_unbuffered",
     "coffee_slot_write", "coffee_slot_sync", "coffee_slot_close",
-    "coffee_slot_hash_begin", "coffee_slot_hash_update", "coffee_slot_hash_end",
-    "coffee_slot_hash_free",
     "coffee_slot_main", "coffee_slot_release_id",
     "coffee_slot_alloc", "coffee_stage_directory", "coffee_stage_size",
     "coffee_stage_reader", "coffee_stage_read", "coffee_stage_open", "coffee_stage_discard",
@@ -284,7 +283,6 @@ OTA_COMMON = {"coffee_usb_ota_poc_record_valid", "coffee_ota_record_crc32",
 # Direct calls from the single recovery owner. The recovery graph
 # must expand every one down to ROM or a checked leaf. No allowance.
 REPORT_DRIVERS = {"coffee_boot_save", "coffee_boot_warning", "coffee_recover_phase"}
-IMAGE_HASH = {"coffee_image_hash_" + operation for operation in ("start", "update", "end", "free")}
 SLOT_RECOVERY_DRIVERS = REPORT_DRIVERS | IMAGE_HASH | {"coffee_recover_" + operation for operation in (
     "clock", "stat", "open", "read", "close", "erase", "write",
     "select",

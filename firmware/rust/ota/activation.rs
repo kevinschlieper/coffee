@@ -155,9 +155,9 @@ fn copy(main: &Main, file: &mut File, bytes: u32, idle: u64, out: &mut Id) -> Re
             return Err(INTERRUPTED);
         }
         let count = (bytes - offset).min(buffer.capacity());
-        if !main.read(&mut buffer, offset, count)
-            || !file.write(&buffer, count)
-            || !hash.update(&buffer, count)
+        if !main
+            .read(&mut buffer, offset, count)
+            .is_some_and(|chunk| file.write_bytes(chunk) && hash.update(chunk))
         {
             return Err(c"main-to-SD backup copy failed");
         }

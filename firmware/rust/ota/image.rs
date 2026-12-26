@@ -3,7 +3,7 @@
 //! Both the release marker and the checksum can straddle read boundaries.
 #![forbid(unsafe_code)]
 use super::{
-    digest_adapter::{Context, Hash},
+    digest_adapter::{Context, Digest},
     identity::Scanner,
     image_adapter::{self as io, File, Path},
     record::Id,
@@ -31,8 +31,8 @@ impl Checks {
 }
 
 struct Integrity<'a> {
-    record: Hash<'a>,
-    appended: Option<Hash<'a>>,
+    record: Digest<&'a mut Context>,
+    appended: Option<Digest<&'a mut Context>>,
     scanner: &'a mut Scanner,
 }
 impl Integrity<'_> {

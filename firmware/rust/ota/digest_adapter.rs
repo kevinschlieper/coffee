@@ -1,6 +1,7 @@
-//! Every digest borrows one aligned SDK context through cleanup, including
-//! a failed start. Nothing retains an input slice or a pointer to the digest.
-use core::mem::MaybeUninit;
+//! Recovery lends preallocated contexts. The storage writer owns its
+//! context across turns. The pinned SDK stores its state by value and
+//! no driver retains the context address or input slices between calls.
+use core::{borrow::BorrowMut, mem::MaybeUninit};
 
 unsafe extern "C" {
     fn coffee_image_hash_start(ctx: &mut Context) -> bool;
@@ -15,23 +16,41 @@ impl Context {
     pub(super) const fn new() -> Self {
         Self([MaybeUninit::uninit(); 120])
     }
-    pub(super) fn start(&mut self) -> Option<Hash<'_>> {
-        let ok = unsafe { coffee_image_hash_start(self) };
-        ok.then_some(Hash(self))
+    #[cfg(any(
+        target_arch = "xtensa",
+        feature = "image-host",
+        feature = "recovery-host"
+    ))]
+    pub(super) fn start(&mut self) -> Option<Digest<&mut Self>> {
+        Digest::initialized(self)
     }
 }
-pub(super) struct Hash<'a>(&'a mut Context);
-impl Hash<'_> {
+pub(super) struct Digest<T: BorrowMut<Context>>(T);
+#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
+impl Digest<Context> {
+    pub(super) fn begin() -> Option<Self> {
+        Self::initialized(Context::new())
+    }
+}
+impl<T: BorrowMut<Context>> Digest<T> {
+    // Only the two constructors above can create a digest. Both guarantee
+    // that every borrow returns the very same initialized SDK state.
+    fn initialized(mut context: T) -> Option<Self> {
+        // Even a failed start initializes the SDK context. then_some
+        // drops the guard on failure so it is freed exactly once.
+        let ok = unsafe { coffee_image_hash_start(context.borrow_mut()) };
+        ok.then_some(Self(context))
+    }
     pub(super) fn update(&mut self, data: &[u8]) -> bool {
-        unsafe { coffee_image_hash_update(self.0, data.as_ptr(), data.len()) }
+        unsafe { coffee_image_hash_update(self.0.borrow_mut(), data.as_ptr(), data.len()) }
     }
-    pub(super) fn finish(self) -> Option<[u8; 32]> {
+    pub(super) fn finish(mut self) -> Option<[u8; 32]> {
         let mut digest = [0; 32];
-        unsafe { coffee_image_hash_end(self.0, &mut digest) }.then_some(digest)
+        unsafe { coffee_image_hash_end(self.0.borrow_mut(), &mut digest) }.then_some(digest)
     }
 }
-impl Drop for Hash<'_> {
+impl<T: BorrowMut<Context>> Drop for Digest<T> {
     fn drop(&mut self) {
-        unsafe { coffee_image_hash_free(self.0) }
+        unsafe { coffee_image_hash_free(self.0.borrow_mut()) }
     }
 }

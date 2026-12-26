@@ -42,22 +42,7 @@ extern "C" bool coffee_slot_write(FILE *file, const uint8_t *data, uint32_t leng
 extern "C" bool coffee_slot_sync(FILE *file) { return sync_file(file); }
 extern "C" bool coffee_slot_close(FILE *file) { return fclose(file) == 0; }
 
-extern "C" bool coffee_slot_hash_begin() {
-    mbedtls_sha256_init(&s_usb_ota_poc_receive_hash);
-    return mbedtls_sha256_starts(&s_usb_ota_poc_receive_hash, 0) == 0;
-}
-
-extern "C" bool coffee_slot_hash_update(const uint8_t *data, uint32_t length) {
-    return mbedtls_sha256_update(&s_usb_ota_poc_receive_hash, data, length) == 0;
-}
-
-extern "C" bool coffee_slot_hash_end(uint8_t *digest) {
-    return mbedtls_sha256_finish(&s_usb_ota_poc_receive_hash, digest) == 0;
-}
-
-extern "C" void coffee_slot_hash_free() {
-    mbedtls_sha256_free(&s_usb_ota_poc_receive_hash);
-}
+#include "coffee_image_digest.inc.h"
 
 extern "C" const esp_partition_t *coffee_slot_main(uint8_t *code) {
     const auto *running = esp_ota_get_running_partition();

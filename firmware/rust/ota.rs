@@ -11,6 +11,7 @@ mod board_adapter;
 #[cfg(any(
     feature = "image-host",
     feature = "recovery-host",
+    feature = "update-host",
     target_arch = "xtensa"
 ))]
 mod digest_adapter;

@@ -988,7 +988,7 @@ def verify(rust):
                "coffee_ota_untracked_boot_decision",
                "coffee::ota::media::load", "<coffee::ota::media::Active>::commit"}
     if (not journal | {"coffee_slot_mark_valid", "coffee_stage_metrics", "<coffee::ota::media::Diagnostic>::describe"} <= healthy
-            or healthy & {"coffee_stage_reader", "coffee_slot_hash_begin", "coffee_slot_read"}):
+            or healthy & {"coffee_stage_reader", "coffee_image_hash_start", "coffee_slot_read"}):
         raise ValueError("unverified confirmation path")
     preparation = effects("coffee::ota::activation::activate")
     if not journal | {"coffee_stage_verify", "coffee_slot_read", "coffee_slot_write",

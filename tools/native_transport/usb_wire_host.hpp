@@ -45,8 +45,8 @@ static uint32_t wire_write(std::string &out, const uint8_t *bytes, uint32_t leng
     assert(!s_lock && !s_free_calls && length);
     // Inspect the storage result when the first byte of each event leaves.
     if (out.empty() || out.back() == '\n') {
-        assert(s_usb_ota_poc_receive_hash.bytes.size() == wire.cursor);
-        assert(!wire.cursor || !memcmp(wire.image.data(), s_usb_ota_poc_receive_hash.bytes.data(),
+        assert(hash_input.size() == wire.cursor);
+        assert(!wire.cursor || !memcmp(wire.image.data(), hash_input.data(),
                        wire.cursor));
     }
     const auto count = std::min<uint32_t>(length, 7);

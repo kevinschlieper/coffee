@@ -7,7 +7,7 @@ use crate::ota::{
     staging::Stage,
     update,
     update::{RECEIVE_ABORT, RECEIVE_BEGIN, RECEIVE_FINISH, RECEIVE_STREAM, RECEIVE_WRITE},
-    update_adapter::slot::{self as io, Block, File, Hash, Storage, clock, locked},
+    update_adapter::slot::{self as io, File, Hash, Storage, UploadBlock, clock, locked},
 };
 use crate::snapshots::UpdateRequest as Request;
 use core::ffi::CStr;
@@ -15,8 +15,8 @@ use core::ffi::CStr;
 pub(in crate::ota) type Result<T = ()> = core::result::Result<T, &'static CStr>;
 
 pub(in crate::ota) struct Worker(Active);
-// The two file formats share a single platform hash context. The worker
-// cannot hold a writable SD file and a slot writer at the same time.
+// Only the active writer owns a digest. The worker cannot hold a
+// writable SD file and a slot writer at the same time.
 enum Active {
     Idle,
     Slot(Writer),
@@ -27,7 +27,7 @@ struct Writer {
     target: u8,
     file: File,
     hash: Hash,
-    block: Block,
+    block: UploadBlock,
     _storage: Storage,
 }
 
@@ -227,7 +227,7 @@ impl Writer {
         // failed partition lookup or allocation cannot modify either slot.
         io::Main::confirmed(&next.slots[next.good_index()].release)
             .ok_or(c"USB POC running release is not confirmed")?;
-        let block = Block::receive().ok_or(c"USB POC receive buffer unavailable")?;
+        let block = UploadBlock::receive().ok_or(c"USB POC receive buffer unavailable")?;
         let storage = Storage::reserve().ok_or(c"SD writer or legacy OTA is active")?;
         let upload = next
             .begin(
@@ -256,7 +256,7 @@ impl Writer {
         }
         res
     }
-    fn create(block: Block, storage: Storage, target: u8, lease: u32) -> Result<Self> {
+    fn create(block: UploadBlock, storage: Storage, target: u8, lease: u32) -> Result<Self> {
         let mut file = File::open(target).ok_or(c"cannot open alternate USB POC slot")?;
         if !file.unbuffered() {
             return Err(c"cannot configure USB POC slot writer");
@@ -278,9 +278,13 @@ impl Writer {
             return Err(c"stale or out-of-order USB POC block");
         }
         let started = clock();
-        let written = self.file.write(&self.block, len);
+        let bytes = self
+            .block
+            .prefix(len)
+            .ok_or(c"USB POC block write/hash failed")?;
+        let written = self.file.write_bytes(bytes);
         let after_write = clock();
-        let hashed = written && self.hash.update(&self.block, len);
+        let hashed = written && self.hash.update(bytes);
         let end = clock();
         locked(|s| {
             s.usb.wrote(
@@ -309,7 +313,10 @@ impl Writer {
         let mut result = Ok(());
         while let Some(bytes) = stream.next() {
             for part in bytes.chunks(super::receive::BLOCK as usize) {
-                self.block.copy(part);
+                if !self.block.copy(part) {
+                    result = Err(c"USB POC block write/hash failed");
+                    break;
+                }
                 result = self.write(req.offset + written, part.len() as u32);
                 if result.is_err() {
                     break;

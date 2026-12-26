@@ -173,9 +173,9 @@ mod storage {
         let mut next = YIELD_BYTES;
         while offset < req.size_bytes {
             let count = (req.size_bytes - offset).min(COPY_BYTES);
-            if !running.read(&mut block, offset, count)
-                || !file.write(&block, count)
-                || !hash.update(&block, count)
+            if !running
+                .read(&mut block, offset, count)
+                .is_some_and(|chunk| file.write_bytes(chunk) && hash.update(chunk))
             {
                 return Err(failure);
             }

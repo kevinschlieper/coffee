@@ -78,8 +78,9 @@ impl Stage {
         // available, write the borrowed PSRAM block directly.
         let ok = if let Some(block) = dma {
             data.chunks(io::DMA as usize).all(|part| {
-                block.copy(part);
-                self.file.write(block, part.len() as u32)
+                block
+                    .copy(part)
+                    .is_some_and(|chunk| self.file.write_bytes(chunk))
             })
         } else {
             self.file.write_bytes(data)
@@ -88,7 +89,7 @@ impl Stage {
             return Err(c"OTA stream SD write failed");
         }
         self.scanner.feed(data);
-        if !self.hash.update_bytes(data) {
+        if !self.hash.update(data) {
             return Err(c"OTA stream identity or SHA-256 update failed");
         }
         let elapsed = clock().wrapping_sub(start);

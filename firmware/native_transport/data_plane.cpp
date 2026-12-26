@@ -114,7 +114,6 @@ extern "C" void coffee_pump_notify(void *task) {
 
 // Bulk event records live in PSRAM; s_lock remains internal for synchronization.
 // Opaque crypto driver context for the storage worker.
-mbedtls_sha256_context s_usb_ota_poc_receive_hash = {};
 
 uint64_t now_us() {
     return static_cast<uint64_t>(esp_timer_get_time());

@@ -70,7 +70,7 @@ pub(super) fn digest(
         let bytes = file.read(&mut block)?;
         let count = bytes.len() as u32;
         if count != 0 {
-            if count > size - total || !hash.update_bytes(bytes) {
+            if count > size - total || !hash.update(bytes) {
                 return None;
             }
             if let Some(scanner) = scan.as_mut() {

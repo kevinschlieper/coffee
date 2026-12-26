@@ -41,10 +41,10 @@ static int ignore_remove(const char *path) {
 }
 #define remove ignore_remove
 
-struct mbedtls_sha256_context {
-    std::vector<uint8_t> bytes;
-    bool active;
-};
+// Like the pinned SDK context, the state is movable across queue turns.
+// Record bytes separately to inspect the exact acknowledged prefix.
+struct mbedtls_sha256_context { bool active; };
+static std::vector<uint8_t> hash_input;
 
 static const char kGoodSha[] =
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -60,7 +60,6 @@ static const uint8_t kImage[20] = {
 static uint8_t *client_block;
 static uint32_t client_lease, client_offset;
 static FILE *s_usb_ota_poc_receive_file = nullptr;
-static mbedtls_sha256_context s_usb_ota_poc_receive_hash = {};
 static int s_lock = 0;
 static bool refuse_send, delay_send, change_running_at_delivery;
 static OtaCommand deferred;
@@ -105,13 +104,13 @@ static size_t test_fwrite(const void *data, size_t size, size_t count,
 static void mbedtls_sha256_init(mbedtls_sha256_context *context) {
     assert(!s_lock && !hash_initialized);
     hash_initialized = true;
-    context->bytes.clear();
+    hash_input.clear();
     context->active = false;
 }
 
 static int mbedtls_sha256_starts(mbedtls_sha256_context *context, int is384) {
     if (is384 || fail_hash_start) return -1;
-    context->bytes.clear();
+    hash_input.clear();
     context->active = true;
     return 0;
 }
@@ -121,7 +120,7 @@ static int mbedtls_sha256_update(mbedtls_sha256_context *context,
     ++hash_calls;
     s_clock_us += 4;
     if (!context->active || s_fail_hash_update) return -1;
-    context->bytes.insert(context->bytes.end(), bytes, bytes + length);
+    hash_input.insert(hash_input.end(), bytes, bytes + length);
     return 0;
 }
 
@@ -136,7 +135,7 @@ static void fake_digest(const uint8_t *bytes, size_t length, uint8_t digest[32])
 static int mbedtls_sha256_finish(mbedtls_sha256_context *context,
                                  unsigned char digest[32]) {
     if (!context->active) return -1;
-    fake_digest(context->bytes.data(), context->bytes.size(), digest);
+    fake_digest(hash_input.data(), hash_input.size(), digest);
     context->active = false;
     return 0;
 }
@@ -144,7 +143,7 @@ static int mbedtls_sha256_finish(mbedtls_sha256_context *context,
 static void mbedtls_sha256_free(mbedtls_sha256_context *context) {
     assert(!s_lock && hash_initialized);
     hash_initialized = false;
-    context->bytes.clear();
+    hash_input.clear();
     context->active = false;
 }
 
@@ -162,7 +161,7 @@ extern "C" bool commit_authority(
     assert(!s_lock);
     if (record->state == COFFEE_USB_OTA_POC_READY) {
         assert(s_sync_calls && !s_usb_ota_poc_receive_file);
-        assert(!s_usb_ota_poc_receive_hash.active);
+        assert(!hash_initialized);
     }
     ++s_persist_calls;
     return !s_fail_persist && coffee_usb_ota_poc_record_valid(record);
@@ -1071,7 +1070,7 @@ int main() {
     assert(s_sync_calls == 1);
     assert(s_write_calls >= (large_body.size() +
         COFFEE_USB_OTA_POC_BLOCK_BYTES - 1) / COFFEE_USB_OTA_POC_BLOCK_BYTES);
-    assert(s_usb_ota_poc_receive_hash.bytes == large_body);
+    assert(hash_input == large_body);
     std::vector<uint8_t> stored_body(large_body.size());
     rewind(s_usb_ota_poc_receive_file);
     assert(fread(stored_body.data(), 1, stored_body.size(),
@@ -1103,7 +1102,7 @@ int main() {
     assert(stream_http_body(resume_sha, resume, large_body.size() - resume,
         nullptr, 0, large_body.data() + resume, large_body.size() - resume) != 0);
     assert(s_http_job_state == 2 && s_sync_calls == 2);
-    assert(s_usb_ota_poc_receive_hash.bytes == large_body);
+    assert(hash_input == large_body);
     stored_body.resize(large_body.size());
     rewind(s_usb_ota_poc_receive_file);
     assert(fread(stored_body.data(), 1, stored_body.size(),
