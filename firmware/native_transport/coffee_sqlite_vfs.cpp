@@ -34,8 +34,10 @@ struct CoffeeFile {
     int lock_level;
 };
 
+// Registered only by SQLite's OS hooks. The storage owner initializes
+// SQLite once per session and closes all connections before shutdown.
+// SQLite requires the descriptor address to outlive every open file.
 sqlite3_vfs s_vfs = {};
-bool s_registered = false;
 
 #ifdef COFFEE_SQLITE_VFS_TESTING
 int s_fail_sequence[2] = {};
@@ -509,8 +511,7 @@ int vfs_last_error(sqlite3_vfs *, int capacity, char *message) {
 
 }  // namespace
 
-extern "C" int coffee_sqlite_vfs_register(void) {
-    if (s_registered) return SQLITE_OK;
+extern "C" int sqlite3_os_init(void) {
     s_vfs.iVersion = 2;
     s_vfs.szOsFile = sizeof(CoffeeFile);
     s_vfs.mxPathname = kPathBytes - 1;
@@ -528,20 +529,11 @@ extern "C" int coffee_sqlite_vfs_register(void) {
     s_vfs.xCurrentTime = vfs_current_time;
     s_vfs.xGetLastError = vfs_last_error;
     s_vfs.xCurrentTimeInt64 = vfs_current_time_i64;
-    int result = sqlite3_vfs_register(&s_vfs, 1);
-    if (result == SQLITE_OK) s_registered = true;
-    return result;
-}
-
-extern "C" int sqlite3_os_init(void) {
-    return coffee_sqlite_vfs_register();
+    return sqlite3_vfs_register(&s_vfs, 1);
 }
 
 extern "C" int sqlite3_os_end(void) {
-    if (!s_registered) return SQLITE_OK;
-    int result = sqlite3_vfs_unregister(&s_vfs);
-    if (result == SQLITE_OK) s_registered = false;
-    return result;
+    return sqlite3_vfs_unregister(&s_vfs);
 }
 
 #ifdef COFFEE_SQLITE_VFS_TESTING

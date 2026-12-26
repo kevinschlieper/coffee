@@ -9,7 +9,6 @@
 extern "C" {
 #endif
 
-int coffee_sqlite_vfs_register(void);
 int coffee_sqlite_vfs_copy_last_error(char *destination, size_t capacity);
 
 #ifdef COFFEE_SQLITE_VFS_TESTING

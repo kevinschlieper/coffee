@@ -179,7 +179,7 @@ DIRECT_IMPORTS = PUMP_DRIVERS | {
     *SLOT_DRIVERS, *NVS_READ, *NVS_WRITE, "nvs_get_u64",
     "storage_task_id", "coffee_sql_message", "coffee_sql_error",
     "coffee_sql_file", "coffee_sql_heap", "coffee_sql_stage",
-    "sqlite3_config", "sqlite3_initialize", "coffee_sqlite_vfs_register",
+    "sqlite3_config", "sqlite3_initialize",
     "sqlite3_open_v2", "sqlite3_db_config", "sqlite3_limit", "sqlite3_busy_timeout",
     "sqlite3_extended_result_codes", "sqlite3_changes", "sqlite3_extended_errcode",
     "sqlite3_errmsg", "sqlite3_errstr",

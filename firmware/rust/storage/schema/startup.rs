@@ -57,15 +57,12 @@ impl Store {
     }
 
     fn connect(&mut self, path: &CStr, existed: bool) -> Result<(), i32> {
+        // The pinned SQLITE_OS_OTHER build registers the VFS inside
+        // sqlite3_initialize. A registration failure fails this call.
         let init = self.initialize();
         if init != 0 {
             self.record(c"initialize SQLite", init);
             return Err(init);
-        }
-        let registered = self.register_vfs();
-        if registered != 0 {
-            self.record(c"register SQLite VFS", registered);
-            return Err(registered);
         }
         let opened = self.open_file(path, !existed);
         if opened != 0 {

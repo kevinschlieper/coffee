@@ -12,7 +12,6 @@ unsafe extern "C" {
     fn coffee_sql_file(path: *const c_char) -> i32;
     fn coffee_sql_heap(bytes: &mut i32) -> Handle;
     fn coffee_sql_stage(bytes: usize) -> Handle;
-    fn coffee_sqlite_vfs_register() -> i32;
     fn sqlite3_config(op: i32, ...) -> i32;
     fn sqlite3_initialize() -> i32;
     fn sqlite3_open_v2(path: *const c_char, db: &mut Raw, flags: i32, vfs: *const c_char) -> i32;
@@ -137,12 +136,6 @@ impl Store {
                 }
                 rc
             }
-        })
-        .unwrap_or(MISUSE)
-    }
-    pub(in crate::storage) fn register_vfs(&mut self) -> i32 {
-        DB.access(self.task, self.owner, |_| unsafe {
-            coffee_sqlite_vfs_register()
         })
         .unwrap_or(MISUSE)
     }
