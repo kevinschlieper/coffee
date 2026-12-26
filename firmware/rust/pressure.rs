@@ -394,6 +394,11 @@ impl Acquisition {
     // A close and reopen can both happen between samples. In that case the
     // normal suspended step never ran. Discard its conversion and force the
     // same generation change and filter reset on the next sample.
+    #[cfg(any(
+        target_arch = "xtensa",
+        feature = "dimmer-host",
+        feature = "machine-host"
+    ))]
     pub(crate) fn attached(&mut self) {
         if self.bus_available != 0 {
             self.bus_available = 0;

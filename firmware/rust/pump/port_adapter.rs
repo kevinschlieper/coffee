@@ -10,7 +10,6 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-pub(super) mod readings;
 type Handle = NonNull<c_void>;
 pub(super) struct Bus(Handle);
 pub(super) struct Dimmer(Handle);
@@ -115,18 +114,39 @@ pub(super) fn wait(micros: u64) -> bool {
     pump_wait(micros)
 }
 
-// The standalone parity trace scripts the other owners. The complete
-// machine replay and firmware call those Rust owners directly.
+// Only the isolated dimmer trace substitutes scripted grants and a capture
+// sink. Machine replay and firmware use the production Rust owners.
 #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
-pub(super) fn scripted(operation: u8, turn: &mut crate::snapshots::PumpTurn, timeout: u32) -> i32 {
+pub(super) mod prime_lease {
     unsafe extern "C" {
-        fn pump_test_request(
-            operation: u8,
-            turn: &mut crate::snapshots::PumpTurn,
-            timeout: u32,
-        ) -> i32;
+        #[link_name = "coffee_uart_startup_prime_claim"]
+        pub(in crate::pump) safe fn claim(timeout: u32, generation: &mut u32) -> bool;
+        #[link_name = "coffee_uart_startup_prime_current"]
+        pub(in crate::pump) safe fn current(generation: u32) -> bool;
+        #[link_name = "coffee_uart_startup_prime_start"]
+        pub(in crate::pump) safe fn start(generation: u32, on_us: u32) -> bool;
+        safe fn coffee_uart_startup_prime_release(generation: u32, clear: bool) -> bool;
     }
-    unsafe { pump_test_request(operation, turn, timeout) }
+    pub(in crate::pump) fn release(generation: u32) -> bool {
+        coffee_uart_startup_prime_release(generation, true)
+    }
+}
+
+#[cfg(not(any(target_arch = "xtensa", feature = "pump-host")))]
+pub(super) mod capture {
+    use crate::snapshots::PumpReceipt;
+    unsafe extern "C" {
+        #[link_name = "flow_debug_capture_command_reserve"]
+        pub(in crate::pump) safe fn reserve(shot: &[u8; 33]) -> bool;
+        safe fn flow_debug_capture_command_cancel(shot: &[u8; 33]);
+        safe fn flow_debug_capture_command(receipt: &PumpReceipt, shot: &[u8; 33]);
+    }
+    pub(in crate::pump) fn complete(shot: &[u8; 33], receipt: Option<&PumpReceipt>) {
+        match receipt {
+            Some(data) => flow_debug_capture_command(data, shot),
+            None => flow_debug_capture_command_cancel(shot),
+        }
+    }
 }
 
 pub(super) fn uart(action: u8, argument: u32) -> i32 {
@@ -149,24 +169,7 @@ unsafe impl Sync for Slot {}
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static SLOT: Slot = Slot(UnsafeCell::new(MaybeUninit::uninit()));
 
-// Only the firmware and the worker replay link the task entry. Unit
-// libraries for storage and codec tests have no sensor queue or task lock.
-#[cfg_attr(
-    any(
-        target_arch = "xtensa",
-        feature = "dimmer-host",
-        feature = "machine-host"
-    ),
-    unsafe(no_mangle)
-)]
-#[cfg_attr(
-    not(any(
-        target_arch = "xtensa",
-        feature = "dimmer-host",
-        feature = "machine-host"
-    )),
-    allow(dead_code)
-)]
+#[unsafe(no_mangle)]
 pub extern "C" fn coffee_pump_task(_argument: *mut c_void) {
     if ACTIVE.swap(true, Ordering::Acquire) {
         return;

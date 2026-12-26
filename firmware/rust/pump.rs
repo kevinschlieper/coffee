@@ -8,8 +8,20 @@ mod controller_host;
 pub(crate) mod learn;
 #[cfg(not(target_arch = "xtensa"))]
 mod learn_host;
+mod link;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "dimmer-host",
+    feature = "machine-host"
+))]
 mod port;
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "dimmer-host",
+    feature = "machine-host"
+))]
 mod port_adapter;
+mod readings_adapter;
 pub(crate) mod state;
 #[cfg(any(target_arch = "xtensa", feature = "sqlite-host"))]
 pub(crate) mod wire;

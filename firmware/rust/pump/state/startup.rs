@@ -1,7 +1,7 @@
 //! The pump worker can run before its task handle is published. Preserve
 //! the latest safe edge so publishing that handle cannot lose the wake.
 #![forbid(unsafe_code)]
-use super::{Owner, State, port};
+use super::{Owner, State, link};
 use crate::{
     brew::input::startup_prime_safe,
     recorder::constants::LIVE_IDLE,
@@ -21,7 +21,7 @@ impl Owner {
         self.revision = u32::MAX;
         self.prior.configure(&self.drive.flow_settings);
         *link = Link::EMPTY;
-        link.selected_interface_mode = port::UART;
+        link.selected_interface_mode = link::UART;
         self.initialized = 1;
     }
 
@@ -67,7 +67,7 @@ impl State {
     pub(super) fn worker(&mut self, available: bool, error: &[u8]) {
         self.worker_available = u8::from(available);
         self.waiting();
-        port::copy(&mut self.error, error);
+        link::copy(&mut self.error, error);
     }
 }
 
@@ -77,7 +77,11 @@ impl Prime {
     }
 }
 
-#[cfg(any(target_arch = "xtensa", feature = "record-host", feature = "pump-host"))]
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "dimmer-host",
+    feature = "machine-host"
+))]
 impl super::Access {
     // Snapshot everything under the same lock as publication. Read the
     // clock after release so a delayed check cannot accept stale inputs.
@@ -92,11 +96,5 @@ impl super::Access {
             )
         };
         gate.safe(&sample, clock())
-    }
-
-    pub(in crate::pump) fn receipt(op: u8, turn: &mut crate::snapshots::PumpTurn) -> i32 {
-        let mut guard = Self::enter();
-        let (pump, _, live, _) = guard.parts();
-        super::receipts::coffee_pump_receipt(&mut pump.drive, op, turn, live.phase == LIVE_IDLE)
     }
 }

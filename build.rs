@@ -93,7 +93,6 @@ const RECORDS: &[(&str, &str)] = &[
     ("pump_flow_debug_page", "DebugPage"),
     ("pump_flow_debug_command", "PumpReceipt"),
     ("pump_flow_debug_decision", "PumpDebug"),
-    ("pump_turn", "PumpTurn"),
     ("drive_view", "DriveView"),
     ("drive_inlet", "Inlet"),
     ("pump_strength_status", "PumpStatus"),

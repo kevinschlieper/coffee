@@ -1,5 +1,6 @@
 //! Host probes exercise one phase of an isolated pump. Production commands
 //! use the shared publication lock and the live owner's generation checks.
+use super::receipts::{Change, Readback, Target};
 use super::{Learning, Settings, State};
 use crate::{
     id_adapter::{optional_shot_id, shot_id},
@@ -186,4 +187,92 @@ unsafe extern "C" fn coffee_pump_strength_flow_learning_promote(
         return false;
     };
     unsafe { s.as_mut() }.is_some_and(|s| s.promote(&id, revision, expected_shot, &input))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_pump_worker(s: &mut State, ready: bool, error: &[u8; 32]) {
+    s.worker(ready, error);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_pump_error(s: &mut State, error: &[u8; 32]) {
+    super::link::copy(&mut s.error, error);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_pump_calibration(
+    s: &mut State,
+    state: u8,
+    frequency_valid: bool,
+    frequency: u8,
+    level_valid: bool,
+    level: u8,
+    error: &[u8; 32],
+) {
+    s.calibration(
+        state,
+        &Readback {
+            frequency: frequency_valid.then_some(frequency),
+            level: level_valid.then_some(level),
+        },
+        error,
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_pump_strength_target_snapshot(
+    s: Option<&State>,
+    percent: Option<&mut MaybeUninit<u8>>,
+    active: Option<&mut MaybeUninit<bool>>,
+    shot: Option<&mut MaybeUninit<[u8; 33]>>,
+) -> bool {
+    let (Some(s), Some(percent), Some(active), Some(shot)) = (s, percent, active, shot) else {
+        return false;
+    };
+    let mut target = Target::EMPTY;
+    if !s.target(&mut target) {
+        return false;
+    }
+    percent.write(target.receipt.percent);
+    active.write(target.active);
+    shot.write(target.shot_id);
+    true
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_test_pump_failed(s: &mut State) {
+    s.set_failed();
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_pump_strength_record_set_ack(s: Option<&mut State>, percent: u32) -> bool {
+    let (Some(s), Ok(percent)) = (s, u8::try_from(percent)) else {
+        return false;
+    };
+    s.acknowledge(percent)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_pump_strength_interface_take(
+    s: Option<&mut State>,
+    mode: Option<&mut MaybeUninit<u8>>,
+) -> i32 {
+    let (Some(s), Some(out)) = (s, mode) else {
+        return 0;
+    };
+    match s.take() {
+        Some(Change::Cancelled) => -1,
+        Some(Change::Select(mode)) => {
+            out.write(mode);
+            1
+        }
+        None => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_pump_strength_interface_finish(s: Option<&mut State>) {
+    if let Some(s) = s {
+        s.finish(None);
+    }
 }

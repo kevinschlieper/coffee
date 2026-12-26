@@ -76,6 +76,16 @@ It releases the publication lock before waking the worker or preempting
 startup priming under the control lock. The workspace and brew worker
 both use that owner. The driver supplies time, lock and wake operations.
 
+The [pump worker](../firmware/rust/pump/port/worker.rs) reads the target
+again after the inter-command delay. It sends a detached percentage,
+then records the physical acknowledgement under the publication lock.
+A new target can arrive during the write. If the percentage changed,
+the owner keeps the new target pending. The [receipt owner](../firmware/rust/pump/state/receipts.rs)
+also checks the idle generation and shot state when issuing an interface
+switch. The driver receives only the hardware operation. Calibration
+uses separate optional frequency and level readings, so a missing
+reading cannot be mistaken for an observed zero.
+
 [Pump startup](../firmware/rust/pump/state/startup.rs) initializes the drive
 once and remembers an idle transition even if the worker has no handle yet.
 When the handle arrives, a pending shot, reset or safe idle state requests
@@ -1066,7 +1076,7 @@ The [machine event owner](../firmware/rust/transport/capture/events_adapter.rs)
 reserves its ring at startup. The telemetry writer publishes a decoded
 frame or gap under the same lock as the detached batch reader and
 signals the consumer after unlocking. Pump link and pressure readings
-also stay in [Rust storage](../firmware/rust/pump/port_adapter/readings.rs).
+also stay in [Rust storage](../firmware/rust/pump/readings_adapter.rs).
 The startup error slot remains unavailable to readers while startup
 records a failure.
 

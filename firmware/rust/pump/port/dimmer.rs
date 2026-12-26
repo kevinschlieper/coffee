@@ -16,39 +16,6 @@ const NOT_READY: Error = b"dimmer_not_ready";
 const NO_ACK: Error = b"interface_switch_no_ack";
 
 impl Link {
-    pub(super) fn error(&mut self, message: Error) {
-        copy(&mut self.interface_error, message);
-    }
-
-    fn diagnostics_clear(&mut self) {
-        self.i2c_version_transfer_result_valid = 0;
-        self.i2c_version_transfer_result = 0;
-        self.i2c_address_probe_result_valid = 0;
-        self.i2c_address_probe_result = 0;
-        self.i2c_status_discarded_valid = 0;
-        self.i2c_status_discarded = 0;
-        self.i2c_status_authoritative_valid = 0;
-        self.i2c_status_authoritative = 0;
-        self.i2c_status_rejected_valid = 0;
-        self.i2c_status_rejected = 0;
-    }
-
-    fn clear_runtime(&mut self) {
-        self.dimmer_status_valid = 0;
-        self.dimmer_error_valid = 0;
-        self.dimmer_calibration_valid = 0;
-        self.dimmer_calibration_ready = 0;
-        self.dimmer_level_valid = 0;
-    }
-
-    pub(super) fn clear(&mut self, version: bool) {
-        self.diagnostics_clear();
-        self.clear_runtime();
-        if version {
-            self.dimmer_version_valid = 0;
-        }
-    }
-
     fn reset(&mut self) {
         self.interface_mode = NONE;
         self.interface_connected = 0;
@@ -79,13 +46,6 @@ impl Link {
         self.dimmer_level_valid = 1;
         self.dimmer_level_percent = percent;
     }
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
-pub(in crate::pump) fn pending(link: &mut Link) {
-    link.clear(link.interface_mode != I2C);
-    link.error(b"");
-    link.interface_transition_pending = 1;
 }
 
 impl Pump<'_> {
@@ -408,13 +368,13 @@ impl Pump<'_> {
     }
 
     fn check_idle(&mut self) -> Result<()> {
-        (self.owned() && self.send(CURRENT) != 0 && self.send(SWITCH_GATE) != 0)
+        (self.owned() && Access::switch_current(false) && self.prime_safe(false))
             .then_some(())
             .ok_or(PREEMPTED)
     }
 
     fn committed(&mut self) -> bool {
-        self.owned() && self.send(COMMITTED) != 0 && self.owned()
+        self.owned() && Access::switch_committed() && self.owned()
     }
 
     // None means no byte could have left the port. Once issued, reconcile
@@ -476,7 +436,7 @@ impl Pump<'_> {
         self.check_idle()?;
         self.gap();
         self.check_idle()?;
-        if self.send(ISSUE) == 0 {
+        if !Access::switch_current(true) {
             return Err(PREEMPTED);
         }
 

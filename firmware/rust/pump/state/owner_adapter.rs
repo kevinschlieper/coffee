@@ -2,7 +2,8 @@
 //! Host fixtures use their own isolated drive and link storage.
 #[cfg(not(target_arch = "xtensa"))]
 use super::{Id, Settings, State};
-use super::{Owner, port, projection};
+use super::{Owner, projection};
+use crate::pump::readings_adapter as readings;
 use crate::snapshots::PumpStatus;
 #[cfg(not(target_arch = "xtensa"))]
 use crate::snapshots::{DriveView, Inlet, Preinfusion as ShotPreinfusion, Signals};
@@ -16,7 +17,7 @@ pub(crate) unsafe extern "C" fn initialize_locked() {
     // SAFETY: initialization runs under the publication lock.
     unsafe {
         crate::machine_adapter::locked(|state| {
-            port::readings::with_link(|link| state.pump.initialize(link))
+            readings::with_link(|link| state.pump.initialize(link))
         })
     }
 }
@@ -54,7 +55,7 @@ pub(super) unsafe fn status_locked(owner: &Owner, out: &mut MaybeUninit<PumpStat
     let status = blank(out);
     projection::status(owner, status);
     // SAFETY: the same lock covers the drive and hardware reading.
-    unsafe { port::readings::with_link(|link| status.link = *link) }
+    unsafe { readings::with_link(|link| status.link = *link) }
 }
 
 fn blank(out: &mut MaybeUninit<PumpStatus>) -> &mut PumpStatus {

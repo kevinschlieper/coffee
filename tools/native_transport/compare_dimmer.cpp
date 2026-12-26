@@ -128,6 +128,9 @@ extern "C" void coffee_brew_enter() {
 extern "C" void coffee_brew_leave() { portEXIT_CRITICAL(nullptr); }
 #endif
 
+#ifndef REFERENCE
+extern "C" {
+#endif
 bool coffee_uart_startup_prime_claim(uint32_t setup, uint32_t *generation) {
     assert(!locked && setup == 1000000 && !run.primed);
     run.record(2);
@@ -179,6 +182,10 @@ void flow_debug_capture_command(const coffee_pump_flow_debug_command_t *r, const
     run.record(r->retry_deadline_us, r->percent);
     run.record(r->result, r->interface_mode);
 }
+
+#ifndef REFERENCE
+}
+#endif
 
 struct M5Test {
     struct Internal {
@@ -416,24 +423,6 @@ extern "C" bool pump_wait(uint64_t micros) {
     return run.waits < waits_per_run;
 }
 
-extern "C" int32_t pump_test_request(uint8_t op, coffee_pump_turn_t *turn, uint32_t timeout) {
-    switch (op) {
-    // This isolated trace supplies the same scripted prime grants and
-    // failures to both pump workers. The combined replay uses real leases.
-    case COFFEE_DIMMER_CLAIM:
-        return coffee_uart_startup_prime_claim(timeout, &turn->generation);
-    case COFFEE_DIMMER_OWNED:
-        return coffee_uart_startup_prime_current(turn->generation);
-    case COFFEE_DIMMER_START:
-        return coffee_uart_startup_prime_start(turn->generation, timeout);
-    case COFFEE_DIMMER_RELEASE:
-        return coffee_uart_startup_prime_release(turn->generation, true);
-    case COFFEE_DIMMER_RESERVE: return flow_debug_capture_command_reserve(turn->shot_id);
-    case COFFEE_DIMMER_DEBUG: flow_debug_capture_command(&turn->receipt, turn->shot_id); return 0;
-    case COFFEE_DIMMER_CANCEL: flow_debug_capture_command_cancel(turn->shot_id); return 0;
-    default: abort();
-    }
-}
 #endif
 
 static void exercise(Scenario scenario, Fault fault, uint8_t selected, uint8_t mode, unsigned noise) {

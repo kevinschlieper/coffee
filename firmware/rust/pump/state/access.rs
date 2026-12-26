@@ -6,7 +6,9 @@
     feature = "lifecycle-host"
 ))]
 use super::Id;
+#[cfg(any(target_arch = "xtensa", feature = "dimmer-host", feature = "pump-host"))]
 use super::owner;
+use crate::brew::recipes::Recipes;
 use crate::machine_adapter::{self, Machine};
 #[cfg(any(target_arch = "xtensa", feature = "pump-host"))]
 use crate::snapshots::Recipe;
@@ -15,10 +17,8 @@ use crate::snapshots::Recipe;
     not(any(target_arch = "xtensa", feature = "machine-host"))
 ))]
 use crate::snapshots::TraceEntry;
-use crate::{
-    brew::{observations::Observations, recipes::Recipes},
-    snapshots::Live,
-};
+#[cfg(any(target_arch = "xtensa", feature = "dimmer-host", feature = "pump-host"))]
+use crate::{brew::observations::Observations, snapshots::Live};
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 use core::mem::MaybeUninit;
 
@@ -69,7 +69,7 @@ impl Access {
     #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
     pub(super) fn pending_interface(&mut self) {
         // SAFETY: the same lock protects the link and its pending command.
-        unsafe { super::port::readings::pending_locked() }
+        unsafe { crate::pump::readings_adapter::pending_locked() }
     }
 
     #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
@@ -151,6 +151,7 @@ impl Access {
         self.view().pump.drive.shot_id
     }
 
+    #[cfg(any(target_arch = "xtensa", feature = "dimmer-host", feature = "pump-host"))]
     pub(super) fn parts(&mut self) -> (&mut owner::Owner, &mut Recipes, &Live, &Observations) {
         let state = self.edit();
         (
@@ -188,7 +189,7 @@ impl Drop for Access {
 ))]
 mod publication {
     use super::Access;
-    use crate::pump::port;
+    use crate::pump::readings_adapter as readings;
     use crate::snapshots::{
         Backlog, Cycle, DriveTelemetry, Live, PressureStatus, Signals, StopInput, StopRun,
         StopSample,
@@ -207,7 +208,7 @@ mod publication {
             // SAFETY: the guard protects both publications. Only detached
             // values are returned to telemetry for the unlocked calculation.
             unsafe {
-                port::readings::read_pressure(pressure);
+                readings::read_pressure(pressure);
                 self.view().project_drive(cycle, live, input, at, out);
             }
         }

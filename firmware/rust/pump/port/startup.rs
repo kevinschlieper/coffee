@@ -24,11 +24,11 @@ fn interrupted(now: u64, deadline: u64, reason: Error, keep: bool) -> Failure {
 
 impl Pump<'_> {
     pub(super) fn owned(&mut self) -> bool {
-        self.io.turn.generation != 0 && self.send(OWNED) != 0
+        self.io.generation != 0 && prime_lease::current(self.io.generation)
     }
 
     fn current(&mut self) -> bool {
-        self.owned() && self.send(STARTUP_GATE) != 0
+        self.owned() && self.prime_safe(true)
     }
 
     fn gap_owned(&mut self) -> bool {
@@ -80,8 +80,7 @@ impl Pump<'_> {
                 return Err(Failure::Preempted(OWNER_LOST));
             }
             failed = false;
-            self.io.turn.frequency_valid = 1;
-            self.io.turn.frequency = hz;
+            self.io.readback.frequency = Some(hz);
             if !(45..=65).contains(&hz) {
                 last = b"implausible_frequency";
                 if self.i2c() {
@@ -109,8 +108,7 @@ impl Pump<'_> {
             if !self.current() {
                 return Err(Failure::Preempted(OWNER_LOST));
             }
-            self.io.turn.level_valid = 1;
-            self.io.turn.level = level;
+            self.io.readback.level = Some(level);
             // I²C requires a successful post-calibration SET and a subsequent
             // independent zero read. A pre-power SET cannot satisfy this.
             if level == 0 && (!self.i2c() || zero_confirmed) {
@@ -140,11 +138,11 @@ impl Pump<'_> {
                 return Err(interrupted(self.now(), deadline, last, false));
             }
         }
-        Err(Failure::Failed(if self.io.turn.frequency_valid == 0 {
+        Err(Failure::Failed(if self.io.readback.frequency.is_none() {
             last
         } else if !plausible {
             b"implausible_frequency"
-        } else if self.io.turn.level_valid == 0 {
+        } else if self.io.readback.level.is_none() {
             b"get_no_ack"
         } else {
             last
@@ -160,7 +158,7 @@ impl Pump<'_> {
         if !self.current() {
             return Err(Failure::Preempted(zero.err().unwrap_or(OWNER_LOST)));
         }
-        if self.send(START) == 0 {
+        if !prime_lease::start(self.io.generation, 3_000_000) {
             return Err(Failure::Preempted(b"prime_start_failed"));
         }
         let deadline = self.now().saturating_add(3_000_000);
@@ -175,18 +173,11 @@ impl Pump<'_> {
     }
 
     fn report(&mut self, state: u8, message: Error) {
-        let t = &mut self.io.turn;
-        t.state = state;
-        copy(&mut t.error, message);
-        self.send(STARTUP);
+        Access::calibration(state, &self.io.readback, message);
     }
 
     fn clear_readings(&mut self) {
-        let t = &mut self.io.turn;
-        t.frequency_valid = 0;
-        t.frequency = 0;
-        t.level_valid = 0;
-        t.level = 0;
+        self.io.readback = Readback::default();
     }
 
     pub(super) fn mismatch(&mut self) {
@@ -195,13 +186,13 @@ impl Pump<'_> {
     }
 
     pub(super) fn startup(&mut self) {
-        if self.io.turn.calibrated != 0 {
+        if self.io.target.calibrated {
             self.wait(u64::MAX, true);
             return;
         }
         self.clear_readings();
         let now = self.now();
-        if self.send(STARTUP_GATE) == 0 {
+        if !self.prime_safe(true) {
             self.report(DEFERRED, b"machine_not_idle_or_stale");
             let deadline = if self.startup_retry > now {
                 self.startup_retry
@@ -223,7 +214,7 @@ impl Pump<'_> {
             self.wait(self.startup_retry, true);
             return;
         }
-        if self.send(CLAIM) == 0 {
+        if !self.claim() {
             self.report(DEFERRED, b"control_owner_busy");
             self.wait(u64::MAX, true);
             return;
@@ -240,7 +231,7 @@ impl Pump<'_> {
                 let _ = self.zero();
             }
         }
-        self.send(RELEASE);
+        prime_lease::release(self.io.generation);
         self.startup_retry = 0;
         match attempt {
             Ok(()) => {

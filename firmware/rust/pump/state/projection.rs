@@ -81,14 +81,14 @@ pub(super) fn drive(s: &State, d: &mut PumpStatus) {
     d.startup_calibration_frequency_hz = s.startup_calibration_frequency_hz;
     d.startup_calibration_get_valid = s.startup_calibration_get_valid;
     d.startup_calibration_get_percent = s.startup_calibration_get_percent;
-    port::copy(
+    link::copy(
         &mut d.startup_calibration_error,
         &s.startup_calibration_error,
     );
     d.selected_recipe_id = s.selected_recipe_id;
     d.pending_recipe_id = s.pending_recipe_id;
     d.shot_id = s.shot_id;
-    port::copy(&mut d.error, &s.error);
+    link::copy(&mut d.error, &s.error);
 }
 
 pub(super) fn status(owner: &Owner, out: &mut PumpStatus) {

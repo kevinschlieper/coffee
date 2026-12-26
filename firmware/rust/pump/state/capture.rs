@@ -6,7 +6,7 @@
 use super::{Id, capture_adapter as port};
 use crate::capture_preference_adapter::{NO_MEM, Preference};
 const SETTING: Preference = Preference::new(c"coffee_flow_dbg");
-use crate::pump::{Model, Settings, learn::Learning, port::copy};
+use crate::pump::{Model, Settings, learn::Learning, link::copy};
 use crate::recorder::same_id;
 use crate::snapshots::{DebugSlot, DebugSnapshot, DebugStatus, PumpDebug, PumpReceipt, Recipe};
 

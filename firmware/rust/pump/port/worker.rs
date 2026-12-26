@@ -86,9 +86,7 @@ impl Pump<'_> {
         } else {
             &l.interface_error
         };
-        copy(&mut self.io.turn.error, error);
-        self.io.turn.state = u8::from(ready);
-        self.send(AVAILABLE);
+        Access::worker_available(ready, error);
         self.publish();
         if !ready {
             self.wait(self.now().saturating_add(RETRY_US), true);
@@ -96,44 +94,45 @@ impl Pump<'_> {
         ready
     }
 
-    fn migrate(&mut self, request: i32) {
+    fn migrate(&mut self, change: Change) {
         let l = &mut self.io.link;
         l.clear(l.interface_mode != I2C);
         l.error(b"");
-        l.interface_transition_pending = u8::from(request > 0);
-        if request < 0 {
-            let message = b"change_cancelled_by_shot";
-            l.error(message);
-            copy(&mut self.io.turn.error, message);
-            self.send(CANCELLED);
-        } else {
-            self.publish();
-            let result = if self.send(SWITCH_GATE) == 0 {
-                Err(b"interface_change_requires_idle" as Error)
-            } else if self.send(CLAIM) == 0 {
-                Err(b"interface_fence_busy" as Error)
-            } else {
-                let result = self.select(self.io.turn.mode);
-                self.send(RELEASE);
-                result
-            };
-            let l = &mut self.io.link;
-            l.interface_transition_pending = 0;
-            if let Err(message) = result {
+        match change {
+            Change::Cancelled => {
+                let message = b"change_cancelled_by_shot";
+                l.interface_transition_pending = 0;
                 l.error(message);
+                Access::cancel_switch(message);
             }
-            self.io.turn.state = u8::from(result.is_ok());
-            copy(&mut self.io.turn.error, &l.interface_error);
-            self.send(FINISH);
-            self.startup_retry = 0;
-            self.retry = Retry::default();
+            Change::Select(mode) => {
+                l.interface_transition_pending = 1;
+                self.publish();
+                let result = if !self.prime_safe(false) {
+                    Err(b"interface_change_requires_idle" as Error)
+                } else if !self.claim() {
+                    Err(b"interface_fence_busy" as Error)
+                } else {
+                    let result = self.select(mode);
+                    prime_lease::release(self.io.generation);
+                    result
+                };
+                let l = &mut self.io.link;
+                l.interface_transition_pending = 0;
+                if let Err(message) = result {
+                    l.error(message);
+                }
+                Access::finish_switch(result.err());
+                self.startup_retry = 0;
+                self.retry = Retry::default();
+            }
         }
         self.publish();
     }
 
     fn apply(&mut self) {
-        let t = &self.io.turn;
-        if t.active != 0
+        let t = &self.io.target;
+        if t.active
             && !t
                 .shot_id
                 .iter()
@@ -148,17 +147,17 @@ impl Pump<'_> {
         // Snapshot after waiting so a change during the gap replaces the
         // pending value. Consume its ACK even if another change arrives.
         self.gap();
-        self.io.turn.receipt = PumpReceipt::EMPTY;
-        if self.send(TARGET) == 0 || self.io.turn.receipt.percent > 100 {
+        self.io.target.receipt = PumpReceipt::EMPTY;
+        if !Access::target(&mut self.io.target) || self.io.target.receipt.percent > 100 {
             self.publish();
             return;
         }
-        let reserved = self.io.turn.active != 0 && self.send(RESERVE) != 0;
-        self.io.turn.receipt.sent_us = self.now();
-        let applied = self.set(self.io.turn.receipt.percent).is_ok();
+        let reserved = self.io.target.active && capture::reserve(&self.io.target.shot_id);
+        self.io.target.receipt.sent_us = self.now();
+        let applied = self.set(self.io.target.receipt.percent).is_ok();
         if applied {
             self.connected();
-            self.send(ACK);
+            Access::acknowledge(self.io.target.receipt.percent);
             self.retry = Retry::default();
         } else {
             if self.i2c() {
@@ -170,15 +169,15 @@ impl Pump<'_> {
                 self.io.link.uart_failure(false, SET_NO_ACK);
             }
             self.publish();
-            self.send(FAILED);
+            Access::set_failed();
             self.retry.failed(self.now());
         }
         if reserved {
-            if self.io.turn.shot_id[0] == 0 || (!applied && self.io.turn.receipt.sent_us == 0) {
-                self.send(CANCEL);
+            if self.io.target.shot_id[0] == 0 || (!applied && self.io.target.receipt.sent_us == 0) {
+                capture::complete(&self.io.target.shot_id, None);
             } else {
                 let finished = self.now();
-                let receipt = &mut self.io.turn.receipt;
+                let receipt = &mut self.io.target.receipt;
                 receipt.interface_mode = self.io.link.selected_interface_mode;
                 receipt.finished_us = finished;
                 if applied {
@@ -188,7 +187,7 @@ impl Pump<'_> {
                     receipt.result = 2;
                     receipt.retry_deadline_us = self.retry.next;
                 }
-                self.send(DEBUG);
+                capture::complete(&self.io.target.shot_id, Some(receipt));
             }
         }
         if applied {
@@ -204,8 +203,7 @@ impl Pump<'_> {
             if !self.ready() && !self.connect() {
                 continue;
             }
-            let request = self.send(TAKE);
-            if request != 0 {
+            if let Some(request) = Access::take_switch() {
                 self.migrate(request);
                 continue;
             }
@@ -216,8 +214,8 @@ impl Pump<'_> {
                 self.probe(I2C);
                 self.publish();
             }
-            let target = self.send(TARGET) != 0;
-            let retry = self.io.turn.uncertain != 0 && self.retry.next > self.now();
+            let target = Access::target(&mut self.io.target);
+            let retry = self.io.target.uncertain && self.retry.next > self.now();
             if !self.i2c() || !target {
                 self.sample();
             }

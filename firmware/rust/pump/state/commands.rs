@@ -6,7 +6,7 @@ use super::{Access, Id, Learning, Settings, decision, next, owner, shot};
 use crate::{
     pump::{Model, learn::Fit},
     recorder::constants::LIVE_IDLE,
-    snapshots::{DriveStop, PumpTurn, Recipe},
+    snapshots::{DriveStop, Recipe},
 };
 use core::mem::MaybeUninit;
 
@@ -36,7 +36,8 @@ pub(super) fn select_interface(mode: u8, idle_generation: u32) -> bool {
             return false;
         }
         pump.drive.readiness = super::WAITING;
-        pump.drive.calibration(&PumpTurn::EMPTY);
+        pump.drive
+            .calibration(0, &super::receipts::Readback::default(), &[]);
         pump.drive.error[0] = 0;
         access.pending_interface();
     }

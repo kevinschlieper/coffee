@@ -97,8 +97,16 @@ void coffee_pump_view(const coffee_pump_strength_state_t *, coffee_drive_view_t 
     char * = nullptr, coffee_shot_preinfusion_t * = nullptr,
     coffee_drive_inlet_t * = nullptr, coffee_pump_flow_settings_t * = nullptr);
 void coffee_pump_initialize(coffee_pump_strength_state_t *);
-int32_t coffee_pump_receipt(coffee_pump_strength_state_t *, uint8_t,
-                            coffee_pump_turn_t *, bool idle = false);
+void coffee_test_pump_worker(coffee_pump_strength_state_t *, bool, const char *);
+void coffee_test_pump_calibration(coffee_pump_strength_state_t *, uint8_t,
+    bool, uint8_t, bool, uint8_t, const char *);
+void coffee_test_pump_error(coffee_pump_strength_state_t *, const char *);
+void coffee_test_pump_failed(coffee_pump_strength_state_t *);
+bool coffee_pump_strength_record_set_ack(coffee_pump_strength_state_t *, uint32_t);
+int coffee_pump_strength_interface_take(coffee_pump_strength_state_t *, uint8_t *);
+void coffee_pump_strength_interface_finish(coffee_pump_strength_state_t *);
+bool coffee_pump_strength_target_snapshot(const coffee_pump_strength_state_t *, uint8_t *,
+    bool *, char shot_id[COFFEE_SHOT_ID_BYTES]);
 }
 
 static inline coffee_drive_view_t pump_view(const coffee_pump_strength_state_t &state,
@@ -118,10 +126,9 @@ static inline void coffee_pump_strength_worker_available(
     coffee_pump_strength_state_t *state, bool available,
     const char *error = nullptr) {
     if (!state) return;
-    coffee_pump_turn_t t = {};
-    t.state = available;
-    coffee_text_copy(t.error, sizeof(t.error), error ? error : "");
-    coffee_pump_receipt(state, COFFEE_DIMMER_AVAILABLE, &t);
+    char message[COFFEE_PUMP_STRENGTH_ERROR_BYTES] = {};
+    coffee_text_copy(message, sizeof(message), error ? error : "");
+    coffee_test_pump_worker(state, available, message);
 }
 
 extern "C" {
@@ -176,67 +183,24 @@ static inline void coffee_pump_strength_startup_calibration_update(
     bool frequency_valid, uint8_t frequency_hz, bool get_valid,
     uint8_t get_percent, const char *error) {
     if (!state) return;
-    coffee_pump_turn_t t = {};
-    t.state = calibration_state;
-    t.frequency_valid = frequency_valid;
-    t.frequency = frequency_hz;
-    t.level_valid = get_valid;
-    t.level = get_percent;
-    coffee_text_copy(t.error, sizeof(t.error), error ? error : "");
-    coffee_pump_receipt(state, COFFEE_DIMMER_STARTUP, &t);
+    char message[COFFEE_PUMP_STRENGTH_ERROR_BYTES] = {};
+    coffee_text_copy(message, sizeof(message), error ? error : "");
+    coffee_test_pump_calibration(state, calibration_state, frequency_valid, frequency_hz,
+        get_valid, get_percent, message);
 }
 
 static inline void coffee_pump_strength_set_error(
     coffee_pump_strength_state_t *state, const char *error) {
     if (!state) return;
-    coffee_pump_turn_t t = {};
-    coffee_text_copy(t.error, sizeof(t.error), error ? error : "");
-    coffee_pump_receipt(state, COFFEE_DIMMER_CANCELLED, &t);
-}
-
-extern "C" bool coffee_pump_inspect_target(const coffee_pump_strength_state_t *,
-                                           coffee_pump_turn_t *);
-static inline bool coffee_pump_strength_target_snapshot(
-    const coffee_pump_strength_state_t *state, uint8_t *percent,
-    bool *shot_active, char shot_id[COFFEE_SHOT_ID_BYTES]) {
-    coffee_pump_turn_t t = {};
-    if (!state || !percent || !shot_active || !shot_id ||
-        !coffee_pump_inspect_target(state, &t)) return false;
-    *percent = t.receipt.percent;
-    *shot_active = t.active != 0;
-    memcpy(shot_id, t.shot_id, sizeof(t.shot_id));
-    return true;
+    char message[COFFEE_PUMP_STRENGTH_ERROR_BYTES] = {};
+    coffee_text_copy(message, sizeof(message), error ? error : "");
+    coffee_test_pump_error(state, message);
 }
 
 static inline void coffee_pump_strength_failure(
     coffee_pump_strength_state_t *state, const char *error) {
     if (!state || !error || strcmp(error, "set_no_ack") != 0) return;
-    coffee_pump_turn_t t = {};
-    coffee_pump_receipt(state, COFFEE_DIMMER_FAILED, &t);
-}
-
-static inline bool coffee_pump_strength_record_set_ack(
-    coffee_pump_strength_state_t *state, uint32_t percent) {
-    if (!state || percent > UINT8_MAX) return false;
-    coffee_pump_turn_t t = {};
-    t.receipt.percent = static_cast<uint8_t>(percent);
-    return coffee_pump_receipt(state, COFFEE_DIMMER_ACK, &t);
-}
-
-static inline int coffee_pump_strength_interface_take(
-    coffee_pump_strength_state_t *state, uint8_t *mode) {
-    if (!state || !mode) return 0;
-    coffee_pump_turn_t t = {};
-    int result = coffee_pump_receipt(state, COFFEE_DIMMER_TAKE, &t);
-    if (result == 1) *mode = t.mode;
-    return result;
-}
-
-static inline void coffee_pump_strength_interface_finish(
-    coffee_pump_strength_state_t *state) {
-    coffee_pump_turn_t t = {};
-    t.state = 1;
-    if (state) coffee_pump_receipt(state, COFFEE_DIMMER_FINISH, &t);
+    coffee_test_pump_failed(state);
 }
 
 static inline bool coffee_pump_strength_flow_configure(

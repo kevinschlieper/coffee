@@ -1,9 +1,12 @@
 //! The pump worker publishes detached observations. Admission, drive status
 //! and telemetry take the same short lock and never access the live driver.
-use crate::{
-    pressure::{Event, Status},
-    snapshots::Link,
-};
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "dimmer-host",
+    feature = "machine-host"
+))]
+use crate::pressure::Event;
+use crate::{pressure::Status, snapshots::Link};
 use core::{cell::UnsafeCell, mem::MaybeUninit};
 
 struct Readings {
@@ -20,6 +23,11 @@ static STATE: Shared = Shared(UnsafeCell::new(Readings {
     link: Link::EMPTY,
 }));
 
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "dimmer-host",
+    feature = "machine-host"
+))]
 unsafe extern "C" {
     fn coffee_slot_lock(enter: bool);
 }
@@ -32,6 +40,11 @@ pub(in crate::pump) unsafe fn with_link<T>(f: impl FnOnce(&mut Link) -> T) -> T 
     unsafe { locked(|state| f(&mut state.link)) }
 }
 
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "dimmer-host",
+    feature = "machine-host"
+))]
 fn update<T>(f: impl FnOnce(&mut Readings) -> T) -> T {
     unsafe {
         coffee_slot_lock(true);
@@ -41,10 +54,20 @@ fn update<T>(f: impl FnOnce(&mut Readings) -> T) -> T {
     }
 }
 
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "dimmer-host",
+    feature = "machine-host"
+))]
 pub(in crate::pump) fn link(link: &Link) {
     update(|state| state.link = *link);
 }
 
+#[cfg(any(
+    target_arch = "xtensa",
+    feature = "dimmer-host",
+    feature = "machine-host"
+))]
 pub(in crate::pump) fn sample(status: &Status, event: Option<&Event>) {
     update(|state| state.pressure = *status);
     if let Some(event) = event {
@@ -63,7 +86,7 @@ pub(in crate::pump) fn sample(status: &Status, event: Option<&Event>) {
 
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 pub(in crate::pump) unsafe fn pending_locked() {
-    unsafe { with_link(super::super::port::pending) }
+    unsafe { with_link(super::link::pending) }
 }
 
 #[cfg(any(
