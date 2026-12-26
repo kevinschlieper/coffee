@@ -127,7 +127,6 @@ pub(crate) use watch_adapter::trial_active;
 #[cfg(not(target_arch = "xtensa"))]
 mod transaction_adapter;
 use record::Record;
-use record_adapter::coffee_ota_record_valid;
 
 // Journal values are part of the installed wire format (ota_transaction.h).
 const STAGED: u8 = 1;
@@ -344,11 +343,11 @@ impl Plan {
                 break;
             }
             if step.journal() {
-                if !coffee_ota_record_valid(Some(current)) {
+                if !record::valid(current) {
                     return -8;
                 }
                 current.successor(step as u8, staged);
-                if !coffee_ota_record_valid(Some(staged)) || !apply(step, staged) {
+                if !record::valid(staged) || !apply(step, staged) {
                     return -8;
                 }
                 *current = *staged;

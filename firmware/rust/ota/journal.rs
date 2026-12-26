@@ -3,8 +3,7 @@
 #![forbid(unsafe_code)]
 use super::{
     MAIN_CONFIRMING, Outcome, ROLLBACK_CONFIRMING, Step, confirm,
-    record::{Id, Record, valid_id},
-    record_adapter::coffee_ota_untracked_boot_decision,
+    record::{Id, Record, untracked_allowed, valid_id},
     staging::{Path, Paths},
     update,
     update_adapter::slot::{self as io, Boot, Main, locked},
@@ -47,7 +46,7 @@ impl Journal {
 
     pub(super) fn untracked(&self) -> Result {
         let present = io::present(FIRST) || io::present(SECOND);
-        if coffee_ota_untracked_boot_decision(present, self.current()) != 0 {
+        if !untracked_allowed(present, self.current()) {
             Err(c"OTA journal requires boot verification but otadata is absent")
         } else {
             Ok(())

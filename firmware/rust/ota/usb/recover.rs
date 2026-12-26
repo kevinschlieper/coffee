@@ -2,7 +2,7 @@
 //! A failed candidate write or selection and a reset while pending all
 //! take the same path through durable rollback before restoring good.
 #![forbid(unsafe_code)]
-use super::{Authority, GOOD, PENDING, READY, ROLLBACK, Slot};
+use super::{Authority, GOOD, PENDING, READY, ROLLBACK, Slot, valid_authority};
 
 #[repr(i32)]
 pub(in crate::ota) enum Outcome {
@@ -28,7 +28,7 @@ fn commit(s: &mut impl Storage, record: &mut Authority, state: u8) -> bool {
 }
 
 pub(super) fn restore(s: &mut impl Storage, record: &mut Authority) -> Outcome {
-    if !record.valid() {
+    if !valid_authority(record) {
         return Outcome::Error;
     }
     if record.state == READY {

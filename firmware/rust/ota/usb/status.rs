@@ -1,7 +1,7 @@
 //! Detached snapshot for a workspace query or display frame. The durable
 //! prefix is the only offset a sender may use after reconnecting.
 #![forbid(unsafe_code)]
-use super::{Authority, GOOD, Id, PENDING, READY, ROLLBACK, Upload};
+use super::{Authority, GOOD, Id, PENDING, READY, ROLLBACK, Upload, valid_authority};
 use crate::{
     ota::update::{ACTIVATING, CONFIRMED, FAILED, IDLE, RECEIVING, STAGED},
     snapshots::UploadStatus,
@@ -53,7 +53,7 @@ impl Authority {
         progress: Option<&(Upload, u32, bool)>,
         out: &mut MaybeUninit<UploadStatus>,
     ) -> bool {
-        if !self.valid() {
+        if !valid_authority(self) {
             return false;
         }
         let out = out.write(UploadStatus::EMPTY);

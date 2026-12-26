@@ -1,7 +1,7 @@
 //! Provision only an absent authority from the installed, confirmed image.
 //! Selection rechecks the exact staged generation after queue delivery.
 #![forbid(unsafe_code)]
-use super::{Authority, GOOD, Id, MAX_IMAGE, READY, Slot, valid_id};
+use super::{Authority, GOOD, Id, MAX_IMAGE, READY, Slot, valid_authority, valid_id};
 use crate::ota::update::{SLOT_ACTIVATE, SLOT_PROVISION, Update};
 use crate::snapshots::UpdateRequest as Request;
 
@@ -42,7 +42,7 @@ impl Authority {
             && self.generation() == generation
             && slot == (self.good ^ 1)
             && self.slots[self.alternate()].matches(size, digest, release)
-            && self.valid()
+            && valid_authority(self)
     }
     #[cfg(any(feature = "queue-host", target_arch = "xtensa"))]
     pub(in crate::ota) fn activation(&self, req: &mut Request) -> bool {
@@ -70,7 +70,9 @@ impl Authority {
     }
     #[cfg(any(target_arch = "xtensa", feature = "update-host"))]
     pub(super) fn bootable(&self, embedded: &Id) -> bool {
-        self.state == READY && embedded == &self.slots[self.good_index()].release && self.valid()
+        self.state == READY
+            && embedded == &self.slots[self.good_index()].release
+            && valid_authority(self)
     }
 }
 impl Slot {
@@ -143,7 +145,7 @@ mod storage {
             return Err(c"SD storage is unavailable");
         }
         if let Some(record) = scratch.current() {
-            if record.valid()
+            if valid_authority(record)
                 && record.slots[record.good_index()].matches(
                     req.size_bytes,
                     &req.sha256,

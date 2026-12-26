@@ -50,27 +50,26 @@ pub(super) unsafe fn embedded(src: *const u8) -> Option<&'static Id> {
     unsafe { Some(&*checked::<true>(src)?) }
 }
 
-// The journal gates track these three operations independently in the
-// linked main and recovery images.
-#[inline(never)]
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_ota_record_crc32(record: Option<&Record>) -> u32 {
-    record.map_or(0, Record::checksum)
+extern "C" fn coffee_ota_record_crc32(record: Option<&Record>) -> u32 {
+    record.map_or(0, record::checksum)
 }
 
-#[inline(never)]
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_ota_record_valid(record: Option<&Record>) -> bool {
-    record.is_some_and(Record::valid)
+extern "C" fn coffee_ota_record_valid(record: Option<&Record>) -> bool {
+    record.is_some_and(record::valid)
 }
 
-#[inline(never)]
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_ota_untracked_boot_decision(
-    present: bool,
-    record: Option<&Record>,
-) -> i32 {
-    record::untracked_boot_decision(present, record)
+extern "C" fn coffee_ota_untracked_boot_decision(present: bool, record: Option<&Record>) -> i32 {
+    if record::untracked_allowed(present, record) {
+        0
+    } else {
+        -1
+    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -157,7 +156,7 @@ pub(super) unsafe fn prepare_backup(
     let Some(r) = record else {
         return false;
     };
-    if r.phase != STAGED || !coffee_ota_record_valid(Some(r)) || !(1..=MAX_IMAGE).contains(&bytes) {
+    if r.phase != STAGED || !record::valid(r) || !(1..=MAX_IMAGE).contains(&bytes) {
         return false;
     }
     let Some(digest) = (unsafe { read_id(&digest) }) else {

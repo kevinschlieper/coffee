@@ -995,7 +995,7 @@ def verify(rust):
                 for pc in reachable(entries) for t in graph[pc]["callees"]}
     healthy = effects("coffee::ota::journal::healthy")
     journal = {*xt.JOURNAL_READ, *xt.JOURNAL_WRITE, "coffee_stage_state",
-               "coffee_ota_untracked_boot_decision",
+               "coffee::ota::record::untracked_allowed",
                "coffee::ota::media::load", "<coffee::ota::media::Active>::commit"}
     if (not journal | {"coffee_slot_mark_valid", "coffee_stage_metrics", "<coffee::ota::media::Diagnostic>::describe"} <= healthy
             or healthy & {"coffee_stage_reader", "coffee_image_hash_start", "coffee_slot_read"}):

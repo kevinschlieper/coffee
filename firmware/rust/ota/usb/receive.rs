@@ -2,7 +2,7 @@
 //! A sender that misses its deadline still consumes that receipt before it
 //! can reuse the block. HTTP owns the network prefix for an entire batch.
 #![forbid(unsafe_code)]
-use super::{Authority, GOOD, Id, MAX_IMAGE, READY, Slot, Upload, valid_id};
+use super::{Authority, GOOD, Id, MAX_IMAGE, READY, Slot, Upload, valid_authority, valid_id};
 use crate::ota::{
     update::{RECEIVE_ABORT, RECEIVE_BEGIN, RECEIVE_FINISH, RECEIVE_STREAM, RECEIVE_WRITE, Update},
     update_adapter::Loan,
@@ -19,7 +19,7 @@ impl Authority {
         release: &Id,
         fail: bool,
     ) -> Option<Upload> {
-        if !self.valid()
+        if !valid_authority(self)
             || self.generation() == u32::MAX
             || !matches!(self.state, GOOD | READY)
             || !(1..=MAX_IMAGE).contains(&size)
@@ -39,7 +39,7 @@ impl Authority {
         self.advance(GOOD).then_some(up)
     }
     pub(super) fn finish(&mut self, up: &Upload, size: u32, digest: &Id, release: &Id) -> bool {
-        if !self.valid()
+        if !valid_authority(self)
             || self.generation() == u32::MAX
             || self.state != GOOD
             || up.target != self.good ^ 1

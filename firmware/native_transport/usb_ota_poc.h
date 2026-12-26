@@ -149,12 +149,12 @@ typedef enum {
     COFFEE_USB_OTA_POC_CONFIRM_ROLLBACK = 3,
 } coffee_usb_ota_poc_confirm_action_t;
 
+#ifndef ESP_PLATFORM
 uint32_t coffee_usb_ota_poc_crc32(
     const coffee_usb_ota_poc_record_t *record);
 void coffee_usb_ota_poc_seal(coffee_usb_ota_poc_record_t *record);
 bool coffee_usb_ota_poc_record_valid(
     const coffee_usb_ota_poc_record_t *record);
-#ifndef ESP_PLATFORM
 bool coffee_usb_ota_poc_record_init(
     coffee_usb_ota_poc_record_t *record, uint32_t size_bytes,
     const char *sha256, const char *release_id);

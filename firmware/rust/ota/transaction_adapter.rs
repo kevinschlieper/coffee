@@ -1,6 +1,6 @@
 //! Host adapter for the deployed C test vectors. Firmware links neither
 //! the callback table nor the old command/result translation.
-use super::{Record, Step, coffee_ota_record_valid, confirm, record_adapter, recover};
+use super::{Record, Step, confirm, record, record_adapter, recover};
 use core::{ffi::c_void, mem::MaybeUninit};
 type Context = *mut c_void;
 type Store = unsafe extern "C" fn(Context, &Record) -> bool;
@@ -77,7 +77,7 @@ unsafe extern "C" fn coffee_ota_recovery_step(
     else {
         return finish(error, -1);
     };
-    if !coffee_ota_record_valid(Some(r)) {
+    if !record::valid(r) {
         return finish(error, -1);
     }
     let id = unsafe { record_adapter::read_id(&release) };
@@ -122,7 +122,7 @@ unsafe extern "C" fn coffee_ota_confirm_running_main(
     else {
         return finish(error, -1);
     };
-    if !coffee_ota_record_valid(Some(r)) {
+    if !record::valid(r) {
         return finish(error, -1);
     }
     let Some(id) = (unsafe { record_adapter::read_id(&release) }) else {

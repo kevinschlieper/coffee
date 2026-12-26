@@ -279,8 +279,8 @@ DIAGNOSTICS = {
     "coffee_scale_readback_reply",
     "coffee_scale_probe",
 }
-OTA_COMMON = {"coffee_usb_ota_poc_record_valid", "coffee_ota_record_crc32",
-              "coffee_ota_record_valid"}
+OTA_COMMON = {"coffee::ota::usb::valid_authority", "coffee::ota::record::checksum",
+              "coffee::ota::record::valid"}
 # Direct calls from the single recovery owner. The recovery graph
 # must expand every one down to ROM or a checked leaf. No allowance.
 REPORT_DRIVERS = {"coffee_boot_warning", "coffee_recover_phase", "coffee_boot_save_error",
@@ -318,7 +318,7 @@ ROOTS = OTA_COMMON | {
     "coffee_usb_drain_start", "coffee_usb_drain_read",
     "coffee_data_plane_ota_status",
     "coffee_data_plane_usb_ota_poc_status", "coffee_data_plane_usb_ota_poc_diagnostics",
-    "coffee_ota_untracked_boot_decision",
+    "coffee::ota::record::untracked_allowed",
     "coffee::inbox_adapter::activity_locked",
     "coffee_uart_copy_current_stop_input",
     "coffee_uart_request_stop",

@@ -138,28 +138,6 @@ impl Authority {
         self.good_index() ^ 1
     }
 
-    fn valid(&self) -> bool {
-        if self.magic != MAGIC
-            || self.version != VERSION
-            || self.length != LENGTH
-            || self.generation() == 0
-            || self.good > 1
-            || self.fail_boot > 1
-            || self.reserved != 0
-            || self.crc != self.crc().to_le_bytes()
-            || !self.slots[self.good_index()].valid()
-        {
-            return false;
-        }
-        let other = &self.slots[self.alternate()];
-        match self.state {
-            GOOD => self.fail_boot == 0 && (other.empty() || other.valid()),
-            READY | PENDING => other.valid(),
-            ROLLBACK => self.fail_boot == 0 && other.valid(),
-            _ => false,
-        }
-    }
-
     fn advance(&mut self, state: u8) -> bool {
         let Some(next) = self.generation().checked_add(1) else {
             return false;
@@ -171,6 +149,30 @@ impl Authority {
         }
         self.seal();
         true
+    }
+}
+
+#[forbid(unsafe_code)]
+#[inline(never)]
+fn valid_authority(record: &Authority) -> bool {
+    if record.magic != MAGIC
+        || record.version != VERSION
+        || record.length != LENGTH
+        || record.generation() == 0
+        || record.good > 1
+        || record.fail_boot > 1
+        || record.reserved != 0
+        || record.crc != record.crc().to_le_bytes()
+        || !record.slots[record.good_index()].valid()
+    {
+        return false;
+    }
+    let other = &record.slots[record.alternate()];
+    match record.state {
+        GOOD => record.fail_boot == 0 && (other.empty() || other.valid()),
+        READY | PENDING => other.valid(),
+        ROLLBACK => record.fail_boot == 0 && other.valid(),
+        _ => false,
     }
 }
 

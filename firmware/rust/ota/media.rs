@@ -3,8 +3,7 @@
 #![forbid(unsafe_code)]
 use super::{
     media_adapter::File,
-    record::{Record, select},
-    record_adapter::coffee_ota_record_valid,
+    record::{self, Record, select},
 };
 use core::ffi::CStr;
 
@@ -115,7 +114,7 @@ pub(super) fn read(path: &CStr, record: &mut Record) -> Read {
         };
     }
     Read {
-        status: if coffee_ota_record_valid(Some(record)) {
+        status: if record::valid(record) {
             Status::Ok
         } else {
             Status::Invalid
@@ -190,7 +189,7 @@ pub(super) fn write(path: &CStr, record: &Record, check: &mut Record) -> Result<
     // Only errors passed to the ESP log cross the platform boundary.
     const EINVAL: i32 = 22;
     const EIO: i32 = 5;
-    if !coffee_ota_record_valid(Some(record)) {
+    if !record::valid(record) {
         return Err(EINVAL);
     }
     let mut file = File::open(path, true).map_err(|(e, _)| e)?;

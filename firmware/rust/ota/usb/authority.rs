@@ -121,7 +121,7 @@ pub(super) fn health(
     let update = scratch
         .current()
         .ok_or(c"USB OTA POC lookup failed closed")?;
-    if !update.valid() {
+    if !super::valid_authority(update) {
         return Err(c"USB OTA POC authority is unavailable");
     }
     let (_, state) = Main::inspect()?;

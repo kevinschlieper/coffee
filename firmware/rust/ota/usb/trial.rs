@@ -1,7 +1,7 @@
 //! The expected image alone can install its identity in panic storage.
 //! The deliberate failure test also requires the bootloader's pending flag.
 #![forbid(unsafe_code)]
-use super::{Authority, Id, PENDING};
+use super::{Authority, Id, PENDING, valid_authority};
 pub(super) fn candidate<'a>(
     record: &'a Authority,
     main: bool,
@@ -9,11 +9,11 @@ pub(super) fn candidate<'a>(
 ) -> Option<(u8, &'a super::Slot)> {
     let slot = record.alternate();
     let image = &record.slots[slot];
-    (main && record.state == PENDING && record.valid() && release == Some(&image.release))
+    (main && record.state == PENDING && valid_authority(record) && release == Some(&image.release))
         .then_some((slot as u8, image))
 }
 pub(super) fn hold(record: &Authority, main: bool, pending: bool) -> bool {
-    main && pending && record.state == PENDING && record.fail_boot != 0 && record.valid()
+    main && pending && record.state == PENDING && record.fail_boot != 0 && valid_authority(record)
 }
 #[cfg(any(feature = "watch-host", target_arch = "xtensa"))]
 pub(in crate::ota) fn inspect(memory: &mut Authority) -> (bool, bool) {

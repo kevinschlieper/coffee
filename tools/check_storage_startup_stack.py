@@ -98,8 +98,8 @@ FUNCTION_MATCHERS = {
     "journal_load": lambda name: name == "coffee::ota::media::load",
     "journal_read": lambda name: name == "coffee::ota::media::read",
     "journal_select": lambda name: name == "coffee::ota::record::select",
-    "ota_record_valid": lambda name: name == "coffee_ota_record_valid",
-    "ota_record_crc32": lambda name: name == "coffee_ota_record_crc32",
+    "ota_record_valid": lambda name: name == "coffee::ota::record::valid",
+    "ota_record_crc32": lambda name: name == "coffee::ota::record::checksum",
     "coffee_db_fit_next": lambda name: name == "coffee_db_fit_next",
     "coffee_db_fit_begin": lambda name: name == "coffee_db_fit_begin",
     "sqlite3_step": lambda name: name == "sqlite3_step",
@@ -913,7 +913,7 @@ def _check_elf(elf, toolchain_dir, rust=None):
     # and the full driver ceiling at the deepest possible Rust frame.
     roots = rust["entry_peaks_bytes"]
     journal_decode_depth = max(journal_decode_depth,
-        frame_sizes["journal_read"] + roots["coffee_ota_record_valid"],
+        frame_sizes["journal_read"] + roots["coffee::ota::record::valid"],
         rust["functions"][hex(symbols["journal_select"][0])]["peak_bytes"])
     if frame_sizes["journal_load"] + journal_decode_depth > roots["coffee_update_mount"]:
         raise ValueError("journal validation exceeds the linked mount prefix")

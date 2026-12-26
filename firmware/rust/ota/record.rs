@@ -1,7 +1,6 @@
 //! SD journal version 1. The CRC covers the wire bytes, including reserved
 //! bytes. There is no implicit alignment or host-endian integer on disk.
 #![forbid(unsafe_code)]
-use super::record_adapter::{coffee_ota_record_crc32, coffee_ota_record_valid};
 use super::{
     BACKUP_VERIFIED, MAIN_CONFIRMING, MAIN_SELECTED, RESTORE_SELECTED, ROLLBACK_CONFIRMING, STAGED,
 };
@@ -69,14 +68,14 @@ impl Record {
         self.backup_digest = [0; 65];
         self.backup_bytes = [0; 4];
         self.seal();
-        coffee_ota_record_valid(Some(self))
+        valid(self)
     }
 
     pub(super) fn backup(&mut self, bytes: u32, digest: &Id) -> bool {
         self.backup_bytes = bytes.to_le_bytes();
         self.backup_digest = *digest;
         self.advance_to(BACKUP_VERIFIED);
-        coffee_ota_record_valid(Some(self))
+        valid(self)
     }
 
     pub(super) fn generation(&self) -> u32 {
@@ -88,7 +87,7 @@ impl Record {
         self.version = VERSION;
         self.length = LENGTH;
         self.reserved = [0; 3];
-        self.crc = coffee_ota_record_crc32(Some(self)).to_le_bytes();
+        self.crc = checksum(self).to_le_bytes();
     }
 
     fn advance_to(&mut self, phase: u8) {
@@ -103,10 +102,9 @@ impl Record {
     }
 }
 
-impl Record {
-    pub(super) fn checksum(&self) -> u32 {
-        crc32(&self.bytes()[..offset_of!(Record, crc)])
-    }
+#[inline(never)]
+pub(super) fn checksum(record: &Record) -> u32 {
+    crc32(&record.bytes()[..offset_of!(Record, crc)])
 }
 
 pub(super) fn crc32(bytes: &[u8]) -> u32 {
@@ -120,47 +118,44 @@ pub(super) fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-impl Record {
-    pub(super) fn valid(&self) -> bool {
-        if self.magic != MAGIC
-            || self.version != VERSION
-            || self.length != LENGTH
-            || self.generation() == 0
-            || !(STAGED..=ROLLBACK_CONFIRMING).contains(&self.phase)
-            || !valid_id(&self.transaction)
-            || !valid_id(&self.previous)
-            || !valid_id(&self.candidate)
-            || !valid_id(&self.candidate_digest)
-            || !(1..=MAX_IMAGE).contains(&u32::from_le_bytes(self.candidate_bytes))
-            || coffee_ota_record_crc32(Some(self)).to_le_bytes() != self.crc
-        {
-            return false;
-        }
-        let bytes = u32::from_le_bytes(self.backup_bytes);
-        if self.phase == STAGED {
-            bytes == 0 && self.backup_digest[0] == 0
-        } else {
-            (1..=MAX_IMAGE).contains(&bytes) && valid_id(&self.backup_digest)
-        }
+#[inline(never)]
+pub(super) fn valid(record: &Record) -> bool {
+    if record.magic != MAGIC
+        || record.version != VERSION
+        || record.length != LENGTH
+        || record.generation() == 0
+        || !(STAGED..=ROLLBACK_CONFIRMING).contains(&record.phase)
+        || !valid_id(&record.transaction)
+        || !valid_id(&record.previous)
+        || !valid_id(&record.candidate)
+        || !valid_id(&record.candidate_digest)
+        || !(1..=MAX_IMAGE).contains(&u32::from_le_bytes(record.candidate_bytes))
+        || checksum(record).to_le_bytes() != record.crc
+    {
+        return false;
+    }
+    let bytes = u32::from_le_bytes(record.backup_bytes);
+    if record.phase == STAGED {
+        bytes == 0 && record.backup_digest[0] == 0
+    } else {
+        (1..=MAX_IMAGE).contains(&bytes) && valid_id(&record.backup_digest)
     }
 }
 
 // Both activation and health checks must reach this same fail-closed
 // decision as a separately verifiable vertex in the linked image.
-#[inline(always)]
-pub(super) fn untracked_boot_decision(present: bool, record: Option<&Record>) -> i32 {
+#[inline(never)]
+pub(super) fn untracked_allowed(present: bool, record: Option<&Record>) -> bool {
     match (present, record) {
-        (false, None) => 0,
-        (true, Some(r))
-            if coffee_ota_record_valid(Some(r))
+        (false, None) => true,
+        (true, Some(r)) => {
+            valid(r)
                 && !matches!(
                     r.phase,
                     MAIN_SELECTED | RESTORE_SELECTED | MAIN_CONFIRMING | ROLLBACK_CONFIRMING
-                ) =>
-        {
-            0
+                )
         }
-        _ => -1,
+        _ => false,
     }
 }
 
@@ -168,8 +163,8 @@ pub(super) fn untracked_boot_decision(present: bool, record: Option<&Record>) ->
 // happened to fill a valid record before a trailing-byte or close error.
 #[inline(never)]
 pub(super) fn select(first: Option<&Record>, second: Option<&Record>) -> Option<u8> {
-    let a = first.filter(|r| coffee_ota_record_valid(Some(r)));
-    let b = second.filter(|r| coffee_ota_record_valid(Some(r)));
+    let a = first.filter(|r| valid(r));
+    let b = second.filter(|r| valid(r));
     let choose_second = match (a, b) {
         (None, None) => return None,
         (None, _) => true,

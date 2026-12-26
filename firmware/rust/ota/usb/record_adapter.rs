@@ -10,10 +10,10 @@ impl Authority {
     }
 }
 
-#[inline(never)]
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-pub(super) extern "C" fn coffee_usb_ota_poc_record_valid(record: Option<&Authority>) -> bool {
-    record.is_some_and(Authority::valid)
+extern "C" fn coffee_usb_ota_poc_record_valid(record: Option<&Authority>) -> bool {
+    record.is_some_and(super::valid_authority)
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -146,7 +146,7 @@ mod host {
         let (Some(r), Some(out)) = (record, out) else {
             return Reject;
         };
-        if !r.valid() {
+        if !valid_authority(r) {
             return Reject;
         }
         let Some(release) = (unsafe { read_hex::<true>(&embedded) }) else {
@@ -182,6 +182,6 @@ mod host {
     pub extern "C" fn coffee_usb_ota_poc_prepare_activation(
         record: Option<&mut Authority>,
     ) -> bool {
-        record.is_some_and(|r| r.valid() && r.state == READY && r.advance(PENDING))
+        record.is_some_and(|r| valid_authority(r) && r.state == READY && r.advance(PENDING))
     }
 }

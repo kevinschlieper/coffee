@@ -1,7 +1,7 @@
 //! One NVS authority for the main and recovery images. Only absence
 //! of the namespace or key before a read permits journal fallback.
 #![forbid(unsafe_code)]
-use super::{Authority, nvs_adapter::Namespace, record_adapter::coffee_usb_ota_poc_record_valid};
+use super::{Authority, nvs_adapter::Namespace, valid_authority};
 #[cfg(any(
     feature = "watch-host",
     feature = "boot-host",
@@ -58,9 +58,7 @@ pub(in crate::ota) fn load(out: &mut Authority) -> Lookup {
     // Disappearance after the successful probe is an I/O failure.
     match count {
         Err(_) => Lookup::Error,
-        Ok(n) if n == size_of::<Authority>() && coffee_usb_ota_poc_record_valid(Some(out)) => {
-            Lookup::Present
-        }
+        Ok(n) if n == size_of::<Authority>() && valid_authority(out) => Lookup::Present,
         _ => {
             *out = Authority::EMPTY;
             Lookup::Corrupt
@@ -74,7 +72,7 @@ pub(in crate::ota) fn load(out: &mut Authority) -> Lookup {
     target_arch = "xtensa"
 ))]
 pub(in crate::ota) fn persist(next: &Authority) -> bool {
-    if !coffee_usb_ota_poc_record_valid(Some(next)) {
+    if !valid_authority(next) {
         return false;
     }
     let Ok(mut dest) = Namespace::<true>::open(STORE) else {
