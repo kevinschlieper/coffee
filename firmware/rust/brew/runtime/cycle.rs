@@ -2,7 +2,12 @@ use super::*;
 
 impl Runtime {
     #[inline(never)]
-    pub(super) fn cycle(&mut self, work: &mut Work, scratch: &mut Scratch) {
+    pub(super) fn cycle(
+        &mut self,
+        work: &mut Work,
+        scratch: &mut Scratch,
+        events: &mut io::Events<'_>,
+    ) {
         if !self.maintain_armed_session() {
             return;
         }
@@ -39,12 +44,7 @@ impl Runtime {
         let mut event_backlog = false;
         let mut event_brew_rise_us: u64 = 0;
         let mut event_reason = if armed {
-            self.consume_machine_events(
-                &mut work.events,
-                input,
-                &mut event_backlog,
-                &mut event_brew_rise_us,
-            )
+            self.consume_machine_events(events, input, &mut event_backlog, &mut event_brew_rise_us)
         } else {
             ""
         };

@@ -10,10 +10,11 @@ pub(super) use crate::pump::state::commands::{
     admit as pump_strength_auto_stop_admit, cancel as pump_strength_auto_stop_cancel,
     flush as brew_flush_override,
 };
+#[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
+use core::ptr::NonNull;
 use core::{
     cell::UnsafeCell,
     ffi::c_void,
-    ptr::NonNull,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -22,13 +23,11 @@ use crate::transport::capture::events_adapter::read as read_events;
 use crate::transport::capture::{BATCH, Batch};
 use core::mem::MaybeUninit;
 
-pub(super) struct Events(Option<NonNull<MaybeUninit<Batch>>>);
-impl Events {
+pub(super) struct Events<'a>(Option<&'a mut MaybeUninit<Batch>>);
+
+impl Events<'_> {
     pub(super) fn read(&mut self, cursor: u32) -> Option<&Batch> {
-        // SAFETY: only this task can access the block passed to spawn.
-        // The returned loan ends before another read can reuse it.
-        let out = unsafe { self.0.as_mut()?.as_mut() };
-        read_events(cursor, BATCH, out)
+        read_events(cursor, BATCH, self.0.as_deref_mut()?)
     }
 }
 
@@ -58,7 +57,8 @@ unsafe extern "C" {
     safe fn coffee_brew_wake_tick() -> u32;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
     fn coffee_boot_take_brew() -> *mut c_void;
-    fn coffee_brew_wait(uptime: &mut u32) -> bool;
+    #[link_name = "coffee_brew_wait"]
+    pub(super) safe fn wait(uptime: &mut u32) -> bool;
 }
 #[cfg(any(target_arch = "xtensa", feature = "signal-host"))]
 pub(super) use crate::control::brew::{
@@ -236,7 +236,6 @@ impl Task {
     const NEW: Self = Self {
         runtime: Runtime::EMPTY,
         work: Work {
-            events: Events(None),
             input: Snapshot::EMPTY,
             stop: StopInput::EMPTY,
         },
@@ -258,8 +257,11 @@ pub unsafe extern "C" fn coffee_brew_task(events: *mut c_void) {
         return;
     }
     let task = unsafe { &mut *TASK.0.get() };
-    task.work.events = Events(NonNull::new(events.cast()));
-    let mut wake = coffee_brew_wake_tick();
+    // SAFETY: the launcher transfers the batch exclusively to this task.
+    // The host can lend a different block for the next invocation. Never
+    // save the loan in TASK, even on a failed workspace checkout.
+    let events = Events(unsafe { events.cast::<MaybeUninit<Batch>>().as_mut() });
+    let wake = coffee_brew_wake_tick();
     #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
     let scratch = {
         let Some(workspace) = crate::boot_adapter::take_brew() else {
@@ -280,12 +282,7 @@ pub unsafe extern "C" fn coffee_brew_task(events: *mut c_void) {
         },
         simulated: PumpDecision::EMPTY,
     };
-    loop {
-        task.runtime.turn(&mut task.work, scratch);
-        if !unsafe { coffee_brew_wait(&mut wake) } {
-            break;
-        }
-    }
+    task.runtime.run(&mut task.work, scratch, events, wake);
     #[cfg(any(feature = "brew-host", feature = "machine-host"))]
     ACTIVE.store(false, Ordering::Release);
 }

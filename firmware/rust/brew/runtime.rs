@@ -9,15 +9,20 @@ use crate::thermal::live::{
 };
 
 mod constants;
+#[forbid(unsafe_code)]
 mod cycle;
 mod io;
+#[forbid(unsafe_code)]
 mod lifecycle;
 pub(crate) mod mail;
 mod mail_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use mail_adapter::copy_status;
+#[forbid(unsafe_code)]
 mod preheat;
+#[forbid(unsafe_code)]
 mod steam;
+#[forbid(unsafe_code)]
 mod thermal;
 
 use super::steam::step_filtered as steam_pid_step_filtered;
@@ -48,7 +53,6 @@ enum Warmup {
 }
 
 struct Work {
-    events: io::Events,
     input: Snapshot,
     stop: StopInput,
 }
@@ -145,6 +149,7 @@ struct Runtime {
     #[cfg(feature = "brew-host")]
     thermal_projection_calculations: u32,
 }
+#[forbid(unsafe_code)]
 impl Runtime {
     const EMPTY: Self = Self {
         arm_session: [0; 64],
@@ -216,6 +221,7 @@ impl Runtime {
     };
 }
 
+#[forbid(unsafe_code)]
 impl Runtime {
     fn preheat_warmup_consume(&mut self) {
         if self.preheat_warmup_stage == Warmup::Heating
@@ -232,6 +238,7 @@ impl Runtime {
     }
 }
 
+#[forbid(unsafe_code)]
 impl Runtime {
     fn initialize(&mut self, reason: &str) {
         self.status.steam_target_temperature_c = self.steam_config.target;
@@ -300,7 +307,7 @@ impl Runtime {
 
     fn consume_machine_events(
         &mut self,
-        events: &mut io::Events,
+        events: &mut io::Events<'_>,
         input: &Signals,
         backlog: &mut bool,
         brew_rise_us: &mut u64,
@@ -339,7 +346,23 @@ impl Runtime {
         ""
     }
 
-    fn turn(&mut self, work: &mut Work, scratch: &mut Scratch) {
+    #[inline(always)]
+    fn run(
+        &mut self,
+        work: &mut Work,
+        scratch: &mut Scratch,
+        mut events: io::Events<'_>,
+        mut wake: u32,
+    ) {
+        loop {
+            self.turn(work, scratch, &mut events);
+            if !io::wait(&mut wake) {
+                break;
+            }
+        }
+    }
+
+    fn turn(&mut self, work: &mut Work, scratch: &mut Scratch, events: &mut io::Events<'_>) {
         self.iteration_bridge_us = 0;
         let start = io::now();
         if let Some(command) = io::take_command() {
@@ -349,7 +372,7 @@ impl Runtime {
             self.changed();
             command.complete(&self.status);
         }
-        self.cycle(work, scratch);
+        self.cycle(work, scratch, events);
         let duration = io::now().saturating_sub(start);
         self.status.last_cycle_us = duration;
         self.status.max_cycle_us = self.status.max_cycle_us.max(duration);
