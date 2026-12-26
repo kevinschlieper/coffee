@@ -356,13 +356,13 @@ ROOTS = OTA_COMMON | {
     "coffee_data_plane_snapshot", "coffee_data_plane_stop_learning_completion",
     "coffee_data_plane_display_ui_wake",
     "coffee_thermal_fit_reason_name",
-    "coffee_cycle_timer",
+    "coffee::scale::timer_adapter::cycle",
     "coffee_bookoo_timer_command_name",
     "coffee_bookoo_timer_command_state_name",
     "coffee_bookoo_timer_reason_name",
     "coffee_bookoo_timer_state_name",
     "coffee_scale_receive", "coffee_scale_advertisement",
-    "coffee_ble_output_stop_snapshot", "coffee_scale_report",
+    "coffee::scale::report_adapter::stop_snapshot", "coffee_scale_report",
     "coffee_scale_start", "coffee_scale_timeout",
     "coffee_scale_configure",
     "coffee_scale_scan", "coffee_scale_select",
@@ -405,7 +405,7 @@ ROOTS = OTA_COMMON | {
     "coffee_history_restore", "coffee_history_settings", "coffee_history_set",
     "coffee_data_plane_status",
     "coffee_data_plane_control_owner_wait", "coffee_data_plane_control_owner_wake",
-    "coffee_data_plane_control_owner_wake_for_scale", "coffee_data_plane_control_owner_wake_ui",
+    "coffee::wake::scale", "coffee::wake::ui",
     "coffee_uart_storage_queue_snapshot",
     "coffee_uart_worker_task",
     "coffee_uart_supervisor_task",
@@ -421,7 +421,7 @@ ROOTS = OTA_COMMON | {
     "coffee::brew::input::startup_prime_safe",
     "coffee_data_plane_pressure_status",
     "coffee_pump_task",
-    "coffee_scale_handoff_push",
+    "coffee::scale::handoff_adapter::push",
 }
 # All accepted instructions other than control flow, stores and ENTRY either
 # write their first operand or leave integer registers unchanged.

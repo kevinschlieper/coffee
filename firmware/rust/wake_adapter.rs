@@ -67,16 +67,18 @@ mod native {
         wake::control();
     }
 
-    #[inline(never)]
-    #[unsafe(export_name = "coffee_data_plane_control_owner_wake_ui")]
-    pub(crate) extern "C" fn ui() {
-        wake::ui();
+    pub(crate) use wake::{scale, ui};
+
+    #[cfg(not(target_arch = "xtensa"))]
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_data_plane_control_owner_wake_ui() {
+        ui();
     }
 
-    #[inline(never)]
-    #[unsafe(export_name = "coffee_data_plane_control_owner_wake_for_scale")]
-    pub(crate) extern "C" fn scale() {
-        wake::scale();
+    #[cfg(not(target_arch = "xtensa"))]
+    #[unsafe(no_mangle)]
+    extern "C" fn coffee_data_plane_control_owner_wake_for_scale() {
+        scale();
     }
 
     #[unsafe(no_mangle)]

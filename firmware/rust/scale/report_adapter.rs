@@ -26,11 +26,14 @@ extern "C" fn coffee_scale_report(timeout: i32, out: &mut Report) -> u32 {
     (super::lifecycle::STARTUP_US / 1000) as u32
 }
 
-#[unsafe(no_mangle)]
 #[inline(never)]
-pub(crate) extern "C" fn coffee_ble_output_stop_snapshot(
-    out: &mut crate::snapshots::Scale,
-) -> bool {
+pub(crate) fn stop_snapshot(out: &mut crate::snapshots::Scale) -> bool {
     *out = manager(|owner| owner.control_view());
     true
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_ble_output_stop_snapshot(out: &mut crate::snapshots::Scale) -> bool {
+    stop_snapshot(out)
 }

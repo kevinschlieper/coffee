@@ -41,7 +41,7 @@ mod report;
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 mod report_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(crate) use report_adapter::coffee_ble_output_stop_snapshot;
+pub(crate) use report_adapter::stop_snapshot;
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
 mod start;
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]

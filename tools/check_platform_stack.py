@@ -132,7 +132,7 @@ CLIENTS = {*PUMP_CLIENTS, "coffee_brew_runtime_stack_min_free_bytes",
            "coffee_data_plane_touch_events", "coffee_data_plane_display_rotation_request",
            "coffee_uart_copy_current_stop_input",
            "coffee_data_plane_control_owner_wait", "coffee_data_plane_control_owner_wake",
-           "coffee_data_plane_control_owner_wake_ui", "coffee_data_plane_control_owner_wake_for_scale",
+           "coffee::wake::ui", "coffee::wake::scale",
            "coffee_data_plane_usb_ota_poc_status", "coffee_data_plane_usb_ota_poc_diagnostics",
            "coffee_data_plane_ota_status",
            "coffee_data_plane_flow_debug_capture_status", SHOT_SUBMIT,
@@ -184,8 +184,8 @@ DIAGNOSTIC_IMPORTS = {
 DIAGNOSTIC_CLIENTS = set(DIAGNOSTIC_IMPORTS)
 IO_CLIENTS = ({PROFILE_SUBMIT, "coffee_cpu_snapshot", "coffee_scale_start", "coffee_scale_timeout"} | xt.PRODUCERS | xt.START_JOURNAL | xt.DISPLAY_CAPTURE | set(xt.DISPLAY_LAYOUT) | RADIO_INGRESS
               | HISTORY | FLOW | WORKSPACE | set(CONTROL) | {"coffee_command_submit",
-                  "coffee_scale_tare", "coffee_scale_configure", "coffee_cycle_timer",
-                  "coffee_scale_report", "coffee_ble_output_stop_snapshot"})
+                  "coffee_scale_tare", "coffee_scale_configure", "coffee::scale::timer_adapter::cycle",
+                  "coffee_scale_report", "coffee::scale::report_adapter::stop_snapshot"})
 # The two ordinary restart branches share the existing platform graph.
 # The terminal reset and Wi-Fi hook use separate walks and budgets.
 SHUTDOWN = {"esp_sync_timekeeping_timers", "vTaskSuspendAll"}
@@ -593,8 +593,8 @@ def verify(rust):
             ("coffee_data_plane_flow_debug_capture_status", {"coffee_slot_lock"}),
             ("coffee_data_plane_control_owner_wait", {"coffee_wake_take"}),
             ("coffee_data_plane_control_owner_wake", {"coffee_wake_give"}),
-            ("coffee_data_plane_control_owner_wake_ui", {"coffee_wake_give"}),
-            ("coffee_data_plane_control_owner_wake_for_scale",
+            ("coffee::wake::ui", {"coffee_wake_give"}),
+            ("coffee::wake::scale",
              {"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_give"}),
             ("coffee_data_plane_status", {"coffee_history_lock", "coffee_slot_lock", "coffee_slot_clock",
                                          "coffee_status_shots", "coffee_telemetry_depth"}),
@@ -830,7 +830,7 @@ def verify(rust):
                 "coffee_storage_wait", "coffee_brew_enter", "coffee_brew_leave",
                 "coffee::recorder::queue_adapter::history", io.HEALTH + "database",
                 "coffee::storage::failures::database", "coffee_sqlite_vfs_copy_last_error",
-                "coffee_storage_read", "coffee_data_plane_control_owner_wake_ui",
+                "coffee_storage_read", "coffee::wake::ui",
                 "coffee_receive_execute", "coffee_update_mount",
                 "<coffee::ota::media::Active>::commit",
                 "coffee::ota::media::load", "coffee_rtc_context_read", "coffee_rtc_context_commit",
@@ -842,7 +842,7 @@ def verify(rust):
     # occur elsewhere in the storage loop as well.
     for action, drivers in (
             ("sample", {"coffee_slot_lock", "coffee_storage_stack_free", "coffee_storage_warning"}),
-            ("database", {"coffee_slot_lock", "coffee_data_plane_control_owner_wake_ui"}),
+            ("database", {"coffee_slot_lock", "coffee::wake::ui"}),
             ("error", {"coffee_slot_lock"}), ("operation", {"coffee_slot_lock"})):
         entry, = (pc for pc in callbacks if graph[pc]["name"] == io.HEALTH + action)
         if missing := drivers - {graph[pc]["name"] for pc in reachable([entry])}:
@@ -930,7 +930,7 @@ def verify(rust):
                for pc in query for t in graph[pc]["callees"]}
     required = {"coffee_slot_lock", "coffee_slot_alloc", "coffee_slot_free", "coffee_slot_clock",
                 sqlite.STORE + "diagnostic", io.HEALTH + "database", "coffee::pump::state::select_recipe",
-                "coffee_data_plane_control_owner_wake_ui"}
+                "coffee::wake::ui"}
     if missing := required - effects:
         raise ValueError(f"unverified query operations: {sorted(missing)}")
     # Check cold startup and every remount independently of activation.
@@ -1051,7 +1051,7 @@ def verify(rust):
         if not any(pc in touch_calls and fn["name"] == name for pc, fn in rust["functions"].items()):
             raise ValueError(f"missing touch call to {name}")
     for entry, drivers in (("coffee_touch_task", {"coffee_slot_lock", "coffee_slot_clock",
-                            "coffee_data_plane_control_owner_wake_ui"}),
+                            "coffee::wake::ui"}),
                            ("coffee_data_plane_touch_events", {"coffee_slot_lock",
                                "<coffee::display::touch::History>::read"}),
                            ("coffee_data_plane_display_rotation_request", {"coffee_slot_lock", "coffee_touch_signal",
@@ -1095,7 +1095,7 @@ def verify(rust):
         raise ValueError("unverified scale sample or tare observation")
     required = {"coffee_scale_lifecycle_enter", "coffee_scale_leave",
                 "coffee::wake_adapter::native::coffee_wake_phase", "coffee_brew_enter", "coffee_brew_leave",
-                "coffee_wake_give", "coffee_data_plane_control_owner_wake_for_scale"}
+                "coffee_wake_give", "coffee::wake::scale"}
     if missing := required - {graph[pc]["name"] for pc in reachable(publish)}:
         raise ValueError(f"missing scale publication calls to {sorted(missing)}")
     # Each sensor must reach the production queue handoff from its own
@@ -1109,7 +1109,7 @@ def verify(rust):
         drivers = {send, "coffee_slot_lock"}
         if sensor == "scale":
             drivers.update({"coffee_brew_enter", "coffee_brew_leave", "coffee_wake_give"})
-            if roots["coffee_data_plane_control_owner_wake_for_scale"]["address"] not in reachable(entries):
+            if roots["coffee::wake::scale"]["address"] not in reachable(entries):
                 raise ValueError("missing scale wake after sensor admission")
         calls = reachable(entries)
         imports = {driver for pc in calls if pc in rust["functions"]
@@ -1153,7 +1153,7 @@ def verify(rust):
                 "coffee_layout_lock", "coffee_layout_unlock",
                 "coffee::display::capture_adapter::activate", "coffee::display::capture_adapter::present",
                 "coffee::display::capture_adapter::rotate", "coffee::display::capture_adapter::service",
-                "coffee_data_plane_control_owner_wake_ui",
+                "coffee::wake::ui",
                 "coffee_display_capture_alloc",
                 "coffee_display_capture_rgb", xt.DISPLAY_GEOMETRY,
                 "coffee::startup::worker", "coffee_diagnostic_stack",
@@ -1170,7 +1170,7 @@ def verify(rust):
                 "coffee::brew::observation_adapter::read::brew_runtime_snapshot",
                 "coffee::brew::runtime::mail_adapter::copy_status",
                 "coffee_data_plane_pump_strength_status", "coffee_data_plane_pressure_status",
-                "coffee_ble_output_stop_snapshot",
+                "coffee::scale::report_adapter::stop_snapshot",
                 "coffee::display::compose_adapter::compose", "coffee_display_primitive", "coffee::display::canvas_adapter::paint",
                 "coffee_canvas_draw", "spi_bus_lock_acquire_end", "spi_bus_lock_acquire_start",
                 "m5::Speaker_Class::begin()", "m5::Speaker_Class::end()", panel.AMP,
@@ -1291,10 +1291,10 @@ def verify(rust):
     linked = {graph.get(pc, rust["functions"].get(pc, {})).get("name") for pc in destinations}
     required = {"coffee_brew_enter", "coffee_brew_leave", "<coffee::identity::Identity>::record",
                 "coffee_telemetry_receive", "coffee_telemetry_signal", "coffee_telemetry_depth",
-                "coffee::startup::worker", "coffee_diagnostic_stack", "coffee_ble_output_stop_snapshot",
+                "coffee::startup::worker", "coffee_diagnostic_stack", "coffee::scale::report_adapter::stop_snapshot",
                 "coffee::transport::capture::events_adapter::frame", "coffee_slot_lock",
                 "coffee_event_space", "coffee_event_send",
-                "coffee_cycle_timer", "coffee_pump_notify",
+                "coffee::scale::timer_adapter::cycle", "coffee_pump_notify",
                 "coffee_record_random", "coffee_record_clock", "coffee_record_wall",
                 "xQueueGenericSend", "xQueueReceive"}
     state = "<coffee::recorder::telemetry::State>::"

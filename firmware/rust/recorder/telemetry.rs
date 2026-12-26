@@ -330,13 +330,7 @@ impl State {
         if wake {
             crate::wake_adapter::control();
         }
-        crate::scale::timer_adapter::coffee_cycle_timer(
-            &mut self.timer,
-            &self.cycle,
-            &self.live,
-            &drive,
-            at,
-        );
+        crate::scale::timer_adapter::cycle(&mut self.timer, &self.cycle, &self.live, &drive, at);
     }
 }
 
@@ -347,11 +341,11 @@ impl State {
 impl State {
     pub(super) fn readiness(&mut self, at: u64) {
         #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
-        use super::telemetry_fixture::coffee_ble_output_stop_snapshot;
+        use super::telemetry_fixture::coffee_ble_output_stop_snapshot as stop_snapshot;
         #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-        use crate::scale::coffee_ble_output_stop_snapshot;
+        use crate::scale::stop_snapshot;
         let mut scale = super::Scale::EMPTY;
-        if at != 0 && coffee_ble_output_stop_snapshot(&mut scale) {
+        if at != 0 && stop_snapshot(&mut scale) {
             self.recording.recorder.readiness(&scale, at);
         }
     }

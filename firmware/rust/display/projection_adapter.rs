@@ -11,7 +11,7 @@ use crate::snapshots::{MachineSnapshot, Snapshot};
 use crate::snapshots::{PressureStatus, PumpStatus};
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-use crate::scale::coffee_ble_output_stop_snapshot;
+use crate::scale::stop_snapshot;
 
 #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
 unsafe extern "C" {
@@ -31,7 +31,8 @@ unsafe extern "C" {
     safe fn coffee_data_plane_pump_strength_status(out: &mut PumpStatus) -> bool;
     safe fn coffee_data_plane_pressure_status(out: &mut PressureStatus) -> bool;
     #[cfg(not(any(target_arch = "xtensa", feature = "machine-host")))]
-    safe fn coffee_ble_output_stop_snapshot(out: &mut crate::snapshots::Scale) -> bool;
+    #[link_name = "coffee_ble_output_stop_snapshot"]
+    safe fn stop_snapshot(out: &mut crate::snapshots::Scale) -> bool;
     safe fn coffee_display_wall() -> i64;
     fn coffee_display_wifi(network: *mut core::ffi::c_void) -> bool;
 }
@@ -47,7 +48,7 @@ pub(super) unsafe fn refresh(state: &mut DisplayProjection, network: NonNull<c_v
     copy_status(&mut state.brew);
     coffee_data_plane_pump_strength_status(&mut state.pump);
     coffee_data_plane_pressure_status(&mut state.pressure);
-    coffee_ble_output_stop_snapshot(&mut state.scale);
+    stop_snapshot(&mut state.scale);
     let mut turn = DisplayTransition::EMPTY;
     read_context(state, &mut turn);
     observe::refresh(

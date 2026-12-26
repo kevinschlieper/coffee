@@ -873,8 +873,10 @@ bool coffee_test_wake_start(void);
 bool coffee_data_plane_started(void);
 #endif
 void coffee_data_plane_control_owner_wake(void);
+#ifndef ESP_PLATFORM
 void coffee_data_plane_control_owner_wake_ui(void);
 void coffee_data_plane_control_owner_wake_for_scale(void);
+#endif
 uint32_t coffee_data_plane_control_owner_wait(int32_t timeout_ms);
 void coffee_data_plane_startup_confirmed(void);
 void coffee_data_plane_start_error(char *buffer, size_t capacity);

@@ -1,4 +1,4 @@
-//! ABI names for the linked telemetry entry and the VM's display strings.
+//! Telemetry timer delivery and the VM's display strings.
 use super::timer;
 use core::ffi::c_char;
 
@@ -10,8 +10,8 @@ mod host;
     feature = "scale-host",
     feature = "timer-probe-host"
 ))]
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn coffee_cycle_timer(
+#[inline(never)]
+pub(crate) fn cycle(
     observer: &mut timer::Observer,
     cycle: &crate::snapshots::Cycle,
     live: &crate::snapshots::Live,

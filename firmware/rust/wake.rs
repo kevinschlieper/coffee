@@ -34,10 +34,12 @@ pub(crate) fn control() {
     signal(CONTROL)
 }
 
+#[inline(never)]
 pub(crate) fn ui() {
     signal(UI)
 }
 
+#[inline(never)]
 pub(crate) fn scale() {
     if matches!(io::coffee_wake_phase(), LIVE_MACHINE | LIVE_TAIL) {
         control()

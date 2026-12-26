@@ -23,8 +23,10 @@ typedef struct {
     uint64_t sample_received_us;
 } coffee_ble_output_stop_snapshot_t;
 
+#ifndef ESP_PLATFORM
 bool coffee_ble_output_stop_snapshot(
     coffee_ble_output_stop_snapshot_t *snapshot);
+#endif
 
 #ifdef __cplusplus
 }

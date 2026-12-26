@@ -15,8 +15,22 @@ unsafe extern "C" fn coffee_scale_handoff_init() {
     unsafe { RING.0.get().write_bytes(0, 1) };
 }
 
-#[unsafe(no_mangle)]
+// SAFETY: the ingress port holds pipeline_mux until push returns. Only
+// a rejected or oversized notification has no complete payload.
 #[inline(never)]
+unsafe fn push(
+    bytes: Option<&[u8]>,
+    len: usize,
+    received_us: u64,
+    generation: u32,
+    address_type: u8,
+    address: Option<&[u8; 6]>,
+) -> bool {
+    unsafe { &mut *RING.0.get() }.push(bytes, len, received_us, generation, address_type, address)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_scale_handoff_push(
     bytes: *const u8,
     len: usize,
@@ -28,7 +42,7 @@ unsafe extern "C" fn coffee_scale_handoff_push(
     // Oversized notifications retain their length for malformed reporting.
     let bytes = (!bytes.is_null() && len <= FRAME_BYTES)
         .then(|| unsafe { core::slice::from_raw_parts(bytes, len) });
-    unsafe { &mut *RING.0.get() }.push(bytes, len, received_us, generation, address_type, address)
+    unsafe { push(bytes, len, received_us, generation, address_type, address) }
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "scale-host"))]
@@ -219,14 +233,7 @@ pub(super) mod ingress {
         let now = coffee_scale_received_us();
         let pushed = unsafe {
             coffee_scale_pipeline_enter();
-            let ok = coffee_scale_handoff_push(
-                bytes.as_ptr(),
-                len,
-                now,
-                generation,
-                kind,
-                Some(&address),
-            );
+            let ok = push(bytes.get(..len), len, now, generation, kind, Some(&address));
             coffee_scale_pipeline_leave();
             ok
         };

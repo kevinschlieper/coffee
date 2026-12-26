@@ -113,7 +113,7 @@ unsafe extern "C" {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(super) use crate::scale::coffee_ble_output_stop_snapshot as ble_output_stop_snapshot;
+pub(super) use crate::scale::stop_snapshot as ble_output_stop_snapshot;
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(super) use crate::brew::read::{brew_input, brew_request_snapshot, brew_runtime_snapshot};

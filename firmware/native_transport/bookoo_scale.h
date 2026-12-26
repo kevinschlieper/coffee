@@ -165,21 +165,17 @@ typedef enum {
 
 bool coffee_scale_decode_frame(const uint8_t *bytes, size_t length,
                                coffee_scale_decoded_t *decoded);
-#endif
-/* Initialize before starting the host. Push and detach under pipeline_mux. */
+/* Host inspection of the production handoff. */
 void coffee_scale_handoff_init(void);
 bool coffee_scale_handoff_push(const uint8_t *bytes, size_t length,
                                 uint64_t received_us, uint32_t generation,
                                 uint8_t address_type,
                                 const uint8_t address[6]);
-#ifndef __XTENSA__
 size_t coffee_scale_handoff_take(coffee_scale_raw_frame_t *frames,
                                  size_t maximum_frames,
                                  uint32_t *lost_frames,
                                  uint64_t *lost_first_us,
                                  uint64_t *lost_last_us);
-#endif
-#ifndef ESP_PLATFORM
 void coffee_scale_processor_init(coffee_scale_processor_t *processor);
 uint32_t coffee_scale_processor_new_generation(
     coffee_scale_processor_t *processor);
