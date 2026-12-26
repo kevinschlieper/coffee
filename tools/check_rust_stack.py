@@ -60,7 +60,7 @@ MATH_HELPERS = {"log", "__ieee754_log", "pow", "__ieee754_pow", "fabs", "finite"
                 "xflowf", "with_errnof", "__errno", "__getreent", "sqrt", "__ieee754_sqrt",
                 "llround", "lrint", "powf", "__ieee754_powf", "fabsf", "scalbnf",
                 "logf", "__ieee754_logf", "hypotf", "__ieee754_hypotf", "nanf"}
-PRESSURE = "coffee_pressure_acquisition_step"
+PRESSURE = "<coffee::pressure::Acquisition>::observe"
 # Keep the per-call cap for all reusable entries, including the storage
 # subroutines whose caller budgets depend on it. The brew task now owns
 # the calculation previously behind a C call. Freeze its *entire* synchronous
@@ -417,7 +417,6 @@ ROOTS = OTA_COMMON | {
     "coffee_brew_startup_prime_safe",
     "coffee_data_plane_pressure_status",
     "coffee_pump_task",
-    PRESSURE, "coffee_pressure_status_refresh",
     "coffee_scale_handoff_push",
 }
 # All accepted instructions other than control flow, stores and ENTRY either

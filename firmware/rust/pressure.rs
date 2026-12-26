@@ -1,6 +1,7 @@
 //! ADS1110 sampling and quality events. The Port A owner supplies synchronous
 //! bus operations and runs the state machine at its next requested deadline.
-use core::{ffi::c_void, mem::MaybeUninit};
+#![forbid(unsafe_code)]
+use crate::pressure_adapter::Io;
 
 const PERIOD_US: u64 = 66_667;
 const TIMEOUT_US: u64 = 166_667;
@@ -24,13 +25,6 @@ const I2C_FLAG: u32 = 2;
 const BUS_FLAG: u32 = 8;
 const I2C_START: u8 = 1;
 const I2C_READ: u8 = 2;
-
-#[repr(C)]
-pub struct Io {
-    pub(crate) context: *mut c_void,
-    pub(crate) start: Option<unsafe extern "C" fn(*mut c_void) -> i32>,
-    pub(crate) read: Option<unsafe extern "C" fn(*mut c_void, *mut u8) -> i32>,
-}
 
 struct Reading {
     code: i16,
@@ -57,24 +51,9 @@ fn decode([hi, lo, flags]: [u8; 3]) -> Option<Reading> {
 }
 
 #[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pressure_decode_conversion(
-    bytes: Option<&[u8; 3]>,
-    code: Option<&mut MaybeUninit<i16>>,
-    uv: Option<&mut MaybeUninit<i32>>,
-    mbar: Option<&mut MaybeUninit<i32>>,
-    in_range: Option<&mut MaybeUninit<bool>>,
-) -> bool {
-    let (Some(reading), Some(code), Some(uv), Some(mbar), Some(in_range)) =
-        (bytes.and_then(|b| decode(*b)), code, uv, mbar, in_range)
-    else {
-        return false;
-    };
-    code.write(reading.code);
-    uv.write(reading.uv);
-    mbar.write(reading.mbar);
-    in_range.write(reading.in_range);
-    true
+pub(crate) fn conversion(bytes: [u8; 3]) -> Option<(i16, i32, i32, bool)> {
+    let r = decode(bytes)?;
+    Some((r.code, r.uv, r.mbar, r.in_range))
 }
 
 pub use crate::snapshots::PressureEvent as Event;
@@ -322,7 +301,8 @@ impl Acquisition {
         out.has_filtered_pressure = 1;
         out.filtered_pressure_millibar = self.filtered_pressure_millibar;
     }
-    fn step(&mut self, io: Option<&Io>, bus: bool, now: u64, event: &mut Event) -> bool {
+    #[inline(always)]
+    fn step(&mut self, io: Option<&Io<'_>>, bus: bool, now: u64, event: &mut Event) -> bool {
         if !bus {
             let suspended = self.bus_available != 0;
             if suspended {
@@ -357,11 +337,7 @@ impl Acquisition {
                 return self.fail(TIMEOUT, now, event);
             }
             let mut bytes = [0; 3];
-            // The synchronous callback writes at most three bytes before returning.
-            let result = io.and_then(|io| {
-                io.read
-                    .map(|read| unsafe { read(io.context, bytes.as_mut_ptr()) })
-            });
+            let result = io.and_then(|io| io.read(&mut bytes));
             if result != Some(0) {
                 return self.fail_i2c(I2C_READ, result, now, event);
             }
@@ -380,8 +356,7 @@ impl Acquisition {
         }
         self.sequence = self.next_sequence.max(1);
         self.next_sequence = self.sequence.wrapping_add(1).max(1);
-        // Only the owning task may drive the bus with this context.
-        let result = io.and_then(|io| io.start.map(|start| unsafe { start(io.context) }));
+        let result = io.and_then(Io::start);
         if result != Some(0) {
             self.connected = 0;
             return self.fail_i2c(I2C_START, result, now, event);
@@ -429,47 +404,32 @@ impl Acquisition {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pressure_acquisition_init(state: Option<&mut MaybeUninit<Acquisition>>) {
-    if let Some(state) = state {
-        state.write(Acquisition::new());
+impl Acquisition {
+    // The linked walk verifies both synchronous ADC operations in this frame.
+    #[inline(never)]
+    pub(crate) fn observe(
+        &mut self,
+        io: Option<&Io<'_>>,
+        bus: bool,
+        now: u64,
+        event: &mut Event,
+        status: &mut Status,
+    ) -> bool {
+        *event = Event::EMPTY;
+        let emitted = self.step(io, bus, now, event);
+        *status = Status::EMPTY;
+        self.status(now, status);
+        emitted
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pressure_acquisition_next_wakeup_us(state: Option<&Acquisition>) -> u64 {
-    state.map_or(0, Acquisition::wakeup)
-}
-
-// Keep the two synchronous dispatch sites separately visible to the ELF verifier.
-#[inline(never)]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pressure_acquisition_step(
-    state: Option<&mut Acquisition>,
-    io: Option<&Io>,
-    bus: bool,
-    now: u64,
-    event: Option<&mut MaybeUninit<Event>>,
-    status: Option<&mut MaybeUninit<Status>>,
-) -> bool {
-    let (Some(state), Some(event), Some(status)) = (state, event, status) else {
-        return false;
-    };
-    let emitted = state.step(io, bus, now, event.write(Event::default()));
-    state.status(now, status.write(Status::default()));
-    emitted
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_pressure_status_refresh(status: Option<&mut Status>, now: u64) {
-    if let Some(s) = status {
-        s.age(now);
-        if s.bus_available == 0 {
-            s.state = s.offline();
-        } else if s.state != FAULT && s.sample_valid != 0 && s.sample_fresh == 0 {
-            s.state = STALE;
+impl Status {
+    pub(crate) fn refresh(&mut self, now: u64) {
+        self.age(now);
+        if self.bus_available == 0 {
+            self.state = self.offline();
+        } else if self.state != FAULT && self.sample_valid != 0 && self.sample_fresh == 0 {
+            self.state = STALE;
         }
     }
 }

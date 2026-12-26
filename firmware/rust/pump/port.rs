@@ -7,7 +7,8 @@ mod worker;
 
 use crate::{
     Context,
-    pressure::{Acquisition, Event, Io, Status, coffee_pressure_acquisition_step},
+    pressure::{Acquisition, Event, Status},
+    pressure_adapter::Io,
     snapshots::{Link, PumpPower, PumpReceipt, PumpTurn},
 };
 use core::{
@@ -239,8 +240,8 @@ struct Buffers {
     link: Link,
     last_shot: [u8; PumpTurn::EMPTY.shot_id.len()],
     pressure: Acquisition,
-    status: MaybeUninit<Status>,
-    event: MaybeUninit<Event>,
+    status: Status,
+    event: Event,
 }
 
 // Borrow the buffers for the task lifetime, including all transfer waits.
@@ -260,8 +261,8 @@ fn initialize(slot: &mut MaybeUninit<Buffers>) -> &mut Buffers {
         turn: PumpTurn::EMPTY,
         last_shot: [0; PumpTurn::EMPTY.shot_id.len()],
         pressure: Acquisition::new(),
-        status: MaybeUninit::uninit(),
-        event: MaybeUninit::uninit(),
+        status: Status::EMPTY,
+        event: Event::EMPTY,
     })
 }
 
@@ -364,33 +365,20 @@ impl Pump<'_> {
     }
 
     fn sample(&mut self) {
-        let io = match &mut self.port {
-            Port::Ready(_, _, Some(adc)) => Some(Io {
-                context: adc.0.as_ptr(),
-                start: Some(self.driver.start),
-                read: Some(self.driver.receive),
-            }),
-            _ => None,
-        };
         let now = self.now();
         let available = self.i2c();
+        let io = match &mut self.port {
+            // SAFETY: this loan prevents teardown during the observation.
+            Port::Ready(_, _, Some(adc)) => {
+                Some(unsafe { Io::borrow(&mut adc.0, self.driver.start, self.driver.receive) })
+            }
+            _ => None,
+        };
         let b = &mut self.io;
-        let emitted = coffee_pressure_acquisition_step(
-            Some(&mut b.pressure),
-            io.as_ref(),
-            available,
-            now,
-            Some(&mut b.event),
-            Some(&mut b.status),
-        );
-        // SAFETY: all three required outputs are supplied. Acquisition
-        // initializes both records on every such call.
-        unsafe {
-            readings::sample(
-                b.status.assume_init_ref(),
-                emitted.then(|| b.event.assume_init_ref()),
-            );
-        }
+        let emitted = b
+            .pressure
+            .observe(io.as_ref(), available, now, &mut b.event, &mut b.status);
+        readings::sample(&b.status, emitted.then_some(&b.event));
     }
 
     fn i2c(&self) -> bool {

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import unittest
 import tempfile
 
 
@@ -15,7 +16,7 @@ NATIVE = ROOT / "firmware" / "native_transport"
 TEST = ROOT / "tools" / "native_transport" / "test_pressure_sensor.cpp"
 
 
-def main():
+def run_witness():
     with tempfile.TemporaryDirectory(prefix="coffee-pressure-test-") as directory:
         executable = Path(directory) / "test_pressure_sensor"
         cxx_compiler = os.environ.get("CXX", "c++")
@@ -26,5 +27,10 @@ def main():
         subprocess.run([str(executable)], check=True)
 
 
+class PressureSensorTests(unittest.TestCase):
+    def test_signed_conversions_and_bus_recovery(self):
+        run_witness()
+
+
 if __name__ == "__main__":
-    main()
+    run_witness()

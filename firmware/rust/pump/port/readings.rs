@@ -93,7 +93,7 @@ pub(crate) extern "C" fn coffee_data_plane_pressure_status(
     }
     let Some(out) = out else { return false };
     let status = out.write(update(|state| state.pressure));
-    crate::pressure::coffee_pressure_status_refresh(Some(status), coffee_slot_clock());
+    status.refresh(coffee_slot_clock());
     true
 }
 

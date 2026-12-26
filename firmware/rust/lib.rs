@@ -129,6 +129,7 @@ mod math;
 mod meter;
 mod ota;
 mod pressure;
+mod pressure_adapter;
 mod pump;
 mod scale;
 mod storage;

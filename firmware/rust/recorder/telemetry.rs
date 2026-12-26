@@ -311,7 +311,7 @@ impl State {
             &mut self.pressure,
             &mut drive,
         );
-        crate::pressure::coffee_pressure_status_refresh(Some(&mut self.pressure), at);
+        self.pressure.refresh(at);
         rec.progress(&drive, &mut self.live);
         let run = &self.cycle.run;
         self.stop = StopInput::EMPTY;
