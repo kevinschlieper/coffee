@@ -373,10 +373,15 @@ an immediate client read when a query completes.
 
 [OTA](../firmware/rust/ota.rs) runs on the storage task. Its
 [consumer](../firmware/rust/ota/update_adapter/slot.rs) keeps the active
-writer and command descriptor in a single 320-byte PSRAM slot. Each
-turn takes at most one command. The writer owns the open file, hash
-and release scanner across turns. No request or scratch borrow survives
-a turn. On mount,
+writer, command descriptor and [digest context](../firmware/rust/ota/digest_adapter.rs)
+in one 448-byte PSRAM slot. Each turn takes at most one command.
+The writer keeps its open file, hash and release scanner across turns.
+Only the bytes actually received are lent to a write or hash operation.
+Finishing or cancelling the transfer retires the digest before the
+worker can reuse that memory for readback. The [main image owner](../firmware/rust/ota/main_image.rs)
+checks the running partition, installed layout, release bounds and
+rollback state. An untracked image cannot be confirmed as a dual-slot
+trial. On mount,
 [the Rust owner](../firmware/rust/ota/usb/authority.rs) publishes the NVS
 record and recovery diagnostics together. Only explicit absence permits
 the [SD journal](../firmware/rust/ota/journal.rs) to take over.
@@ -496,7 +501,11 @@ error. The transaction verifies the partition before selecting it for boot.
   cannot publish over its replacement. Active decisions recheck pressure
   and scale data. Closing decisions still check shot identity, controls
   and stop authority but can tolerate newer sensor samples.
-- Only a ready Port A can transfer. Teardown exits that state first, then
+- The [Port A adapter](../firmware/rust/pump/port_adapter.rs) owns separate
+  bus, ADC and dimmer handles. The [worker](../firmware/rust/pump/port.rs)
+  calls the drivers directly. The [pressure converter](../firmware/rust/pressure.rs)
+  controls conversion, sampling and error recovery. Only a ready port
+  can transfer. Teardown exits that state first, then
   releases the ADC, dimmer, bus and pins in order. A successful release
   consumes the corresponding token. A failed operation retains the remaining
   work for retry. A reopened ADC starts a fresh conversion.
@@ -869,6 +878,11 @@ survive a successful rotation. A failed rotation restores the canvas. Completion
 captures the touch task under the data-plane lock and signals it after
 unlocking. A newer pending request keeps touch paused.
 
+The [scale manager](../firmware/rust/scale/manager.rs) copies the scan
+generation, address, signal strength and up to 31 bytes of advertising
+data before the NimBLE callback returns. The [machine replay](../tools/native_transport/scale_machine.c)
+overwrites the advertising bytes before the manager consumes the event.
+
 The [radio ingress adapter](../firmware/rust/scale/handoff_adapter.rs)
 checks the notification connection, generation and attribute before
 copying up to 20 bytes from NimBLE. It retains the original length for
@@ -939,7 +953,7 @@ raising a Python exception.
 | [Protocol](../firmware/rust/control/codec_adapter.rs) | Validation and decoding borrow the input through a single call. Repair uses a local copy. Making a frame and decoding signals finish writing native outputs before Python allocates a result. The [codec](../firmware/rust/control/codec.rs) uses the same descriptors, checksum and signal decoder as the forwarding path. |
 | [Generated UART commands](../firmware/rust/transport/submit.rs) and [control injection](../firmware/rust/control/request_adapter.rs) | The producer copies bytes into a fixed transfer before queue admission. Injection copies the frame into the control owner's request. Neither completion uses the caller's payload. |
 | [Brew](../firmware/native_transport/coffee_uart_brew_api.inc.h) and [machine event filters](../firmware/native_transport/coffee_uart_data_api.inc.h) | The binding copies the fixed-size configuration or baseline before issuing a request. Each event read uses its own batch. The [Rust filter](../firmware/rust/transport/capture/subscription.rs) returns the selected batch index, time and field changes with the updated baseline. No event pointer crosses into the VM. |
-| [Display](../firmware/native_transport/coffee_uart_layout.inc.h) | The binding copies exact trace bytes and numeric arguments. The [graph parser](../firmware/rust/display/admit.rs) validates masks, flags and timing before publication, including the legacy format with no pressure trace. Chart previews read exact lists or tuples of built-in numbers and box copied batches only after painting returns. |
+| [Display](../firmware/native_transport/coffee_uart_layout.inc.h) | The binding copies trace bytes and typed arguments. [Rust admission](../firmware/rust/display/admit.rs) checks the full command name, arity, drawing limits, text size, graph masks and timing. It accepts the legacy format without a pressure trace. Chart previews read exact lists or tuples of built-in numbers and box copied batches only after painting returns. |
 | [Update streams](../firmware/rust/ota/stream_adapter.rs) | The normal and restore paths convert numeric arguments before acquiring the prefix. Rust copies up to 512 bytes into owned storage. Only the socket descriptor and native data survive admission. |
 | [Recipe program](../firmware/native_transport/coffee_uart_recipe_api.inc.h) | Obtain the buffer before borrowing the immutable document string. Rust copies both during the call. |
 | [Text fields](../firmware/rust/client.rs) | C checks VM types. Rust validates and copies identities, capture IDs, shot labels and notes. Statistics timestamps are converted to signed 64-bit values with range and digit errors reported separately. |
@@ -947,7 +961,9 @@ raising a Python exception.
 
 The [pinned Unix VM test](../tools/test_embedded_release.py) runs the
 firmware bindings with garbage collection during BLE argument conversion,
-sliced buffers, invalid text, repeated UI publication and rejection.
+sliced buffers, invalid text, repeated UI publication and rejection. It
+distinguishes literal and dynamically created strings from byte strings,
+checks multibyte text limits and rejects malformed drawing commands.
 The [host fixture](../tools/native_transport/embedded_bindings.c) checks
 the native call counter at the display mutex. The Unix VM cannot exercise
 CoreS3 restart scheduling or establish device timing and memory margins.
@@ -1017,7 +1033,7 @@ The [machine event owner](../firmware/rust/transport/capture/events_adapter.rs)
 reserves its ring at startup. The telemetry writer publishes a decoded
 frame or gap under the same lock as the detached batch reader and
 signals the consumer after unlocking. Pump link and pressure readings
-also stay in [Rust storage](../firmware/rust/pump/port/readings.rs).
+also stay in [Rust storage](../firmware/rust/pump/port_adapter/readings.rs).
 The startup error slot remains unavailable to readers while startup
 records a failure.
 
@@ -1066,7 +1082,8 @@ The [brew launcher](../firmware/rust/brew/runtime/mail.rs) allocates its
 event batch in PSRAM and reserves the mutex before starting the task.
 Failed creation releases the mutex and the batch. A successful launch
 gives one worker the batch for its lifetime. Each event read borrows
-that batch through processing. The [mailbox](../firmware/rust/brew/runtime/mail_adapter/management.rs)
+that batch through processing. The [runtime](../firmware/rust/brew/runtime.rs)
+cannot keep a pointer into the event batch between turns. The [mailbox](../firmware/rust/brew/runtime/mail_adapter/management.rs)
 publishes the worker and producer mutex together. A submission cannot
 enter a half-started mailbox. The task stack query copies its permanent
 handle before calling FreeRTOS. The [supervisor replay](../tools/native_transport/uart_scheduler.h)

@@ -20,8 +20,8 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | UART worker, each direction | 5,120 | 4,560 | 1,968 | 1,968 | 2,592 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
-| Brew | 4,096 | 3,536 | 1,840 | 1,840 | 1,696 |
-| Pump | 3,584 | 3,024 | 2,432 | 2,432 | 592 |
+| Brew | 4,096 | 3,536 | 1,856 | 1,856 | 1,680 |
+| Pump | 3,584 | 3,024 | 2,384 | 2,384 | 640 |
 | Telemetry | 4,096 | 3,536 | 1,680 | 1,680 | 1,856 |
 | Scale manager | 4,096 | 3,536 | 2,608 | 2,656 | 880 |
 | Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
@@ -43,7 +43,7 @@ few for the traced path. The [M5 patch](../firmware/native_transport/m5unified-c
 fixes the audio buffer length at 256, rejects incompatible configuration
 before hardware startup and uses 3,072 bytes in both task creation paths.
 The pump allocation also increased by 512 bytes. The pump task now
-reaches 784 bytes in Rust and 2,432 with drivers, leaving 592 bytes
+reaches 752 bytes in Rust and 2,384 with drivers, leaving 640 bytes
 after reserves. The verifier follows the call to the 32-byte priming
 predicate and requires both publication lock operations on the caller's
 path.
@@ -95,7 +95,7 @@ hold logs once and waits for the independent deadline. These checks
 exclude unrelated IDF startup and interpreter work.
 
 The [retained context](../firmware/rust/retained.rs) uses one
-256-byte caller slot. The update worker uses 752 bytes inside Rust,
+256-byte caller slot. The update worker uses 784 bytes inside Rust,
 including the candidate write. Returning the context and its fallback
 by value exceeded the 880-byte entry limit. The [timeout recorder](../firmware/rust/retained/timeout.rs)
 uses one 384-byte slot to inspect the two cores' RTC records in turn.
@@ -130,9 +130,9 @@ must also reach the blob accessor. Its SQL calls cannot satisfy the
 check for the recipe that selected it.
 
 The [database entry](../firmware/rust/storage/restore.rs) uses
-704 bytes in Rust. Including known platform frames from that entry gives
-2,656 bytes. The selected SQL compilation paths reach
-2,496 bytes at startup, 2,560 on remount and 2,464 on database retry.
+720 bytes in Rust. Including known platform frames from that entry gives
+2,672 bytes. The selected SQL compilation paths reach
+2,512 bytes at startup, 2,576 on remount and 2,480 on database retry.
 These paths still need the whole-call bounds below.
 
 ## Storage obligations
@@ -268,10 +268,10 @@ questions.
    startup and remount independently and charge the full ceiling for I/O.
    The verifier follows the call from the Rust storage cycle to the update
    worker and through its queue receive operation.
-   The guarded update path uses 4,400 bytes and journal loading at mount
+   The guarded update path uses 4,416 bytes and journal loading at mount
    uses 3,824. Resource history reaches 3,840 bytes, including tail recovery,
    file rotation, sync and catalog refresh. The log paths use at most
-   4,000 bytes with the same I/O ceiling. This check covers the writer,
+   4,016 bytes with the same I/O ceiling. This check covers the writer,
    directory scan, active read barrier and file reopening. Encoding one
    JSONL record uses 688 bytes from task entry. The selected SQL
    chains include parser, preparation, event, loss and cleanup frames.
@@ -616,6 +616,11 @@ any reentry. A successful replay gives no such bound.
    byte. The checker requires the pinned 679-byte symbol, an 80-byte
    entry and a consistent decode. The [linked test](../tools/test_firmware_stacks.py)
    changes an actual literal load to that handler and requires rejection.
+   In diagnostic build `20261226015316` the last byte of a load and a
+   following add in `ieee80211_add_supportedchannels` looked like a
+   reference to `pthread_key_create`. The same check now verifies the
+   59-byte routine and its 32-byte entry. Redirecting a real load to
+   the TLS function still fails verification.
 3. In a graph of positive frames, set `peak(f) = frame(f) + max(peak(g))`
    over every callee `g`, taking zero for the empty maximum. Induction
    from the leaves bounds the deepest live chain. Every edge strictly
@@ -646,8 +651,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 213 | 1,110 | 71 | 142 | 3,543 | 191 |
-| Bluetooth diagnostics | 233 | 1,139 | 75 | 158 | 3,578 | 207 |
+| Standard | 214 | 1,108 | 72 | 142 | 3,541 | 192 |
+| Bluetooth diagnostics | 234 | 1,137 | 76 | 158 | 3,576 | 208 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -738,8 +743,8 @@ uses 80 bytes in Rust and 624 bytes including drivers.
 | --- | ---: | ---: | ---: |
 | UI storage startup | 32 | 352 | 2,720 |
 | Record UI failure | 32 | 144 | 2,928 |
-| Validate | 304 | 304 | 2,768 |
-| Submit | 368 | 704 | 2,368 |
+| Validate | 352 | 352 | 2,720 |
+| Submit | 416 | 704 | 2,368 |
 
 The [screenshot owner](../firmware/rust/display/capture.rs) lends its
 RGB buffer to the panel only during a copy. The display task's bound
@@ -813,6 +818,7 @@ means the operation is available only in the diagnostic image.
 | Host reset | 192 | 720 | 224 | 736 |
 | Host exit | 224 | 752 | 256 | 768 |
 | Notification | 224 | 336 | 224 | 336 |
+| Advertisement | 224 | 752 | 256 | 768 |
 | Queue callback | 64 | 592 | 96 | 608 |
 | Configure | 688 | 1,232 | 688 | 1,232 |
 | Scan | 800 | 1,344 | 800 | 1,344 |
@@ -918,7 +924,7 @@ drain. The [startup transaction](../firmware/rust/boot.rs) alone uses
 verifies the worker address, stack size and priority for each of the
 five launchers separately. The storage task now starts with a null
 argument. The checker reads the two storage requests at the linked
-allocator calls. The worker takes a 39,360-byte PSRAM block and a
+allocator calls. The worker takes a 39,488-byte PSRAM block and a
 separate 32,768-byte JSON buffer. Reducing either size by one byte
 in a copy of the ELF fails the check.
 
@@ -1166,8 +1172,14 @@ publication, PSRAM delivery and UI notification. The selected storage
 path through query compilation reaches 2,656 bytes. All three paths
 still require the [external limits](#storage-obligations).
 
-The storage task's update worker uses 752 bytes internally and its
-mount entry uses 432 bytes.
+The storage task's update worker uses 784 bytes internally and its
+mount entry uses 432 bytes. Moving an inline SDK digest context with
+the upload state once pushed the update and storage entries to 1,472
+and 1,664 bytes. Both failed their checks. The [digest adapter](../firmware/rust/ota/digest_adapter.rs)
+now lends the context in place. The storage entry uses 1,088 bytes
+against its 1,104-byte Rust limit. The [upload replay](../tools/native_transport/test_usb_ota_poc_receive.cpp)
+checks that the context stays at one address inside the worker allocation
+from initialization through cleanup.
 The checker verifies that activation and boot health
 both reach the decision for missing boot metadata. It follows candidate
 readback through the scanner and hash, and checks that confirmation
@@ -1176,7 +1188,7 @@ The [brew launcher](../firmware/rust/brew/runtime/mail.rs) passes its
 event batch in PSRAM to the worker. The batch is outside the task stack.
 The complete brew task has a separate
 1,952-byte limit checked both internally and after the platform join.
-Its peak is 1,760 bytes in Rust and 1,840 with platform calls. The standalone cycle frame has its own 1,024-byte
+Its peak is 1,776 bytes in Rust and 1,856 with platform calls. The standalone cycle frame has its own 1,024-byte
 ceiling. The separate task stack query uses 64 bytes in Rust and 176
 including the mailbox lock and FreeRTOS high-water mark call.
 
@@ -1276,22 +1288,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261226012407` was built from `7f65684c9f53457e7aaf4341275bc32e9c818020`.
+Firmware `20261226020744` was built from `cdb382cba2d9d0f38ee2ceeb240025f6441471cc`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `7b8c31fb7e2d57f3f571900c617b0c77b52b5d1593168a2260fd58d6ca933862` |
-| `stack-checks/result.json` | `f5d314dc4013f5da2c381d32326ed97813affa3e1b3139fd0698788dbeb55694` |
-| `recovery.elf` | `97b4c1eafbec31028c3b0169fc49e22850b352007ce6b14e0d9f224ad1019597` |
-| `stack-checks/recovery/result.json` | `a2ce987d0fa034fa139c6de692dab42502c0f5d7d79cbf94c68324c6d12a28c2` |
+| `micropython.elf` | `e9d7c483c1cdcdfb981d526e62d61ef58c7a64296ea7d7e1df8d37e15ee91c00` |
+| `stack-checks/result.json` | `2685d7acd9bf26b5fcac31696bd2b8f5c45435b564f5f0fcbf586f8cb5b72a36` |
+| `recovery.elf` | `4d90b2d26c4f9a28dbcec64242428219bbaf29411c00688f0309ab7b5a74fa06` |
+| `stack-checks/recovery/result.json` | `f3c9792dccdd13a98222d521bfd04d4ae63467b450e0cb3dafa1b5608b5979a5` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261226012202` was built from `c4de36217a250e6000d26427cb352d88c2fe07ab`.
+Firmware `20261226020542` was built from `1f2b5b517d05b98029d906d8292cad8f770f4a8a`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `363817ce9e8ddc2adf46dcb006aedfe248233668d69089169af4ab14465f4672` |
-| `stack-checks/result.json` | `68eb5c0ac3ee351b6b1ff0ce5a3b6fd781f7e9661aeb2f8c47fd9f6d2462f439` |
-| `recovery.elf` | `cdaae84e6fbc606122048650b6f33bd56a612aae57825b19248d58096739fe7b` |
-| `stack-checks/recovery/result.json` | `09e896b7c79e5f7e29d418a69a59de9577ceb18ab264062090486385f60c6f1c` |
+| `micropython.elf` | `6ba071b93a667f0c54dffade733cb059bb8ec825c00c3f276e4434196dd1bdd1` |
+| `stack-checks/result.json` | `40f3cec961e964e0fdb2515bf4e20f5a98ba751e7fe25121e3c6170fdb707b45` |
+| `recovery.elf` | `e265463209decd5f7bb9455a12f1fe12f5dd23d3cf0604f32370810b6626bd00` |
+| `stack-checks/recovery/result.json` | `35bf02f721c7e0602e454dcbfb0493a4aa1e26799ea0cbdc4b6c32f61d91b6a8` |
