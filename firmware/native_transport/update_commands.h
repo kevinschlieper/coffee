@@ -29,7 +29,7 @@ static_assert(COFFEE_USB_OTA_POC_BLOCK_BYTES == 8192, "USB staging block size");
 
 // The storage task owns one persistent writer and one queue descriptor.
 // The aligned digest stays with the active writer across requests.
-#define COFFEE_UPDATE_WORK_BYTES 440
+#define COFFEE_UPDATE_WORK_BYTES 448
 
 // Both backends use this detached queue descriptor. A lease identifies
 // the USB block. Its address never travels in the queue.

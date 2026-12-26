@@ -112,6 +112,7 @@ mod storage {
         req: &Request,
         mounted: bool,
         scratch: &mut io::Scratch,
+        hash: &mut Hash,
         journal_open: bool,
     ) {
         let activation = req.kind == SLOT_ACTIVATE;
@@ -122,7 +123,7 @@ mod storage {
             activate(req, mounted, scratch)
         } else {
             io::operation(c"usb-poc-provision", true);
-            provision(req, mounted, scratch)
+            provision(req, mounted, scratch, hash)
         };
         locked(|s| s.usb.control(false));
         io::publish_job(req.job_id, if result.is_ok() { 2 } else { 3 }, result.err());
@@ -132,7 +133,12 @@ mod storage {
     }
 
     #[inline(never)]
-    fn provision(req: &Request, mounted: bool, scratch: &mut io::Scratch) -> Result {
+    fn provision(
+        req: &Request,
+        mounted: bool,
+        scratch: &mut io::Scratch,
+        hash: &mut Hash,
+    ) -> Result {
         if !mounted {
             return Err(c"SD storage is unavailable");
         }
@@ -153,7 +159,7 @@ mod storage {
         let _storage = Storage::reserve().ok_or(c"OTA storage is busy")?;
         let running = Main::confirmed(&req.release_id)
             .ok_or(c"provisioning requires the confirmed matching main image")?;
-        copy(&running, req)?;
+        copy(&running, req, hash)?;
         let record = scratch.clear();
         if !record.initial(req.size_bytes, &req.sha256, &req.release_id) || !io::persist(record) {
             return Err(c"USB OTA POC provision record commit failed");
@@ -163,12 +169,12 @@ mod storage {
     }
 
     #[inline(never)]
-    fn copy(running: &Main, req: &Request) -> Result {
+    fn copy(running: &Main, req: &Request, workspace: &mut Hash) -> Result {
         let failure = c"running main copy/hash/sync failed";
         let mut block = Block::allocate(COPY_BYTES).ok_or(c"PSRAM copy buffer unavailable")?;
         let mut file = File::open(0).ok_or(c"cannot create USB OTA POC slot 0")?;
         file.unbuffered();
-        let mut hash = Hash::begin().ok_or(failure)?;
+        let mut hash = workspace.temporary().ok_or(failure)?;
         let mut offset = 0;
         let mut next = YIELD_BYTES;
         while offset < req.size_bytes {

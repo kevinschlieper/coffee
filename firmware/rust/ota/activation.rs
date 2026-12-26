@@ -16,11 +16,17 @@ use crate::snapshots::UpdateRequest as Request;
 const INTERRUPTED: &core::ffi::CStr = c"UART activity canceled firmware activation";
 const VERIFY: &core::ffi::CStr = c"backup verification or durable journal failed";
 
-pub(super) fn run(req: &Request, mounted: bool, scratch: &mut io::Scratch, log: &mut io::Log) {
+pub(super) fn run(
+    req: &Request,
+    mounted: bool,
+    scratch: &mut io::Scratch,
+    hash: &mut Hash,
+    log: &mut io::Log,
+) {
     let result = if mounted {
         io::panic_context(req);
         io::operation(c"ota-activate", false);
-        activate(req, scratch.journal(), log)
+        activate(req, scratch.journal(), hash, log)
     } else {
         io::operation(c"ota-sd-unavailable", false);
         Err(c"SD storage is unavailable")
@@ -42,7 +48,7 @@ pub(super) fn run(req: &Request, mounted: bool, scratch: &mut io::Scratch, log: 
 }
 
 #[inline(never)]
-fn activate(req: &Request, j: &mut Journal, log: &mut io::Log) -> Result {
+fn activate(req: &Request, j: &mut Journal, hash: &mut Hash, log: &mut io::Log) -> Result {
     if !locked(|s| s.current(req)) {
         return Err(c"staged transaction identity changed");
     }
@@ -54,10 +60,10 @@ fn activate(req: &Request, j: &mut Journal, log: &mut io::Log) -> Result {
     j.paths.fill(req)?;
     j.backup.backup(&req.transaction_id);
     io::operation(c"ota-verify-candidate", true);
-    if digest(&j.paths.candidate, req.size_bytes, &req.sha256, None) != Some(true) {
+    if digest(hash, &j.paths.candidate, req.size_bytes, &req.sha256, None) != Some(true) {
         return Err(c"staged candidate failed identity verification");
     }
-    let reuse = reusable(req, j);
+    let reuse = reusable(req, j, hash);
     match main.state() {
         io::Boot::Error => return Err(c"cannot inspect current main image state"),
         io::Boot::Untracked => j.untracked()?,
@@ -75,7 +81,7 @@ fn activate(req: &Request, j: &mut Journal, log: &mut io::Log) -> Result {
             .ok_or(c"current main image failed verification")?;
         io::operation(c"ota-backup-copy", true);
         log.set(false);
-        if let Err(error) = backup(req, j, &main, idle, bytes) {
+        if let Err(error) = backup(req, j, &main, idle, bytes, hash) {
             log.set(true);
             return Err(error);
         }
@@ -93,7 +99,7 @@ fn activate(req: &Request, j: &mut Journal, log: &mut io::Log) -> Result {
 }
 
 #[inline(never)]
-fn reusable(req: &Request, j: &mut Journal) -> bool {
+fn reusable(req: &Request, j: &mut Journal, hash: &mut Hash) -> bool {
     j.load();
     let Some(record) = j.current() else {
         return false;
@@ -107,15 +113,28 @@ fn reusable(req: &Request, j: &mut Journal) -> bool {
         return false;
     }
     io::operation(c"ota-verify-backup", true);
-    digest(&j.backup, record.backup_size(), &record.backup_digest, None) == Some(true)
+    digest(
+        hash,
+        &j.backup,
+        record.backup_size(),
+        &record.backup_digest,
+        None,
+    ) == Some(true)
 }
 
 #[inline(never)]
-fn backup(req: &Request, j: &mut Journal, main: &Main, idle: u64, bytes: u32) -> Result {
+fn backup(
+    req: &Request,
+    j: &mut Journal,
+    main: &Main,
+    idle: u64,
+    bytes: u32,
+    hash: &mut Hash,
+) -> Result {
     j.paths.partial.temporary(&req.transaction_id);
     io::discard(&j.paths.partial);
     let mut file = File::create(&j.paths.partial).ok_or(c"cannot create durable SD backup")?;
-    let copied = copy(main, &mut file, bytes, idle, &mut j.copy_digest);
+    let copied = copy(main, &mut file, bytes, idle, &mut j.copy_digest, hash);
     io::operation(c"ota-backup-sync", true);
     // Always close even when sync or a prior transfer failed. Preserve
     // the first failure and never rename a partial or unsynced backup.
@@ -135,19 +154,28 @@ fn backup(req: &Request, j: &mut Journal, main: &Main, idle: u64, bytes: u32) ->
     io::operation(c"ota-journal-backup", true);
     j.prepare(req, bytes)?;
     io::operation(c"ota-verify-backup", true);
-    if digest(&j.backup, bytes, &j.copy_digest, None) != Some(true) || !j.commit_backup() {
+    if digest(hash, &j.backup, bytes, &j.copy_digest, None) != Some(true) || !j.commit_backup() {
         return Err(VERIFY);
     }
     Ok(())
 }
 
 #[inline(never)]
-fn copy(main: &Main, file: &mut File, bytes: u32, idle: u64, out: &mut Id) -> Result {
+fn copy(
+    main: &Main,
+    file: &mut File,
+    bytes: u32,
+    idle: u64,
+    out: &mut Id,
+    workspace: &mut Hash,
+) -> Result {
     const INTERVAL: u32 = 65536;
     let mut buffer = Block::dma()
         .or_else(|| Block::allocate(INTERVAL))
         .ok_or(c"cannot allocate SD backup copy buffer")?;
-    let mut hash = Hash::begin().ok_or(c"cannot initialize main-to-SD backup hash")?;
+    let mut hash = workspace
+        .temporary()
+        .ok_or(c"cannot initialize main-to-SD backup hash")?;
     let mut offset = 0;
     let mut next = INTERVAL;
     while offset < bytes {

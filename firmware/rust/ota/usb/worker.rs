@@ -14,9 +14,12 @@ use core::ffi::CStr;
 
 pub(in crate::ota) type Result<T = ()> = core::result::Result<T, &'static CStr>;
 
-pub(in crate::ota) struct Worker(Active);
-// Only the active writer owns a digest. The worker cannot hold a
-// writable SD file and a slot writer at the same time.
+// Both fields stay in the storage worker's own PSRAM. Replacing the
+// writer must release its digest before another writer can begin.
+pub(in crate::ota) struct Worker {
+    active: Active,
+    hash: Hash,
+}
 enum Active {
     Idle,
     Slot(Writer),
@@ -26,13 +29,20 @@ struct Writer {
     lease: u32,
     target: u8,
     file: File,
-    hash: Hash,
     block: UploadBlock,
     _storage: Storage,
 }
 
 impl Worker {
-    pub(in crate::ota) const EMPTY: Self = Self(Active::Idle);
+    pub(in crate::ota) const EMPTY: Self = Self {
+        active: Active::Idle,
+        hash: Hash::EMPTY,
+    };
+
+    fn clear(&mut self) {
+        self.active = Active::Idle;
+        self.hash.cancel();
+    }
 
     pub(in crate::ota) fn run(
         &mut self,
@@ -43,13 +53,19 @@ impl Worker {
     ) {
         let result = match req.kind {
             crate::ota::update::SLOT_PROVISION | crate::ota::update::SLOT_ACTIVATE => {
-                super::install::run(req, mounted, scratch, matches!(self.0, Active::Journal(_)));
+                super::install::run(
+                    req,
+                    mounted,
+                    scratch,
+                    &mut self.hash,
+                    matches!(self.active, Active::Journal(_)),
+                );
                 return;
             }
             RECEIVE_BEGIN => self.begin(req, mounted, scratch),
             RECEIVE_WRITE => self
                 .writer(req)
-                .and_then(|w| w.write(req.offset, req.length)),
+                .and_then(|(w, hash)| w.write(req.offset, req.length, hash)),
             RECEIVE_STREAM => self.receive(req, mounted, scratch),
             RECEIVE_FINISH => self.finish(req, scratch),
             RECEIVE_ABORT => self.abort(req),
@@ -57,15 +73,15 @@ impl Worker {
                 self.journal(req, mounted, scratch)
             }
             update::RESTORE => {
-                if io::absent() && matches!(self.0, Active::Idle) {
-                    crate::ota::readback::restore(req, mounted, scratch)
+                if io::absent() && matches!(self.active, Active::Idle) {
+                    crate::ota::readback::restore(req, mounted, scratch, &mut self.hash)
                 } else {
                     locked(|s| s.restore(None));
                     Err(c"storage_unavailable")
                 }
             }
-            update::ACTIVATE if io::absent() && matches!(self.0, Active::Idle) => {
-                crate::ota::activation::run(req, mounted, scratch, log);
+            update::ACTIVATE if io::absent() && matches!(self.active, Active::Idle) => {
+                crate::ota::activation::run(req, mounted, scratch, &mut self.hash, log);
                 return;
             }
             update::CONFIRM => {
@@ -83,6 +99,11 @@ impl Worker {
                 Err(error)
             }
         };
+        // A failed open, rejected finalization or early close can leave a
+        // live context with no writer. Preserve it only for an active upload.
+        if matches!(self.active, Active::Idle) {
+            self.hash.cancel();
+        }
         let state = if result.is_ok() { 2 } else { 3 };
         io::publish_job(req.job_id, state, result.err());
         if matches!(
@@ -97,37 +118,37 @@ impl Worker {
     fn journal(&mut self, req: &Request, mounted: bool, scratch: &mut io::Scratch) -> Result {
         if req.kind == update::STREAM {
             io::operation(c"ota-stream", false);
-            let result = match &mut self.0 {
+            let result = match &mut self.active {
                 Active::Journal(stage) if mounted && locked(|s| s.current(req)) => {
-                    stage.stream(req, scratch)
+                    stage.stream(req, scratch, &mut self.hash)
                 }
                 _ => Err(c"OTA stream is not receiving at the requested offset"),
             };
-            if result.is_err() && matches!(self.0, Active::Journal(_)) {
-                self.0 = Active::Idle;
+            if result.is_err() && matches!(self.active, Active::Journal(_)) {
+                self.clear();
             }
             locked(|s| s.synced(req, result.err().map_or(&[][..], CStr::to_bytes)));
             return result;
         }
-        let result = if matches!(self.0, Active::Slot(_)) {
+        let result = if matches!(self.active, Active::Slot(_)) {
             Err(c"OTA storage is busy")
         } else if !mounted {
-            self.0 = Active::Idle;
+            self.clear();
             io::operation(c"ota-sd-unavailable", false);
             Err(c"SD storage is unavailable")
         } else if req.kind == update::BEGIN {
-            self.0 = Active::Idle;
-            Stage::begin(req, scratch).map(|stage| {
+            self.clear();
+            Stage::begin(req, scratch, &mut self.hash).map(|stage| {
                 let existing = stage.is_none();
                 if let Some(writer) = stage {
-                    self.0 = Active::Journal(writer);
+                    self.active = Active::Journal(writer);
                 }
                 locked(|s| s.opened(existing));
             })
         } else {
-            match core::mem::replace(&mut self.0, Active::Idle) {
+            match core::mem::replace(&mut self.active, Active::Idle) {
                 Active::Journal(stage) if locked(|s| s.current(req)) => stage
-                    .complete(req, scratch)
+                    .complete(req, scratch, &mut self.hash)
                     .map(|()| locked(|s| s.state(update::STAGED, &[]))),
                 _ => Err(c"OTA staging file is incomplete or not durable"),
             }
@@ -138,9 +159,9 @@ impl Worker {
         result
     }
 
-    fn writer(&mut self, req: &Request) -> Result<&mut Writer> {
-        match &mut self.0 {
-            Active::Slot(w) if w.lease == req.poc_lease => Ok(w),
+    fn writer(&mut self, req: &Request) -> Result<(&mut Writer, &mut Hash)> {
+        match &mut self.active {
+            Active::Slot(w) if w.lease == req.poc_lease => Ok((w, &mut self.hash)),
             _ => Err(c"USB POC receive lease is stale"),
         }
     }
@@ -148,15 +169,15 @@ impl Worker {
     #[inline(never)]
     fn begin(&mut self, req: &Request, mounted: bool, scratch: &mut io::Scratch) -> Result {
         let stale = c"USB POC receive admission changed";
-        if !matches!(self.0, Active::Idle) {
+        if !matches!(self.active, Active::Idle) {
             return Err(stale);
         }
         if !locked(|s| s.usb.opening(req)) {
             return Err(stale);
         }
-        match Writer::open(req, mounted, scratch) {
+        match Writer::open(req, mounted, scratch, &mut self.hash) {
             Ok(writer) => {
-                self.0 = Active::Slot(writer);
+                self.active = Active::Slot(writer);
                 Ok(())
             }
             Err(error) => {
@@ -167,8 +188,8 @@ impl Worker {
     }
 
     fn abort(&mut self, req: &Request) -> Result {
-        let target = self.writer(req)?.target;
-        self.0 = Active::Idle;
+        let target = self.writer(req)?.0.target;
+        self.clear();
         io::remove(target);
         locked(|s| s.usb.release(req.poc_lease));
         Ok(())
@@ -178,11 +199,11 @@ impl Worker {
     fn finish(&mut self, req: &Request, scratch: &mut io::Scratch) -> Result {
         let incomplete = c"USB POC receive is incomplete";
         let upload = locked(|s| s.usb.ready(req.poc_lease).copied()).ok_or(incomplete)?;
-        let slot = self.writer(req)?.target;
-        let Active::Slot(writer) = core::mem::replace(&mut self.0, Active::Idle) else {
+        let slot = self.writer(req)?.0.target;
+        let Active::Slot(writer) = core::mem::replace(&mut self.active, Active::Idle) else {
             return Err(incomplete);
         };
-        let result = writer.commit(&upload, scratch);
+        let result = writer.commit(&upload, scratch, &mut self.hash);
         if result.is_err() {
             io::remove(slot);
         }
@@ -196,14 +217,14 @@ impl Worker {
         let lease = req.poc_lease;
         let mut result = if mounted && locked(|s| s.receiving(req)) {
             self.writer(req)
-                .and_then(|writer| writer.body(req, scratch))
+                .and_then(|(writer, hash)| writer.body(req, scratch, hash))
         } else {
             Err(c"dual-slot HTTP receive is not active at the requested offset")
         };
         // A broken socket may leave complete blocks. Only acknowledge
         // their exact prefix once it has reached persistent storage.
-        let failed =
-            locked(|s| s.usb.unsynced(lease)) && !self.writer(req).is_ok_and(|w| w.file.sync());
+        let failed = locked(|s| s.usb.unsynced(lease))
+            && !self.writer(req).is_ok_and(|(w, _)| w.file.sync());
         if failed {
             result = Err(c"dual-slot HTTP batch sync failed");
         }
@@ -214,7 +235,12 @@ impl Worker {
 
 impl Writer {
     #[inline(never)]
-    fn open(req: &Request, mounted: bool, scratch: &mut io::Scratch) -> Result<Self> {
+    fn open(
+        req: &Request,
+        mounted: bool,
+        scratch: &mut io::Scratch,
+        hash: &mut Hash,
+    ) -> Result<Self> {
         let stale = c"USB POC receive admission changed";
         if !mounted {
             return Err(stale);
@@ -242,7 +268,7 @@ impl Writer {
         }
         io::publish(next);
         let target = upload.target;
-        let res = Self::create(block, storage, target, req.poc_lease);
+        let res = Self::create(block, storage, target, req.poc_lease, hash);
         if res
             .as_ref()
             .is_ok_and(|w| !locked(|s| s.usb.opened(req, &upload, w.block.loan())))
@@ -256,24 +282,30 @@ impl Writer {
         }
         res
     }
-    fn create(block: UploadBlock, storage: Storage, target: u8, lease: u32) -> Result<Self> {
+    fn create(
+        block: UploadBlock,
+        storage: Storage,
+        target: u8,
+        lease: u32,
+        hash: &mut Hash,
+    ) -> Result<Self> {
         let mut file = File::open(target).ok_or(c"cannot open alternate USB POC slot")?;
         if !file.unbuffered() {
             return Err(c"cannot configure USB POC slot writer");
         }
-        let hash = Hash::begin().ok_or(c"cannot initialize USB POC streaming hash")?;
+        hash.begin()
+            .ok_or(c"cannot initialize USB POC streaming hash")?;
         Ok(Self {
             lease,
             target,
             block,
             file,
-            hash,
             _storage: storage,
         })
     }
 
     #[inline(never)]
-    fn write(&mut self, offset: u32, len: u32) -> Result {
+    fn write(&mut self, offset: u32, len: u32, hash: &mut Hash) -> Result {
         if !locked(|s| s.usb.permits(self.lease, offset, len)) {
             return Err(c"stale or out-of-order USB POC block");
         }
@@ -284,7 +316,7 @@ impl Writer {
             .ok_or(c"USB POC block write/hash failed")?;
         let written = self.file.write_bytes(bytes);
         let after_write = clock();
-        let hashed = written && self.hash.update(bytes);
+        let hashed = written && hash.update(bytes);
         let end = clock();
         locked(|s| {
             s.usb.wrote(
@@ -306,7 +338,7 @@ impl Writer {
         }
     }
 
-    fn body(&mut self, req: &Request, scratch: &mut io::Scratch) -> Result {
+    fn body(&mut self, req: &Request, scratch: &mut io::Scratch, hash: &mut Hash) -> Result {
         let mut stream =
             io::Body::start(req, scratch).ok_or(c"cannot start native dual-slot HTTP receiver")?;
         let mut written = 0u32;
@@ -317,7 +349,7 @@ impl Writer {
                     result = Err(c"USB POC block write/hash failed");
                     break;
                 }
-                result = self.write(req.offset + written, part.len() as u32);
+                result = self.write(req.offset + written, part.len() as u32, hash);
                 if result.is_err() {
                     break;
                 }
@@ -340,7 +372,7 @@ impl Writer {
     }
 
     #[inline(never)]
-    fn commit(mut self, upload: &Upload, scratch: &mut io::Scratch) -> Result {
+    fn commit(mut self, upload: &Upload, scratch: &mut io::Scratch, hash: &mut Hash) -> Result {
         let failure = c"USB POC final sync or close failed";
         let mismatch = c"USB POC SHA/manifest mismatch or READY commit failed";
         let started = clock();
@@ -349,7 +381,7 @@ impl Writer {
         if !self.file.close() || !synced {
             return Err(failure);
         }
-        let digest = self.hash.finish().ok_or(failure)?;
+        let digest = hash.finish().ok_or(failure)?;
         let next = scratch.current().ok_or(mismatch)?;
         if !next.finish(upload, upload.size, &hex(&digest), &upload.release) || !io::persist(next) {
             return Err(mismatch);

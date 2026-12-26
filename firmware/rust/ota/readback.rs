@@ -11,16 +11,21 @@ use super::{
 use crate::snapshots::UpdateRequest as Request;
 
 const INTERVAL: u32 = 64 * 1024;
-pub(super) fn restore(req: &Request, mounted: bool, scratch: &mut io::Scratch) -> Result {
+pub(super) fn restore(
+    req: &Request,
+    mounted: bool,
+    scratch: &mut io::Scratch,
+    hash: &mut Hash,
+) -> Result {
     io::operation(c"ota-candidate-restore", true);
-    let result = inspect(req, mounted, scratch);
+    let result = inspect(req, mounted, scratch, hash);
     // A failed probe belongs to this job. Preserve the journal projection.
     locked(|s| s.restore(result.is_ok().then_some(req)));
     result
 }
 
 #[inline(never)]
-fn inspect(req: &Request, mounted: bool, scratch: &mut io::Scratch) -> Result {
+fn inspect(req: &Request, mounted: bool, scratch: &mut io::Scratch, hash: &mut Hash) -> Result {
     if !mounted {
         return Err(c"storage_unavailable");
     }
@@ -40,7 +45,7 @@ fn inspect(req: &Request, mounted: bool, scratch: &mut io::Scratch) -> Result {
     }
     io::operation(c"ota-verify-candidate", true);
     let mut scan = Scanner::EMPTY;
-    let matches = digest(path, req.size_bytes, &req.sha256, Some(&mut scan))
+    let matches = digest(hash, path, req.size_bytes, &req.sha256, Some(&mut scan))
         .ok_or(c"candidate_hash_unavailable")?;
     if !matches {
         return Err(c"candidate_hash_mismatch");
@@ -56,6 +61,7 @@ fn inspect(req: &Request, mounted: bool, scratch: &mut io::Scratch) -> Result {
 
 #[inline(never)]
 pub(super) fn digest(
+    workspace: &mut Hash,
     path: &Path,
     size: u32,
     expected: &Id,
@@ -63,7 +69,7 @@ pub(super) fn digest(
 ) -> Option<bool> {
     let mut file = File::reader(path)?;
     let mut block = Block::dma().or_else(|| Block::allocate(INTERVAL))?;
-    let mut hash = Hash::begin()?;
+    let mut hash = workspace.temporary()?;
     let mut total = 0;
     let mut next = INTERVAL;
     loop {

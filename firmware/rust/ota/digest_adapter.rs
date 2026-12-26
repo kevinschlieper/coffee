@@ -1,7 +1,7 @@
-//! Recovery lends preallocated contexts. The storage writer owns its
-//! context across turns. The pinned SDK stores its state by value and
-//! no driver retains the context address or input slices between calls.
-use core::{borrow::BorrowMut, mem::MaybeUninit};
+//! Both boot images lend the SDK an aligned context. Moving a 120-byte
+//! context through nested streaming calls would create several large
+//! stack temporaries, so ownership changes never move the SDK storage.
+use core::mem::MaybeUninit;
 
 unsafe extern "C" {
     fn coffee_image_hash_start(ctx: &mut Context) -> bool;
@@ -16,41 +16,81 @@ impl Context {
     pub(super) const fn new() -> Self {
         Self([MaybeUninit::uninit(); 120])
     }
-    #[cfg(any(
-        target_arch = "xtensa",
-        feature = "image-host",
-        feature = "recovery-host"
-    ))]
-    pub(super) fn start(&mut self) -> Option<Digest<&mut Self>> {
-        Digest::initialized(self)
+    pub(super) fn start(&mut self) -> Option<Digest<'_>> {
+        // Even a failed start requires exactly one free.
+        let ok = unsafe { coffee_image_hash_start(self) };
+        ok.then_some(Digest(self))
+    }
+
+    fn update(&mut self, data: &[u8]) -> bool {
+        unsafe { coffee_image_hash_update(self, data.as_ptr(), data.len()) }
     }
 }
-pub(super) struct Digest<T: BorrowMut<Context>>(T);
-#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
-impl Digest<Context> {
-    pub(super) fn begin() -> Option<Self> {
-        Self::initialized(Context::new())
-    }
-}
-impl<T: BorrowMut<Context>> Digest<T> {
-    // Only the two constructors above can create a digest. Both guarantee
-    // that every borrow returns the very same initialized SDK state.
-    fn initialized(mut context: T) -> Option<Self> {
-        // Even a failed start initializes the SDK context. then_some
-        // drops the guard on failure so it is freed exactly once.
-        let ok = unsafe { coffee_image_hash_start(context.borrow_mut()) };
-        ok.then_some(Self(context))
-    }
+
+pub(super) struct Digest<'a>(&'a mut Context);
+impl Digest<'_> {
     pub(super) fn update(&mut self, data: &[u8]) -> bool {
-        unsafe { coffee_image_hash_update(self.0.borrow_mut(), data.as_ptr(), data.len()) }
+        self.0.update(data)
     }
-    pub(super) fn finish(mut self) -> Option<[u8; 32]> {
+
+    pub(super) fn finish(self) -> Option<[u8; 32]> {
         let mut digest = [0; 32];
-        unsafe { coffee_image_hash_end(self.0.borrow_mut(), &mut digest) }.then_some(digest)
+        unsafe { coffee_image_hash_end(self.0, &mut digest) }.then_some(digest)
     }
 }
-impl<T: BorrowMut<Context>> Drop for Digest<T> {
+impl Drop for Digest<'_> {
     fn drop(&mut self) {
-        unsafe { coffee_image_hash_free(self.0.borrow_mut()) }
+        unsafe { coffee_image_hash_free(self.0) }
+    }
+}
+
+// One storage worker can hold an unfinished digest between queue turns.
+// All other operations use a temporary loan with the same cleanup rules.
+#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
+pub(super) struct Hash {
+    context: Context,
+    live: bool,
+}
+#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
+impl Hash {
+    pub(super) const EMPTY: Self = Self {
+        context: Context::new(),
+        live: false,
+    };
+
+    pub(super) fn temporary(&mut self) -> Option<Digest<'_>> {
+        if self.live {
+            return None;
+        }
+        self.context.start()
+    }
+    pub(super) fn begin(&mut self) -> Option<()> {
+        // Transfer cleanup to this worker until finish, abort or replacement.
+        let digest = self.temporary()?;
+        core::mem::forget(digest);
+        self.live = true;
+        Some(())
+    }
+    pub(super) fn update(&mut self, bytes: &[u8]) -> bool {
+        self.live && self.context.update(bytes)
+    }
+    fn take(&mut self) -> Option<Digest<'_>> {
+        if core::mem::take(&mut self.live) {
+            Some(Digest(&mut self.context))
+        } else {
+            None
+        }
+    }
+    pub(super) fn finish(&mut self) -> Option<[u8; 32]> {
+        self.take()?.finish()
+    }
+    pub(super) fn cancel(&mut self) {
+        drop(self.take());
+    }
+}
+#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
+impl Drop for Hash {
+    fn drop(&mut self) {
+        self.cancel();
     }
 }

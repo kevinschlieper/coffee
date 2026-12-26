@@ -5,7 +5,6 @@ use super::Loan;
 pub(in crate::ota) use super::queue::{clock, locked, publish_job};
 use crate::ota::usb::nvs;
 use crate::ota::{
-    digest_adapter::{Context, Digest},
     journal::Journal,
     record::Id,
     record_adapter::embedded,
@@ -220,7 +219,7 @@ impl Drop for File {
     }
 }
 
-pub(in crate::ota) type Hash = Digest<Context>;
+pub(in crate::ota) use crate::ota::digest_adapter::Hash;
 
 pub(in crate::ota) struct Body(());
 impl Body {

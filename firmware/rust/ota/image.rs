@@ -31,8 +31,8 @@ impl Checks {
 }
 
 struct Integrity<'a> {
-    record: Digest<&'a mut Context>,
-    appended: Option<Digest<&'a mut Context>>,
+    record: Digest<'a>,
+    appended: Option<Digest<'a>>,
     scanner: &'a mut Scanner,
 }
 impl Integrity<'_> {

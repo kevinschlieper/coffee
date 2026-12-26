@@ -41,9 +41,12 @@ static int ignore_remove(const char *path) {
 }
 #define remove ignore_remove
 
-// Like the pinned SDK context, the state is movable across queue turns.
+// Moving the digest through the writer and readback calls previously
+// put the linked receive path 592 bytes over budget. All SDK operations
+// must see the same context in the persistent update slot.
 // Record bytes separately to inspect the exact acknowledged prefix.
-struct mbedtls_sha256_context { bool active; };
+struct mbedtls_sha256_context { bool active; uint8_t reserved[119]; };
+static uintptr_t workspace_begin, workspace_end;
 static std::vector<uint8_t> hash_input;
 
 static const char kGoodSha[] =
@@ -73,7 +76,8 @@ static uint32_t s_write_calls = 0;
 static uint32_t s_free_calls = 0;
 static uint32_t s_persist_calls = 0;
 static bool s_fail_short_write = false;
-static bool hash_initialized, fail_hash_start, fail_close, fail_open;
+static mbedtls_sha256_context *hash_initialized;
+static bool fail_hash_start, fail_close, fail_open;
 static bool s_fail_hash_update = false;
 static bool s_fail_sync = false;
 static bool s_fail_persist = false;
@@ -103,12 +107,15 @@ static size_t test_fwrite(const void *data, size_t size, size_t count,
 
 static void mbedtls_sha256_init(mbedtls_sha256_context *context) {
     assert(!s_lock && !hash_initialized);
-    hash_initialized = true;
+    const uintptr_t address = reinterpret_cast<uintptr_t>(context);
+    assert(address >= workspace_begin && address <= workspace_end - sizeof(*context));
+    hash_initialized = context;
     hash_input.clear();
     context->active = false;
 }
 
 static int mbedtls_sha256_starts(mbedtls_sha256_context *context, int is384) {
+    assert(hash_initialized == context);
     if (is384 || fail_hash_start) return -1;
     hash_input.clear();
     context->active = true;
@@ -117,6 +124,7 @@ static int mbedtls_sha256_starts(mbedtls_sha256_context *context, int is384) {
 
 static int mbedtls_sha256_update(mbedtls_sha256_context *context,
                                  const unsigned char *bytes, size_t length) {
+    assert(hash_initialized == context);
     ++hash_calls;
     s_clock_us += 4;
     if (!context->active || s_fail_hash_update) return -1;
@@ -134,6 +142,7 @@ static void fake_digest(const uint8_t *bytes, size_t length, uint8_t digest[32])
 
 static int mbedtls_sha256_finish(mbedtls_sha256_context *context,
                                  unsigned char digest[32]) {
+    assert(hash_initialized == context);
     if (!context->active) return -1;
     fake_digest(hash_input.data(), hash_input.size(), digest);
     context->active = false;
@@ -141,8 +150,8 @@ static int mbedtls_sha256_finish(mbedtls_sha256_context *context,
 }
 
 static void mbedtls_sha256_free(mbedtls_sha256_context *context) {
-    assert(!s_lock && hash_initialized);
-    hash_initialized = false;
+    assert(!s_lock && hash_initialized == context);
+    hash_initialized = nullptr;
     hash_input.clear();
     context->active = false;
 }
@@ -334,6 +343,8 @@ static void run_worker(const OtaCommand &command) {
     static StorageFiles files;
     static bool started;
     if (!started) {
+        workspace_begin = reinterpret_cast<uintptr_t>(files.update);
+        workspace_end = workspace_begin + sizeof(files.update);
         coffee_test_update_init(files.update);
         started = true;
     }

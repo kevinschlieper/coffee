@@ -12,7 +12,6 @@ use crate::snapshots::UpdateRequest as Request;
 
 pub(super) struct Stage {
     file: File,
-    hash: Hash,
     scanner: Scanner,
 }
 
@@ -40,7 +39,11 @@ impl Paths {
 }
 impl Stage {
     #[inline(never)]
-    pub(super) fn begin(req: &Request, scratch: &mut io::Scratch) -> Result<Option<Self>> {
+    pub(super) fn begin(
+        req: &Request,
+        scratch: &mut io::Scratch,
+        hash: &mut Hash,
+    ) -> Result<Option<Self>> {
         io::operation(c"ota-begin", false);
         if !io::directory() {
             return Err(c"cannot create OTA staging directory");
@@ -50,7 +53,7 @@ impl Stage {
         if let Ok(Some(size)) = io::size(candidate) {
             io::operation(c"ota-verify-candidate", true);
             if size == req.size_bytes
-                && super::readback::digest(candidate, size, &req.sha256, None) == Some(true)
+                && super::readback::digest(hash, candidate, size, &req.sha256, None) == Some(true)
             {
                 return Ok(None);
             }
@@ -60,19 +63,18 @@ impl Stage {
         io::operation(c"ota-stage-open", true);
         let mut file = File::create(path).ok_or(c"cannot create OTA staging file")?;
         file.unbuffered();
-        let Some(hash) = Hash::begin() else {
+        if hash.begin().is_none() {
             drop(file);
             io::discard(path);
             return Err(c"cannot initialize OTA integrity verification");
         };
         Ok(Some(Self {
             file,
-            hash,
             scanner: Scanner::EMPTY,
         }))
     }
 
-    fn write(&mut self, data: &[u8], dma: Option<&mut Block>) -> Result {
+    fn write(&mut self, data: &[u8], dma: Option<&mut Block>, hash: &mut Hash) -> Result {
         let start = clock();
         // One optional bounce buffer per batch. With no internal RAM
         // available, write the borrowed PSRAM block directly.
@@ -89,7 +91,7 @@ impl Stage {
             return Err(c"OTA stream SD write failed");
         }
         self.scanner.feed(data);
-        if !self.hash.update(data) {
+        if !hash.update(data) {
             return Err(c"OTA stream identity or SHA-256 update failed");
         }
         let elapsed = clock().wrapping_sub(start);
@@ -98,13 +100,18 @@ impl Stage {
     }
 
     #[inline(never)]
-    pub(super) fn stream(&mut self, req: &Request, scratch: &mut io::Scratch) -> Result {
+    pub(super) fn stream(
+        &mut self,
+        req: &Request,
+        scratch: &mut io::Scratch,
+        hash: &mut Hash,
+    ) -> Result {
         let mut body = io::Body::start(req, scratch).ok_or(c"cannot start native TCP receiver")?;
         let mut dma = Block::dma();
         let mut written = 0u32;
         let mut result = Ok(());
         while let Some(bytes) = body.next() {
-            result = self.write(bytes, dma.as_mut());
+            result = self.write(bytes, dma.as_mut(), hash);
             if result.is_err() {
                 break;
             }
@@ -127,14 +134,18 @@ impl Stage {
     }
 
     #[inline(never)]
-    pub(super) fn complete(self, req: &Request, scratch: &mut io::Scratch) -> Result {
+    pub(super) fn complete(
+        self,
+        req: &Request,
+        scratch: &mut io::Scratch,
+        hash: &mut Hash,
+    ) -> Result {
         io::operation(c"ota-close-candidate", true);
         if !self.file.close() {
             return Err(c"OTA staging file close failed");
         }
         io::operation(c"ota-verify-stream", true);
-        let digest = self
-            .hash
+        let digest = hash
             .finish()
             .ok_or(c"OTA stream integrity finalization failed")?;
         if hex(&digest) != req.sha256 {
