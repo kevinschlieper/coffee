@@ -20,8 +20,7 @@ static STORAGE_WORKSPACE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static BREW_WORKSPACE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn coffee_data_plane_start() -> bool {
+pub(crate) fn start() -> bool {
     if STARTING.swap(1, Ordering::Acquire) != 0 {
         return false;
     }
@@ -29,6 +28,12 @@ pub(crate) extern "C" fn coffee_data_plane_start() -> bool {
     let result = unsafe { &mut *STATE.0.get() }.start();
     STARTING.store(0, Ordering::Release);
     result
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_data_plane_start() -> bool {
+    start()
 }
 
 #[cfg_attr(

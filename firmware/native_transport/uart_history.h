@@ -5,10 +5,10 @@
 extern "C" {
 #endif
 
-void coffee_history_restore(void);
 bool coffee_history_set(bool enabled, int32_t *error);
 bool coffee_history_settings(int32_t *error);
 #ifndef ESP_PLATFORM
+void coffee_history_restore(void);
 void coffee_uart_record(unsigned direction, uint8_t origin, const uint8_t *bytes,
                         size_t length, size_t enqueued, uint64_t rx_us, uint64_t tx_us,
                         uint64_t wait_us, bool wait_measured, bool enqueue_measured,

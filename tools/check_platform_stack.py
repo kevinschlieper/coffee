@@ -145,7 +145,7 @@ CLIENTS = {*PUMP_CLIENTS, "coffee_brew_runtime_stack_min_free_bytes",
 PRODUCER_CAP = 3072
 # Like update submission, a capture request can reach persistent I/O.
 # Restore also runs from boot. Charge each native invocation independently.
-HISTORY = {"coffee_history_restore", "coffee_history_settings", "coffee_history_set"}
+HISTORY = {"coffee::transport::capture::history::restore", "coffee_history_settings", "coffee_history_set"}
 FLOW = {"coffee_flow_restore", "coffee_flow_set"}
 # Generated command submission includes the state and control locks,
 # the pump wake after preemption, and the queue handoff.
@@ -648,7 +648,7 @@ def verify(rust):
         raise ValueError("unverified cold profile acquisition")
     caller = rust["functions"][boot]
     board = caller["platform_callees"]
-    restore = roots["coffee_history_restore"]["address"]
+    restore = roots["coffee::transport::capture::history::restore"]["address"]
     if (caller["name"] != UART_START or restore not in caller["callees"]
             or set(board.values()) != xt.UART_BOOT_IO
             or any(board.get(roots[name]["address"]) != name for name in BOOT_IO)):
@@ -733,7 +733,7 @@ def verify(rust):
     # Require start, failed installation cleanup, revocation and drain.
     for name, actions in (
             ("coffee_machine_attach", {"coffee_brew_tick",
-             "coffee::brew::stop::begin", "coffee_data_plane_start", "coffee::brew::runtime::mail::start", "coffee_brew_spawn",
+             "coffee::brew::stop::begin", "coffee::boot_adapter::start", "coffee::brew::runtime::mail::start", "coffee_brew_spawn",
              "coffee_brew_create_mutex", "coffee_brew_delete_mutex", "coffee_slot_alloc", "coffee_slot_free",
              PREPARE_ROWS, ROLLBACK_ROWS, REPORT_ERROR, "coffee::display::mailbox_adapter::open",
              "coffee_data_plane_display_ui_error", *xt.START_IO, "coffee::boot_adapter::bind_locked", "coffee_event_space",
@@ -779,7 +779,7 @@ def verify(rust):
         if "_receive_" in name and not name.endswith("_stream"):
             required.update({"coffee_queue_pause", "coffee_slot_clock", "vTaskDelay"})
         elif "_ota_poc_" not in name or name.endswith("_stream"):
-            required.update({"coffee_uart_activity_locked", "coffee_slot_clock"})
+            required.update({"coffee::inbox_adapter::activity_locked", "coffee_slot_clock"})
         effects = {graph[pc]["name"] for pc in producer}
         effects.update(rust["functions"][target]["name"] for pc in producer
                        for target in graph[pc]["callees"] if target in rust["functions"])
@@ -1004,7 +1004,7 @@ def verify(rust):
     if not journal | {"coffee_stage_running", "coffee_slot_main", "coffee_slot_recovery",
                       "coffee_stage_verify", "coffee_slot_read", "coffee_slot_write",
                       "coffee_stage_rename", "coffee_slot_select_recovery",
-                      "coffee_stage_reader", "coffee_uart_activity_locked"} <= preparation:
+                      "coffee_stage_reader", "coffee::inbox_adapter::activity_locked"} <= preparation:
         raise ValueError("unverified activation path")
     deletion = [pc for pc in worker if graph[pc]["name"] == "coffee_net_delete_task"]
     required = {"vTaskDeleteWithCaps", "prvTaskDeleteWithCaps", "vTaskDelete",

@@ -29,7 +29,7 @@ impl Pair {
 pub(super) mod boot {
     use super::super::startup_adapter as board;
     use super::*;
-    use crate::transport::capture::history_adapter::coffee_history_restore;
+    use crate::transport::capture::history;
 
     const FREE: u32 = 0;
     const STARTING: u32 = 1;
@@ -60,7 +60,7 @@ pub(super) mod boot {
         if !ready {
             return false;
         }
-        coffee_history_restore();
+        history::restore();
         if !board::claim() {
             return false;
         }

@@ -125,7 +125,7 @@ def _created_tasks(assembly, create):
 
 def _verify_storage_allocations(objdump, elf, symbols):
     """The Rust launcher requests two PSRAM blocks before starting the task."""
-    start = _select_symbol(symbols, "storage reservations", lambda n: n == "coffee_data_plane_start")
+    start = _select_symbol(symbols, "storage reservations", lambda n: n == "coffee::boot_adapter::start")
     reserve = _select_symbol(symbols, "boot allocator", lambda n: n == "coffee_start_reserve")
     assembly = _disassemble_blocks(objdump, elf, start)
     sizes = check_platform_stack.io.STORAGE_RESERVATIONS
@@ -296,7 +296,7 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
     for operation in check_platform_stack.BOOT_IO:
         platform.charge(operation, symbol(operation)[0], prefix, boot_budget, paths)
     check_path(paths, "Cold boot capture restore", prefix
-          + platform.bound(symbol("coffee_history_restore")[0]), boot_budget)
+          + platform.bound(symbol("coffee::transport::capture::history::restore")[0]), boot_budget)
 
     task = "coffee_uart_worker_task"
     platform.charge(task, symbol(task)[0], 0, worker, paths)

@@ -81,7 +81,7 @@ class FirmwareReceiptTests(unittest.TestCase):
             # Rust now passes the two PSRAM sizes to the boot allocator.
             # Shorten each actual reservation by one byte without changing
             # any task frame, driver entry address or CALL8 instruction.
-            boot = "coffee_data_plane_start"
+            boot = "coffee::boot_adapter::start"
             assembly = task._disassemble_blocks(owner.objdump, copy, (*owner.by_name[boot], boot))
             probes = {}
             for line in assembly.splitlines():

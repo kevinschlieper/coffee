@@ -424,7 +424,7 @@ pub(in crate::ota) fn panic_context(req: &Request) {
     crate::retained::stage(&req.transaction_id, &req.release_id, None);
 }
 pub(in crate::ota) fn activity() -> u64 {
-    super::view::critical(|| unsafe { crate::inbox_adapter::coffee_uart_activity_locked() })
+    super::view::critical(|| unsafe { crate::inbox_adapter::activity_locked() })
 }
 #[cfg(any(feature = "machine-host", target_arch = "xtensa"))]
 pub(in crate::ota) use crate::storage::logs::Writer as Log;

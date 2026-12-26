@@ -75,7 +75,7 @@ unsafe fn sample(ui: &presentation::Ui, input: &mut Input, now: u64) {
     // All three owners use the data-plane lock. Consume a wake exactly
     // once, even when layout acquisition must wait for another cycle.
     let wake = unsafe { crate::identity_adapter::take_locked() };
-    let uart = unsafe { crate::inbox_adapter::coffee_uart_activity_locked() };
+    let uart = unsafe { crate::inbox_adapter::activity_locked() };
     ui.inputs(input, now, uart, wake);
 }
 

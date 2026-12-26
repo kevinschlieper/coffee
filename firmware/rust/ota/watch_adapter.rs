@@ -84,9 +84,14 @@ unsafe extern "C" fn coffee_usb_ota_poc_test_hold_if_requested() {
     WATCH.trial(recorded, hold);
 }
 #[inline(never)]
+pub(crate) fn trial_active() -> bool {
+    WATCH.active()
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 extern "C" fn coffee_ota_watchdog_trial_active() -> bool {
-    WATCH.active()
+    trial_active()
 }
 #[cfg(any(feature = "update-host", target_arch = "xtensa"))]
 pub(super) fn elapsed() -> u64 {

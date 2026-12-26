@@ -134,7 +134,8 @@ fn reserve() -> bool {
     true
 }
 
-pub(super) fn restore() {
+#[inline(never)]
+pub(in crate::transport) fn restore() {
     if port::locked(|s| s.load_error.is_some()) {
         return;
     }

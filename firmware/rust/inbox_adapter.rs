@@ -30,10 +30,15 @@ pub(crate) unsafe extern "C" fn bind_locked(now: u64) {
 
 // SAFETY: the display snapshot, OTA queue admission and activation all
 // hold the data-plane lock. No borrowed data crosses this boundary.
-#[unsafe(no_mangle)]
 #[inline(never)]
-pub(crate) unsafe extern "C" fn coffee_uart_activity_locked() -> u64 {
+pub(crate) unsafe fn activity_locked() -> u64 {
     unsafe { &*STATE.0.get() }.activity()
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_uart_activity_locked() -> u64 {
+    unsafe { activity_locked() }
 }
 
 #[cfg(not(target_arch = "xtensa"))]

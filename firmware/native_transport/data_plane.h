@@ -941,9 +941,7 @@ bool coffee_data_plane_storage_failure_diagnostics(
     coffee_storage_failure_diagnostics_t *diagnostics);
 #ifndef ESP_PLATFORM
 void coffee_telemetry_bind_locked(uint64_t now);
-#endif
 uint64_t coffee_uart_activity_locked(void);
-#ifndef ESP_PLATFORM
 uint32_t coffee_capture_drops_locked(void);
 bool coffee_scale_loss_locked(coffee_shot_scale_event_t *event);
 bool coffee_pressure_loss_locked(coffee_pressure_event_t *event);

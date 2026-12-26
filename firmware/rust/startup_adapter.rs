@@ -27,9 +27,13 @@ unsafe extern "C" {
     pub(super) safe fn now() -> u64;
     static coffee_firmware_version: c_char;
     static coffee_release_payload_id: c_char;
-    safe fn coffee_ota_watchdog_trial_active() -> bool;
-
+    #[cfg(not(any(target_arch = "xtensa", feature = "watch-host")))]
+    #[link_name = "coffee_ota_watchdog_trial_active"]
+    safe fn trial_active() -> bool;
 }
+
+#[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
+use crate::ota::trial_active;
 
 pub(super) fn version() -> &'static CStr {
     // SAFETY: Both build identities are immutable NUL-terminated arrays.
@@ -41,7 +45,7 @@ pub(super) fn release() -> &'static CStr {
 }
 
 pub(super) fn candidate(id: &[u8; 65]) -> Option<(u32, u8)> {
-    if !coffee_ota_watchdog_trial_active() {
+    if !trial_active() {
         return None;
     }
     crate::retained::candidate(id, None)

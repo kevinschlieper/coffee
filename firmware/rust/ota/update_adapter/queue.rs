@@ -24,11 +24,7 @@ unsafe extern "C" {
 
 pub(in crate::ota) fn with_activity<T>(f: impl FnOnce(&mut Update, u64) -> T) -> T {
     // The update authority and UART observation use the same lock.
-    locked(|owner| {
-        f(owner, unsafe {
-            crate::inbox_adapter::coffee_uart_activity_locked()
-        })
-    })
+    locked(|owner| f(owner, unsafe { crate::inbox_adapter::activity_locked() }))
 }
 pub(in crate::ota) fn clock() -> u64 {
     coffee_slot_clock()

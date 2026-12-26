@@ -7,7 +7,7 @@ pub(crate) mod events_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "history-host"))]
 pub(crate) mod history;
 #[cfg(any(target_arch = "xtensa", feature = "history-host"))]
-pub(super) mod history_adapter;
+mod history_adapter;
 mod json;
 pub(crate) mod recording;
 pub(crate) mod subscription;

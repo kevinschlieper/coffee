@@ -118,6 +118,11 @@ mod usb;
 mod watch;
 #[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
 mod watch_adapter;
+#[cfg(any(
+    target_arch = "xtensa",
+    all(feature = "startup-host", feature = "watch-host")
+))]
+pub(crate) use watch_adapter::trial_active;
 
 #[cfg(not(target_arch = "xtensa"))]
 mod transaction_adapter;

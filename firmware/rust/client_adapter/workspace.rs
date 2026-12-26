@@ -10,7 +10,7 @@ use core::ffi::c_void;
 pub(crate) use crate::brew::{revoke, start_brew, submit_reset};
 
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
-pub(crate) use crate::boot_adapter::coffee_data_plane_start as start_data;
+pub(crate) use crate::boot_adapter::start as start_data;
 
 pub(crate) use crate::transport::lifecycle::events::{wake_owner, wake_stop};
 pub(crate) use crate::transport::lifecycle::startup_adapter::{booted, wake_retry};

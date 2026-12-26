@@ -18,7 +18,9 @@ void coffee_watch_task(void *argument);
 uint8_t coffee_watch_running(bool *main);
 void coffee_ota_watchdog_start(void);
 void coffee_usb_ota_poc_test_hold_if_requested(void);
+#ifndef ESP_PLATFORM
 bool coffee_ota_watchdog_trial_active(void);
+#endif
 
 #ifdef __cplusplus
 }
