@@ -261,17 +261,9 @@ pub(crate) fn complete(c: &mut Core, e: &Event) {
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_control_poll(
-    core: Option<&mut Core>,
-    limit: u8,
-    out: Output<Poll>,
-) -> u32 {
-    let (Some(c), Some(out)) = (core, out) else {
-        return INVALID;
-    };
+pub(super) fn poll(c: &mut Core, limit: u8, out: &mut MaybeUninit<Poll>) -> bool {
     if limit > 16 {
-        return INVALID;
+        return false;
     }
     let poll = Poll::empty(out);
     poll.lost = c.observation_lost;
@@ -284,7 +276,7 @@ pub extern "C" fn coffee_control_poll(
         c.observation_count -= 1;
         poll.count += 1;
     }
-    OK
+    true
 }
 
 #[cfg(not(target_arch = "xtensa"))]

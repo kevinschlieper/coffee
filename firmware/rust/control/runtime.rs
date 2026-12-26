@@ -1,5 +1,6 @@
 //! Control owner operations. Callers hold the existing control lock. No
 //! reference into a session, plan bank, program or framer crosses the lock.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 use super::*;
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -32,8 +33,7 @@ pub extern "C" fn coffee_control_authority(c: &Core) -> Authority {
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_control_owner_mask(c: &Core, owner: u32) -> u8 {
+pub(super) fn owner_mask(c: &Core, owner: u32) -> u8 {
     c.owners
         .iter()
         .find(|o| o.active && o.owner_id == owner)
@@ -84,13 +84,12 @@ impl Core {
         }
         self.preinfusion.clear();
         for direction in 0..2 {
-            coffee_control_sync_receipt(self, ledger, direction);
+            sync_receipt(self, ledger, direction);
         }
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_control_detach(c: &mut Core, ledger: &mut RequestLedger) -> bool {
+pub(crate) fn detach(c: &mut Core, ledger: &mut RequestLedger) -> bool {
     // Refuse to detach over a replacement session or a live injection.
     if c.session.active || c.injections.iter().any(|i| i.state == 2) {
         return false;
@@ -100,12 +99,7 @@ pub extern "C" fn coffee_control_detach(c: &mut Core, ledger: &mut RequestLedger
     true
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_control_sync_receipt(
-    c: &Core,
-    ledger: &mut RequestLedger,
-    direction: u32,
-) {
+pub(crate) fn sync_receipt(c: &Core, ledger: &mut RequestLedger, direction: u32) {
     let Some(cmd) = c.injections.get(direction as usize) else {
         return;
     };
@@ -148,13 +142,8 @@ pub extern "C" fn coffee_control_sync_receipt(
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_control_auto_stop_valid(
-    c: &Core,
-    r: &ServiceRequest,
-    offset: u8,
-    mask: u8,
-) -> bool {
+#[cfg(any(target_arch = "xtensa", feature = "requests-host"))]
+pub(super) fn auto_stop_valid(c: &Core, r: &ServiceRequest, offset: u8, mask: u8) -> bool {
     let d = GICAR;
     let desc = &r.descriptors[d];
     let frame = &protocol::FRAMES[d].0;
@@ -226,8 +215,7 @@ pub struct Status {
     directions: [DirectionStatus; 2],
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_control_snapshot(c: &Core, now: u64, out: &mut MaybeUninit<Status>) {
+pub(super) fn snapshot(c: &Core, now: u64, out: &mut MaybeUninit<Status>) {
     let out = out.write(Status::default());
     out.active = c.session.active;
     out.expired = c.session.expired;

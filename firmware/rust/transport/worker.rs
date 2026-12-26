@@ -148,7 +148,7 @@ impl Lease<'_> {
             && self
                 .endpoint
                 .borrow(false, |core, _| {
-                    control::cleanup_allowed(Some(core), port as u32, self.endpoint.now())
+                    control::cleanup_allowed(core, port as u32, self.endpoint.now())
                 })
                 .unwrap_or(false);
         let mut count = 0;

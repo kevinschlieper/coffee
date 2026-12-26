@@ -1,6 +1,7 @@
 //! Startup priming keeps authority only while there is no manual path owner.
 //! A successful write can arrive after preemption. Retain the last forwarded
 //! command until a later frame establishes that the path is off.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 use super::*;
 
 impl StartupPrime {
@@ -93,18 +94,11 @@ impl Core {
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_control_startup_prime_generated_command_allowed(
-    core: Option<&mut Core>,
-    direction: u32,
-    now: u64,
-) -> bool {
-    core.is_some_and(|c| {
-        direction as usize == LCC
-            && !c.startup_prime.active
-            && c.startup_prime.safe_off_pending
-            && !c.manual_owner(now)
-    })
+pub(crate) fn cleanup_allowed(c: &mut Core, direction: u32, now: u64) -> bool {
+    direction as usize == LCC
+        && !c.startup_prime.active
+        && c.startup_prime.safe_off_pending
+        && !c.manual_owner(now)
 }
 
 impl Core {

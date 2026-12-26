@@ -163,7 +163,7 @@ impl Request<'_> {
             if matches!(r.operation, 1 | 2) {
                 claim
             } else {
-                claim | runtime::coffee_control_owner_mask(c, r.owner_id)
+                claim | runtime::owner_mask(c, r.owner_id)
             }
         })?;
         if !signal::reserve(mask) {
@@ -302,7 +302,7 @@ impl Drop for TxLocks {
 // must invalidate the signal program before another frame can select it.
 fn service(c: &mut Core, r: &ServiceRequest, now: u64, expiry: &mut u64) -> u32 {
     let (offset, mask) = protocol::BREW_BUTTON;
-    if r.auto_stop && !runtime::coffee_control_auto_stop_valid(c, r, offset as u8, mask) {
+    if r.auto_stop && !runtime::auto_stop_valid(c, r, offset as u8, mask) {
         return INVALID;
     }
     let code = c.apply_service(r, now, expiry);
@@ -388,7 +388,7 @@ pub(super) fn open(
 pub(super) fn status(session: &[u8], out: &mut MaybeUninit<runtime::Status>) -> Result {
     signal::locked(false, |core| {
         check(core, session)?;
-        runtime::coffee_control_snapshot(core, signal::now(), out);
+        runtime::snapshot(core, signal::now(), out);
         Ok(())
     })
     .ok_or(Error::Busy)?
@@ -396,7 +396,7 @@ pub(super) fn status(session: &[u8], out: &mut MaybeUninit<runtime::Status>) -> 
 pub(super) fn poll(session: &[u8], limit: u8, out: &mut MaybeUninit<Poll>) -> Result {
     signal::locked(false, |core| {
         check(core, session)?;
-        (authority::coffee_control_poll(Some(core), limit, Some(out)) == OK)
+        authority::poll(core, limit, out)
             .then_some(())
             .ok_or(Error::Poll)
     })

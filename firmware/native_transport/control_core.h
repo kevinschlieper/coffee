@@ -283,12 +283,8 @@ bool coffee_control_session_matches(const coffee_control_core_t *core, const cha
 bool coffee_control_active_session(const coffee_control_core_t *core,
     char out[COFFEE_CONTROL_SESSION_ID_BYTES]);
 bool coffee_control_detach(coffee_control_core_t *core, coffee_control_request_ledger_t *ledger);
-void coffee_control_sync_receipt(const coffee_control_core_t *core,
-    coffee_control_request_ledger_t *ledger, unsigned direction);
 void coffee_control_snapshot(const coffee_control_core_t *core,
     uint64_t now_us, coffee_uart_control_status_t *out);
-bool coffee_control_auto_stop_valid(const coffee_control_core_t *core,
-    const coffee_control_service_request_t *request, uint8_t offset, uint8_t mask);
 void coffee_control_core_init(coffee_control_core_t *core);
 coffee_control_result_t coffee_control_open(
     coffee_control_core_t *core, const char *session_id,

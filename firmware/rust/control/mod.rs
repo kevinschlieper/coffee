@@ -10,8 +10,8 @@ pub(crate) use authority::{authorize, complete};
 use layout::*;
 pub(crate) use layout::{Core, Event, RequestLedger};
 pub(crate) use owners::update_water;
-pub(crate) use prime::coffee_control_startup_prime_generated_command_allowed as cleanup_allowed;
-pub(crate) use runtime::coffee_control_sync_receipt as sync_receipt;
+pub(crate) use prime::cleanup_allowed;
+pub(crate) use runtime::sync_receipt;
 pub(crate) use sessions::finish_injection;
 
 pub(crate) mod codec;
@@ -55,7 +55,7 @@ mod request_adapter;
 mod requests;
 mod runtime;
 #[cfg(any(target_arch = "xtensa", feature = "workspace-host"))]
-pub(crate) use runtime::coffee_control_detach as clear_client;
+pub(crate) use runtime::detach as clear_client;
 mod wire;
 use core::mem::MaybeUninit;
 

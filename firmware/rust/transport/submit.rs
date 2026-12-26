@@ -42,7 +42,7 @@ impl Producer {
                 if active {
                     core.preempt();
                 }
-                cleanup = control::cleanup_allowed(Some(core), 0, now);
+                cleanup = control::cleanup_allowed(core, 0, now);
                 active
             })
             && wake

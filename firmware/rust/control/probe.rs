@@ -125,3 +125,35 @@ extern "C" fn coffee_control_steam_water_mode_update(
 ) -> bool {
     core.is_some_and(|c| update_water(c, active, now))
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_control_owner_mask(c: &Core, owner: u32) -> u8 {
+    runtime::owner_mask(c, owner)
+}
+#[unsafe(no_mangle)]
+extern "C" fn coffee_control_detach(c: &mut Core, ledger: &mut RequestLedger) -> bool {
+    runtime::detach(c, ledger)
+}
+#[unsafe(no_mangle)]
+extern "C" fn coffee_control_snapshot(c: &Core, now: u64, out: &mut MaybeUninit<runtime::Status>) {
+    runtime::snapshot(c, now, out)
+}
+#[unsafe(no_mangle)]
+extern "C" fn coffee_control_startup_prime_generated_command_allowed(
+    core: Option<&mut Core>,
+    direction: u32,
+    now: u64,
+) -> bool {
+    core.is_some_and(|c| cleanup_allowed(c, direction, now))
+}
+#[unsafe(no_mangle)]
+extern "C" fn coffee_control_poll(core: Option<&mut Core>, limit: u8, out: Output<Poll>) -> u32 {
+    if core
+        .zip(out)
+        .is_some_and(|(c, slot)| authority::poll(c, limit, slot))
+    {
+        OK
+    } else {
+        INVALID
+    }
+}
