@@ -541,9 +541,15 @@ def check(elf, toolchain, output, *, recovery=False):
                     [sys.executable, str(ROOT / "tools/check_telemetry_stack.py"),
                      str(analysis), "--toolchain-dir", str(toolchain),
                      "--rust-evidence", str(evidence)],
-                    stdout=stream, stderr=subprocess.STDOUT)
+                    stdout=stream, stderr=subprocess.PIPE, text=True, errors="replace")
+                # A buffered stdout flush can bury the diagnostic in the
+                # middle of the trace. Keep the error at the end of the log
+                # and show its last line to the firmware build caller.
+                stream.write(completed.stderr)
             if completed.returncode:
-                raise RuntimeError(f"check_telemetry_stack failed; see {log}")
+                lines = completed.stderr.rstrip().splitlines()
+                reason = lines[-1][:512] if lines else f"exit {completed.returncode}"
+                raise RuntimeError(f"check_telemetry_stack failed ({reason})\nSee {log}")
             rust = json.loads(evidence.read_text())
             if __package__:
                 from . import check_storage_startup_stack as storage
