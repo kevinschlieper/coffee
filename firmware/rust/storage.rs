@@ -109,6 +109,28 @@ mod worker_adapter;
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 pub(crate) use worker_adapter::{BLOCK_BYTES, bind_json};
 
+// All storage status codes are signed 32-bit values. The maximum width
+// includes the sign of i32::MIN.
+#[cfg(any(feature = "sqlite-host", target_arch = "xtensa"))]
+fn number(out: &mut [u8; 11], code: i32) -> &[u8] {
+    let mut value = code.unsigned_abs();
+    let mut digits = out.iter_mut().rev();
+    for byte in digits.by_ref() {
+        *byte = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    if code < 0 {
+        if let Some(byte) = digits.next() {
+            *byte = b'-';
+        }
+    }
+    let count = digits.len();
+    out.get(count..).unwrap_or_default()
+}
+
 // Both JSON replies and VFS diagnostics write decimal values into bounded
 // storage. This also handles the unsigned magnitude of i64::MIN.
 #[inline(always)]

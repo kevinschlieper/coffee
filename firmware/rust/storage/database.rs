@@ -38,33 +38,31 @@ impl Status {
     }
 
     pub(super) fn detail(&mut self, message: &[u8; 128]) {
-        self.write(&[message]);
-    }
-
-    // Write directly to the owner's record. Leave a terminator even when
-    // SQLite returns an arbitrarily long error or the final code is cut off.
-    fn write(&mut self, parts: &[&[u8]]) {
-        self.error.fill(0);
-        let source = parts.iter().copied().flatten();
-        let limit = self.error.len() - 1;
-        for (out, byte) in self.error.iter_mut().take(limit).zip(source) {
-            *out = *byte;
-        }
+        self.error = *message;
+        self.error[127] = 0;
     }
 
     pub(super) fn error(&mut self, message: &CStr) {
-        self.write(&[message.to_bytes()]);
+        crate::snapshots::copy_text(&mut self.error, message.to_bytes());
     }
 
     pub(super) fn record(&mut self, operation: &CStr, detail: Option<&CStr>, code: i32) {
-        self.write(&[
-            operation.to_bytes(),
-            b": ",
-            detail.unwrap_or(c"SQLite error").to_bytes(),
-            if code < 0 { b" (-" } else { b" (" },
-            super::digits(&mut [0; 20], u64::from(code.unsigned_abs())),
-            b")",
-        ]);
+        // A table of slices and a 64-bit formatter kept 256 bytes live
+        // inside the nested failure path. Stream into the final slot.
+        #[inline(never)]
+        fn append(out: &mut core::slice::IterMut<'_, u8>, bytes: &[u8]) {
+            for (byte, dest) in bytes.iter().zip(out) {
+                *dest = *byte;
+            }
+        }
+        self.error.fill(0);
+        let mut out = self.error[..127].iter_mut();
+        append(&mut out, operation.to_bytes());
+        append(&mut out, b": ");
+        append(&mut out, detail.unwrap_or(c"SQLite error").to_bytes());
+        append(&mut out, b" (");
+        append(&mut out, super::number(&mut [0; 11], code));
+        append(&mut out, b")");
     }
 }
 

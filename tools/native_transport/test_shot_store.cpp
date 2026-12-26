@@ -3185,13 +3185,20 @@ int main() {
     const uint32_t correction_revision_before_failure = learned.revision;
     CHECK(sqlite3_exec(static_cast<sqlite3 *>(coffee_shot_store_test_db(&hot_store)),
         "CREATE TRIGGER fail_stop_learning BEFORE INSERT ON stop_learning_state "
-        "BEGIN SELECT RAISE(ABORT,'injected learning write failure'); END;",
+        "BEGIN SELECT RAISE(ABORT,'injected learning write failure "
+        "from the stop learning trigger with a diagnostic longer than the "
+        "storage error field can hold, including the numeric suffix'); END;",
         nullptr, nullptr, nullptr) == SQLITE_OK);
     snprintf(learning_update.shot_id, sizeof(learning_update.shot_id),
              "learn-write-fail");
     learning_update.final_yield_cg = 12000;
     CHECK(coffee_shot_store_stop_learning_apply(&hot_store,
         &learning_update, &learned) != SQLITE_OK);
+    // The trigger supplies a real SQLite message larger than the fixed
+    // field. Rollback must preserve the beginning and the trailing NUL.
+    CHECK(hot_store.error[sizeof(hot_store.error) - 1] == 0 &&
+          hot_store.error[sizeof(hot_store.error) - 2] != 0 &&
+          strstr(hot_store.error, "injected learning write failure") != nullptr);
     coffee_stop_learning_state_t after_learning_failure = {};
     CHECK(coffee_shot_store_stop_learning_load(&hot_store,
         &after_learning_failure) == SQLITE_OK &&

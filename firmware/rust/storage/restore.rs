@@ -13,7 +13,7 @@ fn message<'a>(out: &'a mut [u8; 64], prefix: &[u8], code: i32, suffix: &[u8]) -
     let mut digits = [0; 11];
     let bytes = prefix
         .iter()
-        .chain(super::media::number(&mut digits, code))
+        .chain(super::number(&mut digits, code))
         .chain(suffix);
     for (to, from) in out.iter_mut().take(63).zip(bytes) {
         *to = *from;
