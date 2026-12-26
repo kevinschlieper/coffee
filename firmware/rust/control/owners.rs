@@ -1,4 +1,5 @@
 //! Exclusive ownership of physical outputs and stock button presses.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 use super::*;
 
 pub(super) fn overlaps(a: &[u8; 64], b: &[u8; 64]) -> bool {
@@ -279,15 +280,11 @@ impl Core {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_control_steam_water_mode_update(
-    core: Option<&mut Core>,
-    active: bool,
-    now: u64,
-) -> bool {
-    let Some(c) = core.filter(|_| now != 0) else {
+#[inline(never)]
+pub(crate) fn update_water(c: &mut Core, active: bool, now: u64) -> bool {
+    if now == 0 {
         return false;
-    };
+    }
     if !active {
         c.withdraw_water(now);
         return false;

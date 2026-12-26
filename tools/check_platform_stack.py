@@ -1252,7 +1252,7 @@ def verify(rust):
                 "coffee::brew::stop::invalidate", "coffee_uart_write_chunk", "coffee_uart_wait_bits", "uart_tx_chars", "uart_read_bytes", "coffee_uart_select",
                 "coffee_uart_receive_command", "coffee_uart_receive_event", "coffee_uart_read_chunk",
                 "coffee_uart_worker_time", "coffee_uart_worker_free", "coffee_uart_wait_tick",
-                "coffee_control_complete_event", "coffee_control_authorize_event",
+                "coffee::control::authority::complete", "coffee::control::authority::authorize",
                 "<coffee::transport::worker_adapter::Endpoint>::transmit",
                 "<coffee::transport::worker_adapter::Endpoint>::enqueue",
                 "<coffee::transport::worker_adapter::Endpoint>::admit",

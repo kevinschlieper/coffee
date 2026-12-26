@@ -1,5 +1,6 @@
 //! Recheck leases and ownership at the TX boundary. Restore just the affected
 //! bits before overlaying the current water or preinfusion decision.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 use super::*;
 
 fn same_string(left: &[u8], right: &[u8]) -> bool {
@@ -209,26 +210,16 @@ impl StartupPrime {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_control_authorize_event(
-    c: Option<&mut Core>,
-    event: Option<&mut Event>,
-    now: u64,
-) -> bool {
-    let (Some(c), Some(e)) = (c, event) else {
-        return false;
-    };
+#[inline(never)]
+pub(crate) fn authorize(c: &mut Core, e: &mut Event, now: u64) -> bool {
     let Some(port) = Port::new(e.direction.into()) else {
         return false;
     };
     e.ready && e.length <= 64 && c.authorize(port, e, now)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_control_complete_event(c: Option<&mut Core>, event: Option<&Event>) {
-    let (Some(c), Some(e)) = (c, event) else {
-        return;
-    };
+#[inline(never)]
+pub(crate) fn complete(c: &mut Core, e: &Event) {
     let d = e.direction as usize;
     if d >= 2 {
         return;

@@ -79,7 +79,7 @@ impl Lease<'_> {
             self.endpoint.withdraw_steam(generation);
         }
         let Some(authorized) = self.endpoint.borrow(false, |core, _| {
-            control::authorize(Some(core), Some(event), self.endpoint.now())
+            control::authorize(core, event, self.endpoint.now())
         }) else {
             return false;
         };
@@ -118,7 +118,7 @@ impl Lease<'_> {
         let Some(queued) = self.endpoint.borrow(false, |core, ledger| {
             let event = core.take_injection(direction, boundary, self.endpoint.now(), slot)?;
             control::sync_receipt(core, ledger, direction);
-            let authorized = control::authorize(Some(core), Some(event), self.endpoint.now());
+            let authorized = control::authorize(core, event, self.endpoint.now());
             Some((event, authorized))
         }) else {
             return false;

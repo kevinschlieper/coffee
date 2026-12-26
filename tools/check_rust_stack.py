@@ -369,8 +369,8 @@ ROOTS = OTA_COMMON | {
     "coffee_scale_host_sync", "coffee_scale_host_reset", "coffee_scale_host_exited",
     "coffee_scale_queue_callback",
     "coffee_scale_tare",
-    "coffee_control_authorize_event",
-    "coffee_control_complete_event", "coffee_control_decode_plan",
+    "coffee::control::authority::authorize",
+    "coffee::control::authority::complete", "coffee_control_decode_plan",
     "coffee_control_decode_service_request",
     "coffee_uart_control_open_native", "coffee_uart_control_publish_native",
     "coffee_uart_control_publish_fingerprint", "coffee_uart_control_service_fingerprint",
@@ -378,7 +378,7 @@ ROOTS = OTA_COMMON | {
     "coffee_uart_control_renew_native", "coffee_uart_control_close_native",
     "coffee_uart_control_status_native", "coffee_uart_control_receipt_native",
     "coffee_uart_control_poll_native",
-    "coffee_control_steam_water_mode_update",
+    "coffee::control::owners::update_water",
     "coffee_ota_watchdog_start", "coffee_watch_task",
     "coffee_ota_watchdog_trial_active", "coffee_usb_ota_poc_test_hold_if_requested",
     "coffee_body_task",
@@ -843,8 +843,11 @@ def check(objdump, elf, symbols, frame_sets, evidence=None, *, recovery=False):
             [nm, "-g", "--defined-only", archive], text=True)
         exports = set(re.findall(r" T (coffee_\w+)$", defined, re.MULTILINE))
         linked = exports.intersection(name for _, _, name in symbols)
-        if linked != roots:
-            raise ValueError(f"Rust export coverage mismatch: {sorted(linked ^ roots)}")
+        # A checked Rust helper is a stack entry, not an exported C symbol.
+        # Require both sets in the linked image below.
+        expected = {name for name in roots if not name.startswith("coffee::")}
+        if linked != expected:
+            raise ValueError(f"Rust export coverage mismatch: {sorted(linked ^ expected)}")
     # Rust task storage also has demangled symbols. Identify objects by
     # their ELF symbol class, never by the absence of an unwind record.
     nm = Path(objdump).with_name("xtensa-esp32s3-elf-nm")

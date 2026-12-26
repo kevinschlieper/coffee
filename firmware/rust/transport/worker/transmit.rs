@@ -57,9 +57,9 @@ impl Endpoint {
                 if generation != 0 && !steam_ready() {
                     self.withdraw_steam(generation);
                 }
-                let Some(authorized) = self.borrow(false, |core, _| {
-                    control::authorize(Some(core), Some(event), self.now())
-                }) else {
+                let Some(authorized) =
+                    self.borrow(false, |core, _| control::authorize(core, event, self.now()))
+                else {
                     return CANCELLED;
                 };
                 // An expired edit may be replaced by its stock frame.

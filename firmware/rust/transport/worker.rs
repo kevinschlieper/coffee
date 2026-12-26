@@ -201,7 +201,7 @@ impl Lease<'_> {
         let steam = steam_ready();
         self.endpoint
             .borrow(true, |core, _| {
-                control::update_water(Some(core), steam, self.endpoint.now())
+                control::update_water(core, steam, self.endpoint.now())
             })
             .unwrap_or(false)
             || controlled
@@ -318,7 +318,7 @@ impl Lease<'_> {
             return true;
         }
         let Some(authorized) = self.endpoint.borrow(true, |core, _| {
-            control::authorize(Some(core), Some(event), self.endpoint.now())
+            control::authorize(core, event, self.endpoint.now())
         }) else {
             return false;
         };
@@ -338,7 +338,7 @@ impl Lease<'_> {
     fn complete(&self, event: &control::Event) {
         if event.frame_id != 0 {
             self.endpoint
-                .borrow(false, |core, _| control::complete(Some(core), Some(event)));
+                .borrow(false, |core, _| control::complete(core, event));
         }
     }
 

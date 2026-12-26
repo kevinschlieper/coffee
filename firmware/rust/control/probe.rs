@@ -1,4 +1,4 @@
-//! Host-only readback for differential replay and C integration witnesses.
+//! Host ports for differential replay and C integration witnesses.
 //! Tests drive the production admission path, never seed private memory.
 use super::*;
 
@@ -99,4 +99,29 @@ pub extern "C" fn coffee_control_inspect(c: &Core) -> Probe {
         faults: c.executor_faults,
         incoming_expired: c.framers[1].hold_expired,
     }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_control_authorize_event(
+    core: Option<&mut Core>,
+    event: Option<&mut Event>,
+    now: u64,
+) -> bool {
+    core.zip(event).is_some_and(|(c, e)| authorize(c, e, now))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_control_complete_event(core: Option<&mut Core>, event: Option<&Event>) {
+    if let Some((c, e)) = core.zip(event) {
+        complete(c, e);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn coffee_control_steam_water_mode_update(
+    core: Option<&mut Core>,
+    active: bool,
+    now: u64,
+) -> bool {
+    core.is_some_and(|c| update_water(c, active, now))
 }

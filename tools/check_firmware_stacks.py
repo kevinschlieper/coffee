@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -219,7 +220,7 @@ def verify_rust_bounds(rust, *, recovery=False):
 
 
 def verify_linked_frames(raw, rust, recovery):
-    """Independently read windowed ENTRY instructions and public symbol addresses.
+    """Independently read windowed ENTRY instructions and checked symbol addresses.
 
     This pass uses the unmodified ELF. ROM veneers and their bodies live in
     the separate pinned ROM, whose disassembly is checked by the full gate.
@@ -235,6 +236,17 @@ def verify_linked_frames(raw, rust, recovery):
     if (symbols[9] != 16 or symbols[6] >= len(sections) or symbols[5] % 16
             or sections[symbols[6]][1] != 3):
         raise ValueError("invalid ELF32 symbol table")
+    # The pinned compiler emits local v0 symbols for private free functions.
+    # Check the namespace depth and every length-prefixed component, allowing
+    # only the crate disambiguator to vary. Reject other encodings.
+    # https://doc.rust-lang.org/rustc/symbol-mangling/v0.html
+    private = {}
+    for entry in (spec.RECOVERY_ROOTS if recovery else spec.ROOTS | spec.DIAGNOSTICS):
+        if entry.startswith("coffee::"):
+            path = entry.split("::")
+            encoded = "".join(f"{len(part)}{part}" for part in path)
+            private["Nt" * (len(path) - 2), encoded] = entry
+    rust_names = {}
     names = _contents(raw, sections[symbols[6]])
     linked = {}
     wifi_tables = []
@@ -251,6 +263,12 @@ def verify_linked_frames(raw, rust, recovery):
         if end < 0:
             raise ValueError("invalid ELF32 function name")
         name = names[off:end].decode("utf-8")
+        if name.startswith("_RNv"):
+            match = re.fullmatch(r"_RNv((?:Nt)*)Cs[a-zA-Z0-9]+_(6coffee\w+)", name)
+            if match and (entry := private.get(match.groups())):
+                if info >> 4 or entry in rust_names:
+                    raise ValueError(f"nonlocal or ambiguous Rust helper {entry}")
+                rust_names[entry] = {pc}
         linked.setdefault(name, set()).add(pc)
 
     expected = spec.RECOVERY_ROOTS if recovery else spec.ROOTS | (linked.keys() & spec.DIAGNOSTICS)
@@ -301,7 +319,8 @@ def verify_linked_frames(raw, rust, recovery):
             if (name in expected or name in {"app_main", "esp_sync_timekeeping_timers", "vTaskSuspendAll", "esp_wifi_stop", "esp_restart_noos"}
                     or group is boundaries or group is cuts
                     or (recovery and name in spec.RECOVERY_DRIVERS)):
-                if linked.get(name) != {pc}:
+                table = rust_names if name in expected and name.startswith("coffee::") else linked
+                if table.get(name) != {pc}:
                     raise ValueError(f"unverified ELF symbol address for {name}")
             if native and 0x40000000 <= pc < 0x40080000:
                 continue

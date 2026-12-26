@@ -59,6 +59,18 @@ class FirmwareReceiptTests(unittest.TestCase):
             self._check_panic_code(owner)
             raw = bytearray(copy.read_bytes())
 
+            # An internal UART boundary still has to resolve to its own
+            # local Rust symbol. Relabeling two entries must fail even
+            # though all frame sizes and all instructions are unchanged.
+            helpers = [node for node in report["rust"]["functions"].values()
+                       if node["name"] in ("coffee::control::authority::authorize",
+                                           "coffee::control::authority::complete")]
+            first, second = helpers
+            first["name"], second["name"] = second["name"], first["name"]
+            with self.assertRaisesRegex(ValueError, "unverified ELF symbol address"):
+                gate.verify_linked_frames(raw, report["rust"], False)
+            first["name"], second["name"] = second["name"], first["name"]
+
             def offset(address):
                 for section in gate._elf_headers(raw)[0]:
                     if (section[2] & 2 and section[1] != 8
