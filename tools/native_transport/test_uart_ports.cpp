@@ -356,8 +356,8 @@ static int service(uint8_t op, unsigned port, uint32_t arg, const coffee_lifecyc
 
 static void run() {
     known_sets = {&queue_set[0], &queue_set[1]};
-    coffee_profile_acquire();
-    assert(!coffee_profile_requested() && flash_reads == 1);
+    assert(coffee_profile_acquire());
+    assert(!profile_buffer && flash_reads == 1);
     coffee_test_uart_supervisor_ports(service);
     for (int i = 0; i < 2; ++i) {
         assert(!driver_live[i] && !set_live[i] && !commands_live[i]);

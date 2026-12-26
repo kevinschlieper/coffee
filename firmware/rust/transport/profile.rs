@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 use super::{UartConfig, coffee_validate_uart_pair};
 
+pub(super) const MAX_BYTES: usize = 4096;
 const PINS: u64 = (1 << 1)
     | (1 << 2)
     | (1 << 6)
@@ -208,8 +209,9 @@ impl<'a> Reader<'a> {
     }
 }
 
+#[inline(never)]
 pub(super) fn decode(bytes: &[u8]) -> Option<[UartConfig; 2]> {
-    if !(1..=4096).contains(&bytes.len()) {
+    if !(1..=MAX_BYTES).contains(&bytes.len()) {
         return None;
     }
     let mut reader = Reader(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes));

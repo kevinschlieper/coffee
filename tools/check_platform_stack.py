@@ -24,7 +24,10 @@ else:
 
 
 BOOT_IO = ("coffee_uart_claim", "coffee_uart_release", "coffee_uart_spawn")
-BOOT = {"coffee_uart_boot", *BOOT_IO}
+UART_START = "coffee::transport::lifecycle::startup::boot::start"
+PROFILE_ACQUIRE = "coffee::transport::profile_adapter::hardware::acquire"
+PROFILE_DECODE = "coffee::transport::profile::decode"
+BOOT = {"coffee_machine_boot", UART_START, *BOOT_IO}
 APPLICATION_TASKS = {
     "coffee_scale_task": (4096, 20),
     "coffee_uart_worker_task": (5120, 20), "coffee_uart_supervisor_task": (4096, 20),
@@ -411,9 +414,12 @@ def verify(rust):
     sockets = data.get("receiver_boundaries", {})
     if len(sockets) != len(io.SOCKETS) or {e["name"] for e in sockets.values()} != io.SOCKETS:
         raise ValueError("unexpected receiver interface set")
-    if sockets.keys() & boundaries.keys():
+    profile = data.get("profile_boundary", {})
+    if len(profile) != 1 or next(iter(profile.values()))["name"] != "coffee_profile_read":
+        raise ValueError("unexpected pre-VM reader")
+    if sockets.keys() & boundaries.keys() or profile.keys() & (sockets.keys() | boundaries.keys()):
         raise ValueError("overlapping conditional entries")
-    for pc, entry in (boundaries | sockets).items():
+    for pc, entry in (boundaries | sockets | profile).items():
         frame = entry["frame_bytes"]
         if pc in known or pc in rust["functions"] or type(frame) is not int or frame < 16 or frame % 16:
             raise ValueError(f"unverified storage entry at {pc}")
@@ -429,7 +435,7 @@ def verify(rust):
         for target, name in imports.items():
             # The statement adapter calls SQLite directly. Only the exact
             # linked entry in the conditional storage walk can end that edge.
-            node = graph.get(target) or boundaries.get(target, {})
+            node = graph.get(target) or boundaries.get(target) or profile.get(target, {})
             if node.get("name") != name or target in rust["functions"]:
                 raise ValueError(f"missing platform call to {name}")
         if addr in graph or imports:
@@ -540,7 +546,8 @@ def verify(rust):
     # consume a socket stack bound, and no complete task can use these cuts.
     restart = {pc for pc, entry in boundaries.items() if entry["name"] in io.RESTART}
     for allowed, entries in (({io.TASK}, boundaries.keys() - restart),
-                             ({io.TASK, io.WATCH, *io.STARTUP}, restart), ({io.RECEIVER}, sockets)):
+                             ({io.TASK, io.WATCH, *io.STARTUP}, restart), ({io.RECEIVER}, sockets),
+                             ({"coffee_machine_boot"}, profile)):
         other = reachable(r["address"] for k, r in roots.items() if k not in allowed)
         if any(target in entries for pc in other for target in graph[pc]["callees"]):
             raise ValueError(f"conditional entry escaped {sorted(allowed)}")
@@ -621,18 +628,35 @@ def verify(rust):
             any(type(n) is not int or n < 16 or n % 16 for n in frames.values())):
         raise ValueError("unverified cold boot callers")
     budget = 16384 - rust["port_reserve_bytes"] - rust["irq_reserve_bytes"]
-    boot = roots["coffee_uart_boot"]["address"]
+    machine = "coffee_machine_boot"
+    root = roots[machine]["address"]
+    start = rust["functions"][root]
+    boot = roots[UART_START]["address"]
+    acquire, = [pc for pc in start["callees"]
+                if rust["functions"].get(pc, {}).get("name") == PROFILE_ACQUIRE]
+    reader = rust["functions"][acquire]
+    read, = profile
+    prefix = sum(frames.values())
+    if (start["name"] != machine or start["frame_bytes"] != frames[machine]
+            or set(start["callees"]) != {acquire, boot} or start["platform_callees"]
+            or reader["platform_callees"].get(read) != "coffee_profile_read"
+            or set(reader["platform_callees"].values()) != {"coffee_profile_read", "coffee_profile_release"}
+            or PROFILE_DECODE not in {rust["functions"].get(pc, {}).get("name") for pc in reader["callees"]}
+            or paths.get("Cold boot hardware profile") != {
+                "depth_bytes": prefix + known[acquire], "available_bytes": budget}
+            or rust.get("required_profile_subtree_limit_bytes") != budget - prefix - reader["frame_bytes"]):
+        raise ValueError("unverified cold profile acquisition")
     caller = rust["functions"][boot]
     board = caller["platform_callees"]
     restore = roots["coffee_history_restore"]["address"]
-    if (caller["name"] != "coffee_uart_boot" or restore not in caller["callees"]
+    if (caller["name"] != UART_START or restore not in caller["callees"]
             or set(board.values()) != xt.UART_BOOT_IO
             or any(board.get(roots[name]["address"]) != name for name in BOOT_IO)):
         raise ValueError("unverified UART startup calls")
-    prefix = sum(frames.values())
     retained = prefix + caller["frame_bytes"]
     for name in BOOT:
-        if (roots[name]["prefix_bytes"] != (prefix if name == "coffee_uart_boot" else retained)
+        cost = {machine: frames["mp_task"], UART_START: prefix}.get(name, retained)
+        if (roots[name]["prefix_bytes"] != cost
                 or paths["Platform " + name]["available_bytes"] != budget):
             raise ValueError(f"unverified UART boot budget at {name}")
     if paths.get("Cold boot capture restore") != {

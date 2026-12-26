@@ -9,6 +9,7 @@ static bool boot_locks[3], boot_events;
 static unsigned created_groups;
 
 static void *heap_caps_calloc(size_t count, size_t bytes, unsigned caps) {
+    assert(!profile_buffer);
     assert(count == 1 && bytes == coffee_control_core_bytes && bytes <= sizeof(core));
     assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     return no_memory ? NULL : &core;

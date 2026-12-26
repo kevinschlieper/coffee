@@ -203,6 +203,8 @@ def verify_rust_bounds(rust, *, recovery=False):
     else:
         from check_storage_startup_stack import verify_storage
     verify_storage(rust)
+    print(f"Pre-VM profile read requires at most {rust['required_profile_subtree_limit_bytes']} B "
+          "including LittleFS and hashing.")
     limits = rust["required_external_subtree_limits_bytes"]
     name = min(limits, key=limits.get)
     print(f"{len(limits)} conditional storage subtrees. Tightest limit {limits[name]} B at {name}.")
@@ -255,7 +257,8 @@ def verify_linked_frames(raw, rust, recovery):
     if expected != rust["entry_peaks_bytes"].keys():
         raise ValueError("Rust entries do not match the linked image")
     platform = rust["recovery" if recovery else "platform"]
-    boundaries = platform.get("storage_boundaries", {}) | platform.get("receiver_boundaries", {})
+    boundaries = (platform.get("storage_boundaries", {}) | platform.get("receiver_boundaries", {})
+                  | platform.get("profile_boundary", {}))
     prefix = {}
     callers = platform["prefix"] if recovery else platform["main_prefix"] | platform["capture_boot_frames"]
     for name, size in callers.items():

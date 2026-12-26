@@ -230,6 +230,14 @@ int main() {
     coffee_machine_boot();
     assert(!coffee_test_control_ledger(&core) && !boot_claims);
     no_profile = false;
+    corrupt_profile = true;
+    coffee_machine_boot();
+    assert(!profile_buffer && !boot_claims && !boot_mutexes);
+    corrupt_profile = false;
+    oversize_profile = true;
+    coffee_machine_boot();
+    assert(!profile_buffer && !boot_claims && !boot_mutexes);
+    oversize_profile = false;
     no_memory = true;
     coffee_machine_boot();
     assert(!created_groups && !boot_mutexes);
@@ -256,7 +264,7 @@ int main() {
     run_early = true;
     coffee_machine_boot();
     coffee_machine_boot();
-    assert(flash_reads == 2);
+    assert(flash_reads == 4 && !profile_buffer);
     assert(boot_claims == 4 && launches == 2 && boot_releases == 1 && reserved == 3);
     assert(boot_mutexes == 3 && restored == 1);
     assert(attempt == 9 && retries == 2 && created == 3 && finishes == 5);

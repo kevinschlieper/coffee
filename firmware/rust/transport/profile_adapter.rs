@@ -3,7 +3,7 @@
 use super::{UartConfig, profile};
 use core::mem::MaybeUninit;
 
-#[inline(never)]
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_machine_profile_decode(
     bytes: *const u8,
@@ -11,7 +11,7 @@ pub unsafe extern "C" fn coffee_machine_profile_decode(
     out: Option<&mut MaybeUninit<[UartConfig; 2]>>,
 ) -> bool {
     let Some(out) = out else { return false };
-    if bytes.is_null() || size > 4096 {
+    if bytes.is_null() || size > profile::MAX_BYTES {
         return false;
     }
     // SAFETY: the flash owner supplies the exact initialized file length.
@@ -29,6 +29,7 @@ pub(crate) mod hardware {
     use crate::client::Id;
     use core::{
         cell::UnsafeCell,
+        ptr::NonNull,
         sync::atomic::{AtomicU32, Ordering::*},
     };
 
@@ -46,47 +47,71 @@ pub(crate) mod hardware {
     const READY: u32 = 2;
     static PHASE: AtomicU32 = AtomicU32::new(EMPTY);
 
-    pub(crate) fn ready() -> bool {
-        PHASE.load(Acquire) == READY
+    unsafe extern "C" {
+        fn coffee_profile_read(
+            capacity: usize,
+            size: &mut usize,
+            digest: &mut [u8; 32],
+        ) -> Option<NonNull<u8>>;
+        fn coffee_profile_release(bytes: NonNull<u8>);
     }
 
-    #[unsafe(no_mangle)]
-    extern "C" fn coffee_profile_requested() -> bool {
-        PHASE.load(Acquire) == EMPTY
+    struct Document(NonNull<u8>);
+
+    impl Drop for Document {
+        #[inline(always)]
+        fn drop(&mut self) {
+            // SAFETY: exactly one document owns the driver's allocation.
+            unsafe { coffee_profile_release(self.0) };
+        }
     }
 
-    // SAFETY: the boot driver lends the exact byte range that it hashed
-    // and its digest until return. A failed read supplies a null pointer.
+    #[inline(always)]
+    fn load() -> Option<Hardware> {
+        let mut size = 0;
+        let mut digest = [0; 32];
+        // SAFETY: both outputs are live through the synchronous read. The
+        // driver returns the owned, initialized bytes it hashed, or null.
+        // One extra byte distinguishes a full document from a longer
+        // file with a valid prefix. The decoder owns the size rule.
+        const CAPACITY: usize = profile::MAX_BYTES + 1;
+        let document = Document(unsafe { coffee_profile_read(CAPACITY, &mut size, &mut digest) }?);
+        if size > CAPACITY {
+            return None;
+        }
+        // SAFETY: the decoder borrows only that prefix. No file pointers
+        // survive the drop on success or on a malformed hardware profile.
+        let input = unsafe { core::slice::from_raw_parts(document.0.as_ptr(), size) };
+        Some(Hardware {
+            ports: profile::decode(input)?,
+            revision: crate::snapshots::digest_hex(&digest),
+        })
+    }
+
     #[inline(never)]
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn coffee_machine_profile_load(
-        bytes: *const u8,
-        size: usize,
-        digest: &[u8; 32],
-    ) -> bool {
+    #[cfg_attr(
+        not(target_arch = "xtensa"),
+        unsafe(export_name = "coffee_profile_acquire")
+    )]
+    pub(crate) extern "C" fn acquire() -> bool {
+        // Reserve before mounting the partition. No retry reads flash
+        // while a previous acquisition still holds the file buffer.
         if let Err(state) = PHASE.compare_exchange(EMPTY, READING, Acquire, Acquire) {
             return state == READY;
         }
-        let mut ports = MaybeUninit::uninit();
-        let ok = unsafe { coffee_machine_profile_decode(bytes, size, Some(&mut ports)) };
-        if !ok {
+        let Some(profile) = load() else {
             PHASE.store(EMPTY, Release);
             return false;
-        }
-        // SAFETY: decode initialized both ports. We are still the sole writer.
-        unsafe {
-            (*SLOT.0.get()).write(Hardware {
-                ports: ports.assume_init(),
-                revision: crate::snapshots::digest_hex(digest),
-            })
         };
+        // SAFETY: only the holder of READING can publish either field.
+        unsafe { (*SLOT.0.get()).write(profile) };
         PHASE.store(READY, Release);
         true
     }
 
     fn get() -> Option<&'static Hardware> {
         // SAFETY: the release above publishes both fields together, permanently.
-        ready().then(|| unsafe { (*SLOT.0.get()).assume_init_ref() })
+        (PHASE.load(Acquire) == READY).then(|| unsafe { (*SLOT.0.get()).assume_init_ref() })
     }
 
     #[inline(never)]

@@ -1,5 +1,4 @@
-// Platform primitives for cold boot. Only mp_task writes these handles
-// before the supervisor starts. They survive VM and UART session restarts.
+// The Rust cold-boot owner requests permanent resources on mp_task.
 void *coffee_uart_core_storage(size_t bytes) {
     return heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
@@ -27,11 +26,4 @@ void *coffee_uart_spawn(void) {
         NULL, ESP_TASKD_EVENT_PRIO, &task, tskNO_AFFINITY,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
     return created ? task : NULL;
-}
-
-// The port calls this only before the VM mounts /flash. Release the
-// temporary file buffer before the launch can allocate permanent storage.
-void coffee_machine_boot(void) {
-    coffee_profile_acquire();
-    coffee_uart_boot();
 }

@@ -35,7 +35,7 @@ pub(super) mod boot {
     const STARTING: u32 = 1;
     pub(in crate::transport::lifecycle) static PAIR: Pair = Pair(AtomicU32::new(FREE));
 
-    #[inline(always)]
+    #[inline(never)]
     pub(in crate::transport::lifecycle) fn start() {
         if PAIR
             .0

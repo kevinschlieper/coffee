@@ -24,8 +24,8 @@ unsafe extern "C" {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn coffee_uart_boot() {
-    if crate::transport::profile_adapter::hardware::ready() {
+extern "C" fn coffee_machine_boot() {
+    if crate::transport::profile_adapter::hardware::acquire() {
         super::startup::boot::start();
     }
 }

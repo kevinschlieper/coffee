@@ -6,7 +6,7 @@
 #include "lib/littlefs/lfs2.h"
 #include "mbedtls/sha256.h"
 
-enum { BLOCK_BYTES = 4096, CACHE_BYTES = 128, PROFILE_BYTES = 4096 };
+enum { BLOCK_BYTES = 4096, CACHE_BYTES = 128 };
 
 // Mount only before the VM starts, with explicit scratch space and no write
 // access. The regular /flash mount remains the sole filesystem owner after boot.
@@ -34,7 +34,7 @@ static int sync_read_only(const struct lfs2_config *cfg) {
     return 0;
 }
 
-static int read_profile(const esp_partition_t *partition, char *bytes) {
+static int read_profile(const esp_partition_t *partition, char *bytes, size_t capacity) {
     uint8_t read_cache[CACHE_BYTES], prog_cache[CACHE_BYTES], lookahead[16];
     uint8_t file_cache[CACHE_BYTES];
     const struct lfs2_config cfg = {
@@ -52,22 +52,24 @@ static int read_profile(const esp_partition_t *partition, char *bytes) {
     if (lfs2_mount(&fs, &cfg) < 0) return -1;
     int size = -1;
     if (lfs2_file_opencfg(&fs, &file, "hardware.json", LFS2_O_RDONLY, &file_cfg) == 0) {
-        size = lfs2_file_read(&fs, &file, bytes, PROFILE_BYTES + 1);
+        size = lfs2_file_read(&fs, &file, bytes, capacity);
         if (lfs2_file_close(&fs, &file) < 0) size = -1;
     }
     if (lfs2_unmount(&fs) < 0) return -1;
     return size;
 }
 
-// The pre-VM driver releases these exact bytes after Rust has read them.
-uint8_t *coffee_profile_read(size_t *length, uint8_t digest[32]) {
+void coffee_profile_release(uint8_t *bytes) { free(bytes); }
+
+// A successful read transfers ownership of the exact hashed bytes.
+uint8_t *coffee_profile_read(size_t capacity, size_t *length, uint8_t digest[32]) {
     const esp_partition_t *partition = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "vfs");
     if (!partition) return NULL;
-    uint8_t *bytes = malloc(PROFILE_BYTES + 1);
+    uint8_t *bytes = malloc(capacity);
     if (!bytes) return NULL;
-    int size = read_profile(partition, (char *)bytes);
-    if (size <= 0 || size > PROFILE_BYTES || mbedtls_sha256(bytes, (size_t)size, digest, 0) != 0) {
+    int size = read_profile(partition, (char *)bytes, capacity);
+    if (size < 0 || (size_t)size > capacity || mbedtls_sha256(bytes, (size_t)size, digest, 0) != 0) {
         free(bytes);
         return NULL;
     }

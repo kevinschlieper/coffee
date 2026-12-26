@@ -279,20 +279,17 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
             total += node["frame_bytes"]
         return total
 
-    # Cold boot enters before the VM starts, on the newly created mp_task.
-    # This path does not include unrelated LittleFS reads or hashing.
+    # The Rust entry owns profile acquisition and starts the UART only
+    # after releasing the temporary bytes. First verify the complete
+    # UART subtree independently of any cold file read.
     boot_budget = _boot_stack_bytes(assembly("app_main"), symbol("app_main"),
         frame("app_main"), symbol("mp_task"), symbol("xTaskCreatePinnedToCore")) - reserve
-    boot = ("mp_task", "coffee_machine_boot")
-    check_path(paths, "Cold boot profile request", path(*boot, "coffee_profile_requested"), boot_budget)
-    rust_prefix("coffee_machine_profile_load", "coffee_machine_profile_decode")
-    check_path(paths, "Cold boot hardware profile", path(*boot, "coffee_machine_profile_load"), boot_budget)
-    # From the profile result onward the boot sequence has one Rust
-    # caller. Walk all its branches, including PSRAM, locks and the
-    # creation failure path. The spawned task has its own stack.
-    entry = "coffee_uart_boot"
-    path(*boot, entry)
-    platform.capture_boot_frames = {caller: frame(caller) for caller in boot}
+    boot = "coffee_machine_boot"
+    entry = check_platform_stack.UART_START
+    path("mp_task", boot)
+    rust_prefix(boot, check_platform_stack.PROFILE_ACQUIRE, check_platform_stack.PROFILE_DECODE)
+    rust_prefix(boot, entry)
+    platform.capture_boot_frames = {caller: frame(caller) for caller in ("mp_task", boot)}
     prefix = sum(platform.capture_boot_frames.values())
     platform.charge(entry, symbol(entry)[0], prefix, boot_budget, paths)
     prefix += frame(entry)
@@ -621,8 +618,21 @@ def _check_elf(elf, toolchain_dir, fixed_reserve, irq_admission, evidence_path=N
     prefix = sum(platform.main_prefix.values())
     for entry in io.STARTUP:
         platform.charge(entry, platform.by_name[entry][0], prefix, main_bytes, paths)
+    # The pre-VM LittleFS and hashing driver was outside the earlier
+    # Rust caller. Include its real entry, with a separate limit for its
+    # descendants. No other root is permitted to reach this interface.
+    profile = io.boundaries(platform, check_rust_stack, {"coffee_profile_read"})
+    caller = platform.capture_boot_frames["mp_task"]
+    boot_budget = paths["Platform " + check_platform_stack.UART_START]["available_bytes"]
+    entry = "coffee_machine_boot"
+    platform.charge(entry, platform.by_name[entry][0], caller, boot_budget, paths)
+    acquire = platform.by_name[check_platform_stack.PROFILE_ACQUIRE][0]
+    prefix = sum(platform.capture_boot_frames.values())
+    check_path(paths, "Cold boot hardware profile", prefix + platform.bound(acquire), boot_budget)
+    evidence["required_profile_subtree_limit_bytes"] = boot_budget - prefix - platform.sizes[acquire]
     data = evidence["platform"] = platform.evidence()
     data["main_prefix"] = platform.main_prefix
+    data["profile_boundary"] = profile
     data["capture_boot_frames"] = platform.capture_boot_frames
     data["shot_binding_frames"] = platform.shot_binding_frames
     data["uart_binding_frames"] = platform.uart_binding_frames

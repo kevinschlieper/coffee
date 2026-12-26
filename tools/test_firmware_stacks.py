@@ -948,7 +948,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                            "telemetry", "detached_recorder", "detached_receiver", "ring_method", "creation",
                            "gatt", "radio_start", "coexistence", "cleanup", "destructor", "readback", "journal_write", "journal_sync", "boot_mark", "mount_reader", "controller", "yield",
                            "mixer", "mixer_budget", "panel", "display_observation", "speaker", "network", "touch_device", "storage_owner", "storage_reserve",
-                           "queue_send", "queue_wait", "producer_budget", "watch_limit", "trial_limit", "main_caller", "receiver_limit", "receiver_entry", "statement_prefix", "admission_prefix", "query_prefix", "storage_journal", "storage_limit", "storage_entry", "storage_cycle",
+                           "queue_send", "queue_wait", "producer_budget", "watch_limit", "trial_limit", "main_caller", "receiver_limit", "receiver_entry", "statement_prefix", "admission_prefix", "query_prefix", "storage_journal", "storage_limit", "storage_entry", "profile_limit", "storage_cycle",
                            "shot event", "shot loss", "shot query", "shot binding", "stop binding", "teardown receipt", "touch pause",
                            "capture JSONL", "thermal calibration", "queue and retry schedule",
                            "initial mount", "mount retry", "database retry", "staging", "resource history",
@@ -1022,6 +1022,8 @@ class FirmwareReceiptTests(unittest.TestCase):
                         rust["storage"]["statement_prefix_bytes"]["coffee_db_query"] -= 16
                     elif change == "storage_limit":
                         rust["required_external_subtree_limits_bytes"]["sqlite3_step"] += 16
+                    elif change == "profile_limit":
+                        rust["required_profile_subtree_limit_bytes"] += 16
                     elif change == "storage_entry":
                         rust["platform"]["storage_boundaries"].popitem()
                     elif change == "storage_cycle":
