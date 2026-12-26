@@ -68,7 +68,7 @@ coffee_usb_ota_poc_lookup_t coffee_update_slots(coffee_usb_ota_poc_record_t *out
 void coffee_update_loaded(coffee_usb_ota_poc_lookup_t lookup,
                           const coffee_usb_ota_poc_record_t *record);
 void coffee_update_journal(const coffee_ota_record_t *record, bool loaded);
-bool coffee_update_waiting(const char *id, uint32_t elapsed, uint32_t timeout);
+bool coffee_update_waiting(const char *id, uint64_t elapsed_us);
 void coffee_update_state(uint8_t state, const char *error);
 bool coffee_update_current(const coffee_update_request_t *request);
 void coffee_update_activating(const coffee_update_request_t *request);

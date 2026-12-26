@@ -29,7 +29,8 @@ unsafe fn exclusive<T>(f: impl FnOnce(&mut Update) -> T) -> T {
     f(unsafe { &mut *OWNER.0.get() })
 }
 #[cfg(not(target_arch = "xtensa"))]
-unsafe fn error<'a>(message: *const u8) -> &'a [u8] {
+unsafe fn error(input: &*const u8) -> &[u8] {
+    let message = *input;
     if message.is_null() {
         return &[];
     }
@@ -42,13 +43,16 @@ unsafe fn error<'a>(message: *const u8) -> &'a [u8] {
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_update_waiting(id: *const u8, elapsed: u32, timeout: u32) -> bool {
-    unsafe { exclusive(|owner| owner.waiting(read_id(&id), elapsed, timeout)) }
+unsafe extern "C" fn coffee_update_waiting(id: *const u8, elapsed_us: u64) -> bool {
+    let Some(id) = (unsafe { read_id(&id) }) else {
+        return false;
+    };
+    unsafe { exclusive(|owner| owner.waiting(id, elapsed_us)) }
 }
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_update_state(state: u8, message: *const u8) {
-    unsafe { exclusive(|owner| owner.state(state, error(message))) }
+    unsafe { exclusive(|owner| owner.state(state, error(&message))) }
 }
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]

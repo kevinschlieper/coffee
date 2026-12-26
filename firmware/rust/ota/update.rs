@@ -69,8 +69,10 @@ impl Update {
     pub(super) fn present(&mut self, id: &Id) {
         self.presented = *id;
     }
-    pub(super) fn waiting(&self, id: Option<&Id>, elapsed: u32, timeout: u32) -> bool {
-        elapsed < timeout && id != Some(&self.presented)
+    // Allow the panel up to 600 ms to show this transaction before
+    // activation. A previous overlay cannot acknowledge the new image.
+    pub(super) fn waiting(&self, id: &Id, elapsed_us: u64) -> bool {
+        elapsed_us < 600_000 && id != &self.presented
     }
 
     pub(super) fn busy(&self) -> bool {

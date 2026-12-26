@@ -20,8 +20,6 @@ enum State : uint8_t {
     kConfirmed = 8,
 };
 
-constexpr uint32_t kHandoffAckTimeoutMs = 600;
-
 }  // namespace coffee_ota_display
 
 #endif

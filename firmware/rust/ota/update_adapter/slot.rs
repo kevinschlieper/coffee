@@ -432,8 +432,8 @@ pub(in crate::ota) fn terminated(out: &mut [u8; 96]) -> &CStr {
 pub(in crate::ota) fn wait_frame(id: &Id) {
     let start = clock();
     loop {
-        let elapsed = clock().wrapping_sub(start).min(600_000) as u32;
-        if !locked(|s| s.waiting(Some(id), elapsed, 600_000)) {
+        let elapsed = clock().wrapping_sub(start);
+        if !locked(|s| s.waiting(id, elapsed)) {
             break;
         }
         coffee_stage_wait(20);

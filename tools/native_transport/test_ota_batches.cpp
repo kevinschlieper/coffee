@@ -189,10 +189,10 @@ int main() {
     assert(snapshot().state == kOtaActivating);
     assert(coffee_update_current(&queued));
     coffee_update_present(release_id);
-    assert(coffee_update_waiting(transaction, 59, 60));
-    assert(!coffee_update_waiting(transaction, 60, 60));
+    assert(coffee_update_waiting(transaction, 599999));
+    assert(!coffee_update_waiting(transaction, 600000));
     coffee_update_present(transaction);
-    assert(!coffee_update_waiting(transaction, 0, 60));
+    assert(!coffee_update_waiting(transaction, 0));
     assert(test_candidate_restore_staged_admission());
     assert(test_legacy_admission_is_fenced_by_usb_poc_authority());
     puts("PASS OTA admission and queue handoff");

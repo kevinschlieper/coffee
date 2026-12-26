@@ -38,7 +38,6 @@ int main() {
     coffee_display_applied(&display, Event::Rotated, 0, false);
     CHECK(coffee_display_plan(&display, &input).draw == Draw::Redraw);
 
-    CHECK(kHandoffAckTimeoutMs == 600);
     puts("OTA display helper checks passed");
     return 0;
 }

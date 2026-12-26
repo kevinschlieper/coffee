@@ -475,18 +475,18 @@ void vTaskDelayUntil(TickType_t *last, TickType_t interval) {
             memcpy(request.transaction_id, transaction, sizeof(transaction));
             coffee_update_activating(&request);
             coffee_update_state(kOtaRebooting, nullptr);
-            assert(coffee_update_waiting(transaction, 0, 100));
+            assert(coffee_update_waiting(transaction, 0));
         }
     }
     if (g_delay_calls == 3 && g_dual_slot) {
         // A failed observation must discard the previous frame's valid scratch.
         coffee_update_loaded(COFFEE_USB_OTA_POC_LOOKUP_CORRUPT, nullptr);
     } else if (g_delay_calls == 3 && g_inject_confirm_after_ota) {
-        assert(!coffee_update_waiting(transaction, 0, 100));
+        assert(!coffee_update_waiting(transaction, 0));
         coffee_ota_upload_status_t latest = {};
         assert(coffee_data_plane_ota_status(nullptr, &latest));
         assert(latest.transaction_id[0] == 'a');
-        assert(coffee_update_waiting(latest.transaction_id, 0, 100));
+        assert(coffee_update_waiting(latest.transaction_id, 0));
         coffee_update_state(kOtaConfirmed, nullptr);
     }
     if (g_delay_calls == 3 && g_inject_remote_wake) {
@@ -521,7 +521,7 @@ struct FakeDisplay {
     void endWrite() {}
     void waitDisplay() {
         if (g_inject_ota_on_second_frame && g_delay_calls == 2) {
-            assert(coffee_update_waiting(transaction, 0, 100));
+            assert(coffee_update_waiting(transaction, 0));
             // A new transaction reaches the update owner before DMA completes.
             // Only the ID from the frame already in flight may be acknowledged.
             coffee_update_request_t newer = {};
@@ -961,7 +961,7 @@ static void run_ota_overlay_capture_case(bool dual = false) {
     assert(captured_pixels[1] == 99); // Capture froze the OTA frame.
     assert(memcmp(captured_pixels.data(), g_presented.data(),
                   g_presented.size()) != 0); // Frozen capture is the prior OTA frame.
-    assert(coffee_update_waiting(transaction, 0, 100) == dual);
+    assert(coffee_update_waiting(transaction, 0) == dual);
     g_dual_slot = false;
     g_inject_ota_on_second_frame = false;
     g_inject_confirm_after_ota = false;
