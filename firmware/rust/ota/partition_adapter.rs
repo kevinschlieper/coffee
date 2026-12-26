@@ -11,19 +11,42 @@ pub(super) struct Main {
 
 unsafe extern "C" {
     #[cfg(any(target_arch = "xtensa", feature = "boot-host"))]
-    fn coffee_boot_layout(capacity: &mut u32) -> Option<Handle>;
+    fn coffee_boot_partition(
+        recovery: bool,
+        address: &mut u32,
+        capacity: &mut u32,
+    ) -> Option<Handle>;
     fn coffee_recover_select(partition: Handle) -> bool;
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "boot-host"))]
+fn slot(recovery: bool) -> Option<(Handle, core::ops::Range<u32>)> {
+    let (mut address, mut capacity) = (0, 0);
+    // SAFETY: the SDK descriptor is immutable throughout this boot.
+    let partition = unsafe { coffee_boot_partition(recovery, &mut address, &mut capacity) }?;
+    let end = address.checked_add(capacity)?;
+    (end > address).then_some((partition, address..end))
+}
+
+#[cfg(any(target_arch = "xtensa", feature = "boot-host"))]
+pub(super) fn recovery_region() -> Option<core::ops::Range<u32>> {
+    slot(true).map(|(_, region)| region)
 }
 
 impl Main {
     #[cfg(any(target_arch = "xtensa", feature = "boot-host"))]
-    pub(super) fn find(_boot: super::recovery_adapter::Boot) -> Option<Self> {
-        let mut capacity = 0;
-        // SAFETY: the SDK descriptor is valid for this entire boot.
-        let partition = unsafe { coffee_boot_layout(&mut capacity) }?;
-        (capacity != 0).then_some(Self {
+    pub(super) fn find(
+        _boot: super::recovery_adapter::Boot,
+        recovery: core::ops::Range<u32>,
+    ) -> Option<Self> {
+        let (partition, main) = slot(false)?;
+        // A bad table must never grant a writer for running recovery code.
+        if main.start < recovery.end && recovery.start < main.end {
+            return None;
+        }
+        Some(Self {
             partition,
-            capacity,
+            capacity: main.end - main.start,
         })
     }
 

@@ -21,16 +21,20 @@ fn start(memory: &mut Memory, entry: u64, boot: io::Boot) -> Result<(), Failure>
     io::delay(500);
     memory.report.phase(c"usb-console-ready");
     memory.report.phase(c"recovery-start");
-    let (pending, correct) = io::running().ok_or(Halt(c"cannot inspect recovery boot state"))?;
+    let (running, pending) = io::running().ok_or(Halt(c"cannot inspect recovery boot state"))?;
+    let invalid = c"partition layout does not contain ota_0 and ota_1 recovery apps";
+    // Confirmation cancels rollback for the running application. Establish
+    // its identity before doing that, even on an otherwise failed boot.
+    let recovery = super::partition_adapter::recovery_region()
+        .filter(|region| region.start == running)
+        .ok_or(Halt(invalid))?;
     if pending && !io::confirm() {
         return Err(Halt(c"cannot confirm recovery app before writes"));
     }
     memory.report.phase(c"recovery-confirmed");
-    let mut main = super::partition_adapter::Main::find(boot)
-        .filter(|_| correct)
-        .ok_or(Halt(
-            c"partition layout does not contain ota_0 and ota_1 recovery apps",
-        ))?;
+    // A verified recovery image must remain bootable for repairs even
+    // when main is missing. Only a separate main range can be written.
+    let mut main = super::partition_adapter::Main::find(boot, recovery).ok_or(Halt(invalid))?;
     let mut mount = 0;
     board_adapter::prepare(&mut mount, &mut memory.report).map_err(Halt)?;
     match nvs::load(&mut memory.authority) {

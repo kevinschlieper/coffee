@@ -300,7 +300,7 @@ BOARD_DRIVERS = {"coffee_board_" + operation for operation in (
     "bus", "device", "read", "write", "latch", "configure", "released",
 )} | REPORT_DRIVERS | {"mount_sd", "coffee_recover_clock"}
 BOOT_DRIVERS = {"coffee_boot_" + operation for operation in (
-    "startup", "console", "delay", "running", "confirm", "layout", "loaded", "failure",
+    "startup", "console", "delay", "running", "confirm", "partition", "loaded", "failure",
     "flush", "restart",
 )} | NVS_READ
 RECOVERY_DRIVERS = SLOT_RECOVERY_DRIVERS | SD_DRIVERS | BOARD_DRIVERS | BOOT_DRIVERS

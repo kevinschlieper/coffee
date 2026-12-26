@@ -29,7 +29,7 @@ pub(super) struct Memory {
 unsafe extern "C" {
     safe fn coffee_boot_console() -> bool;
     safe fn coffee_boot_delay(ms: u32);
-    fn coffee_boot_running(correct: &mut bool) -> i32;
+    fn coffee_boot_running(address: &mut u32) -> i32;
     safe fn coffee_boot_confirm() -> bool;
     fn coffee_boot_loaded(record: &Authority);
     safe fn coffee_recover_clock() -> u64;
@@ -46,11 +46,11 @@ pub(super) fn console() -> bool {
 pub(super) fn delay(ms: u32) {
     coffee_boot_delay(ms)
 }
-pub(super) fn running() -> Option<(bool, bool)> {
-    let mut correct = false;
-    match unsafe { coffee_boot_running(&mut correct) } {
-        0 => Some((false, correct)),
-        1 => Some((true, correct)),
+pub(super) fn running() -> Option<(u32, bool)> {
+    let mut address = 0;
+    match unsafe { coffee_boot_running(&mut address) } {
+        0 => Some((address, false)),
+        1 => Some((address, true)),
         _ => None,
     }
 }

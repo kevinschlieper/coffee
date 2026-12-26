@@ -21,6 +21,8 @@ static int esp_partition_write(const esp_partition_t *p, uint32_t at,
 
 static bool console_ok, confirm_ok, recovery_slot, layout_ok;
 static uint32_t main_capacity;
+static esp_partition_t recovery;
+static bool recovery_present;
 static int inspection;
 static unsigned loads, confirms, restarts, flushes, failures, delays;
 static uint32_t watermark = 4096;
@@ -50,11 +52,18 @@ void coffee_boot_warning(const char *phase, uint32_t reserve) {
 }
 bool coffee_boot_console(void) { return console_ok; }
 void coffee_boot_delay(uint32_t ms) { delays += ms; }
-int32_t coffee_boot_running(bool *valid) { *valid = recovery_slot; return inspection; }
+int32_t coffee_boot_running(uint32_t *address) {
+    *address = recovery_slot ? recovery.address : partition.address;
+    return inspection;
+}
 bool coffee_boot_confirm(void) { ++confirms; return confirm_ok; }
-const esp_partition_t *coffee_boot_layout(uint32_t *capacity) {
-    *capacity = main_capacity;
-    return layout_ok ? &partition : NULL;
+const esp_partition_t *coffee_boot_partition(bool repair, uint32_t *address,
+                                             uint32_t *capacity) {
+    if (repair ? !recovery_present : !layout_ok) return NULL;
+    const esp_partition_t *slot = repair ? &recovery : &partition;
+    *address = slot->address;
+    *capacity = repair ? slot->size : main_capacity;
+    return slot;
 }
 void coffee_boot_loaded(const coffee_usb_ota_poc_record_t *r) {
     assert(coffee_usb_ota_poc_record_valid(r));
@@ -97,6 +106,9 @@ static void ready(void) {
     console_ok = confirm_ok = recovery_slot = layout_ok = true;
     inspection = 1;
     main_capacity = partition.size;
+    recovery_present = true;
+    recovery.address = partition.address + main_capacity;
+    recovery.size = 0x100000;
     lookup = 0;
     confirms = restarts = failures = loads = flushes = delays = 0;
     diagnostics = true;
@@ -119,9 +131,19 @@ static void replay_boot(void) {
     assert(warnings == 1 && !saved);
     ready(); inspection = -1; stopped();
     ready(); confirm_ok = false; stopped(); assert(confirms == 1);
-    ready(); recovery_slot = false; stopped();
-    ready(); layout_ok = false; stopped();
-    ready(); main_capacity = 0; stopped();
+    // A pending app in the main slot must retain rollback eligibility.
+    // Halting after confirmation would already have committed that image.
+    ready(); recovery_slot = false; stopped(); assert(confirms == 0);
+    ready(); recovery_present = false; stopped(); assert(!confirms);
+    ready(); recovery.size = 0; stopped(); assert(!confirms);
+    ready(); recovery.size = UINT32_MAX; stopped(); assert(!confirms);
+    // A valid recovery slot remains available when the main slot cannot
+    // be used. No overlapping or overflowing range can reach the writer.
+    ready(); layout_ok = false; stopped(); assert(confirms == 1);
+    ready(); main_capacity = 0; stopped(); assert(confirms == 1);
+    ready(); main_capacity++; stopped(); assert(confirms == 1);
+    ready(); main_capacity = UINT32_MAX; stopped(); assert(confirms == 1);
+    assert(begins == before && !erases);
     ready(); reset_board(true); stopped();
 
     // A readable journal exists. Neither corrupt nor inaccessible NVS

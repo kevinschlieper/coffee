@@ -129,12 +129,12 @@ bool coffee_boot_startup(nvs_handle_t *handle) {
         nvs_open("coffee_recovery", NVS_READWRITE, handle) == ESP_OK;
 }
 
-int32_t coffee_boot_running(bool *recovery) {
+int32_t coffee_boot_running(uint32_t *address) {
     const esp_partition_t *running = esp_ota_get_running_partition();
     esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
     if (!running || esp_ota_get_state_partition(running, &state) != ESP_OK)
         return -1;
-    *recovery = running->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1;
+    *address = running->address;
     return state == ESP_OTA_IMG_PENDING_VERIFY;
 }
 
@@ -142,14 +142,16 @@ bool coffee_boot_confirm(void) {
     return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK;
 }
 
-const esp_partition_t *coffee_boot_layout(uint32_t *capacity) {
-    const esp_partition_t *main = esp_partition_find_first(
-        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
-    const esp_partition_t *recovery = esp_partition_find_first(
-        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, NULL);
-    if (!main || !recovery) return NULL;
-    *capacity = main->size;
-    return main;
+const esp_partition_t *coffee_boot_partition(bool recovery, uint32_t *address,
+                                             uint32_t *capacity) {
+    const esp_partition_t *slot = esp_partition_find_first(ESP_PARTITION_TYPE_APP,
+        recovery ? ESP_PARTITION_SUBTYPE_APP_OTA_1 : ESP_PARTITION_SUBTYPE_APP_OTA_0,
+        NULL);
+    if (slot) {
+        *address = slot->address;
+        *capacity = slot->size;
+    }
+    return slot;
 }
 
 void coffee_boot_delay(uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
