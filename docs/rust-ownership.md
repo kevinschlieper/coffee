@@ -999,13 +999,20 @@ sliced buffers, invalid text, repeated UI publication and rejection. It
 distinguishes literal and dynamically created strings from byte strings,
 checks multibyte text limits and rejects malformed drawing commands.
 The [host fixture](../tools/native_transport/embedded_bindings.c) checks
-the native call counter at the display mutex. The Unix VM cannot exercise
+the native call counter at the display and UART transmit mutexes.
+The test publishes a control plan, retries it with the original and a
+conflicting generation, and submits a service claim. It overwrites and
+drops a sliced injection buffer, collects the Python heap and checks the
+actual frame retrieved from the control owner. The Unix VM cannot exercise
 CoreS3 restart scheduling or establish device timing and memory margins.
 
 The [control binding](../firmware/native_transport/coffee_uart_control_binding.inc.h)
-decodes plans and service requests into native scratch space and hashes
-the input bytes while holding the GIL. It releases that scratch before
-returning to the VM. Close uses a copied session ID and an integer
+calls [Rust preparation](../firmware/rust/control/request_adapter.rs)
+with the GIL held. The [decoder](../firmware/rust/control/buffer_adapter.rs)
+returns the same bounded input span for hashing. Rust initializes the
+digest slot before calling the driver. Only success admits the detached
+command and digest to a waiting owner. The binding releases its native
+scratch on every exit. Close uses a copied session ID and an integer
 request ID. All three calls return a detached receipt. The [claim replay](../tools/native_transport/control_claim_replay.h)
 races admission on both UART directions, including a failure after
 taking the first transmit lock.
@@ -1068,6 +1075,9 @@ borrow the control state and frame directly. The [water mode](../firmware/rust/c
 and [pump priming](../firmware/rust/brew/input.rs) checks also use private
 Rust calls. Panel composition, BLE timer and notification handling,
 startup, OTA and storage also call their Rust owners directly. The
+[recovery entry](../firmware/rust/ota/recovery_adapter.rs) owns
+board setup, SD processing and slot selection through private Rust
+operations. The
 [linked checks](rust-stack.md#how-to-check-the-argument) track the
 private functions by their qualified paths. The comparison harness
 can still reach the production owners through host-only bindings.

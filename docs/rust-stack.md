@@ -18,7 +18,7 @@ is the same formatter. There are 11 distinct library entries left to bound.
 
 | Fully traced entry | Allocation | Available | Standard peak | Diagnostic peak | Margin |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| UART worker, each direction | 5,120 | 4,560 | 1,968 | 1,968 | 2,592 |
+| UART worker, each direction | 5,120 | 4,560 | 1,936 | 1,936 | 2,624 |
 | UART supervisor | 4,096 | 3,536 | 1,488 | 1,488 | 2,048 |
 | Brew | 4,096 | 3,536 | 1,856 | 1,856 | 1,680 |
 | Pump | 3,584 | 3,024 | 2,384 | 2,384 | 640 |
@@ -43,7 +43,7 @@ few for the traced path. The [M5 patch](../firmware/native_transport/m5unified-c
 fixes the audio buffer length at 256, rejects incompatible configuration
 before hardware startup and uses 3,072 bytes in both task creation paths.
 The pump allocation also increased by 512 bytes. The pump task now
-reaches 752 bytes in Rust and 2,384 with drivers, leaving 640 bytes
+reaches 656 bytes in Rust and 2,384 with drivers, leaving 640 bytes
 after reserves. The verifier follows the call to the 32-byte priming
 predicate and requires both publication lock operations on the caller's
 path.
@@ -626,7 +626,11 @@ any reentry. A successful replay gives no such bound.
    following add in `ieee80211_add_supportedchannels` looked like a
    reference to `pthread_key_create`. The same check now verifies the
    59-byte routine and its 32-byte entry. Redirecting a real load to
-   the TLS function still fails verification.
+   the TLS function still fails verification. In standard build
+   `20261226041422` the same problem occurred where `movi` meets `or`
+   in `ieee80211_set_max_rate`. The check requires the 256-byte function,
+   its 48-byte entry and both instructions. The mutation test also
+   redirects a real load in this routine.
 3. In a graph of positive frames, set `peak(f) = frame(f) + max(peak(g))`
    over every callee `g`, taking zero for the empty maximum. Induction
    from the leaves bounds the deepest live chain. Every edge strictly
@@ -644,7 +648,8 @@ any reentry. A successful replay gives no such bound.
 5. The [recovery pass](../tools/check_recovery_stack.py) starts at
    `app_main` and includes the recovery executor, console, flash, FAT,
    SD, DMA, NVS and restart paths. It requires a reachable graph with
-   no external subtree allowance. The 7 Rust entries reach a maximum
+   no external subtree allowance. Of the seven Rust entries, only `coffee_recovery_run`
+   crosses the C boundary. The seven entries reach a maximum
    of 816 bytes in 54 Rust functions. The recovery graph has 1,410 functions.
    For each entry with platform calls, the verifier checks the complete
    set of drivers, their linked addresses and retained Rust frames. The
@@ -657,8 +662,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 210 | 1,107 | 63 | 147 | 3,545 | 197 |
-| Bluetooth diagnostics | 230 | 1,137 | 67 | 163 | 3,581 | 213 |
+| Standard | 210 | 1,109 | 63 | 147 | 3,547 | 197 |
+| Bluetooth diagnostics | 230 | 1,139 | 67 | 163 | 3,583 | 213 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -894,8 +899,8 @@ These figures begin at the native entry and exclude the interpreter.
 | Selected recipe | 48 | 144 |
 | Live recipe | 80 | 176 |
 | Pump status | 80 | 176 |
-| Interface selection | 384 | 400 |
-| Override or reset | 512 | 832 |
+| Interface selection | 96 | 288 |
+| Override or reset | 320 | 704 |
 | Flow configuration | 96 | 288 |
 | Shot fit or learning commit | 192 | 224 |
 | Stop learning status | 48 | 144 |
@@ -917,8 +922,9 @@ Initial [machine binding](../firmware/rust/boot.rs) uses 112 bytes in
 Rust. The [control entries](../firmware/rust/control/requests.rs)
 below include the reachable mutex, clock, transmit, queue and digest
 operations in both images. Opening a session replaces the receipt
-ledger under the same mutex. The fingerprint and publication calls run
-sequentially. These figures start at the native entry and exclude the VM
+ledger under the same mutex. The preparation call decodes the document and hashes
+the same input under the GIL. The publication call then uses detached
+storage. These figures start at the native entry and exclude the VM
 caller's frames.
 
 | Control operation | Rust peak | With platform calls |
@@ -932,8 +938,8 @@ caller's frames.
 | Read receipt | 80 | 592 |
 | Poll | 96 | 608 |
 | Read status | 96 | 608 |
-| Fingerprint plan | 48 | 1,248 |
-| Fingerprint service | 48 | 1,248 |
+| Prepare plan | 416 | 1,264 |
+| Prepare service | 304 | 1,248 |
 
 [Workspace attachment](../firmware/rust/client/workspace.rs)
 uses 864 bytes in Rust and 2,736 including platform calls.
@@ -1025,7 +1031,7 @@ The check reads the task creation arguments from the linked
 A parked worker reuses its original stack on every grant.
 
 Each [UART worker](../firmware/rust/transport/worker.rs) uses
-1,440 bytes in Rust and 1,968 bytes including the linked driver calls.
+1,408 bytes in Rust and 1,936 bytes including the linked driver calls.
 The check requires paths through command execution, route publication,
 input processing, service, completion and the platform locks. The worker and client paths share the same route commit under the UART
 state lock.
@@ -1167,7 +1173,7 @@ loss reporting and the thermal sample path from the same task.
 | --- | ---: | ---: |
 | Complete telemetry task | 1,200 | 1,680 |
 | Process a message or timeout | 1,168 | 1,648 |
-| Publish machine state | 864 | 1,344 |
+| Publish machine state | 768 | 1,248 |
 | Publish live shot and stop input | 656 | 992 |
 | Settle deferred work and losses | 848 | 1,328 |
 | Drain a deferred stop | 704 | 1,184 |
@@ -1307,22 +1313,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261226035528` was built from `00add449f917782f62d3252c0ba3111ed537b89a`.
+Firmware `20261226044048` was built from `efef24b01a55f0a789ce7fbca617bd28a6763fec`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `4c5047f372b948d340c57325d852ae535e68577d93424a630fdc8924207ce304` |
-| `stack-checks/result.json` | `6ee21bdc669bd4699cea42d0edc9a8b1d3cc25cfad0fe27e71460f020ce02894` |
-| `recovery.elf` | `99a8a0e34840b0e2ccb4b48448d601e9bd5b989a31a46e303707ea43b69c85cb` |
-| `stack-checks/recovery/result.json` | `db7210ea51aa97b42171903e42a1730b64e1d6514908a997e8da4d4e20bd7e86` |
+| `micropython.elf` | `aa09941fb57afd67498efbee79ac7f1dc4bc970ac45e5b591c77819e14c399f9` |
+| `stack-checks/result.json` | `d03881e452494e4d75f35bda3acb50d6ab2eaeb565609d2019fe1cd62885955b` |
+| `recovery.elf` | `860b9f345dedbcbcc257050ea6ed1b0b98c3f15732dd0edacf3f06295bd28128` |
+| `stack-checks/recovery/result.json` | `0e0a8383c5c2e84fca2d75aafd96482ce5e359f441c02c959775f836f93f5e0b` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261226035331` was built from `5214adad673dc274bf8ba20422d59fb7edaa63be`.
+Firmware `20261226043845` was built from `c2ca8fde4fc13610167b0d58c847199aa5019e58`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `aad419134debaf9f93911ae1c2e6b2611d30c87fec2df6c1d2214949e875731e` |
-| `stack-checks/result.json` | `e6e4bda65fab9f208a106ed29470ae9a8c7c8e28cbc6c9d1ece5682809646110` |
-| `recovery.elf` | `9bdf48680eee333ba5ed9c3d3249e6613670eebc6f6e357d60bd8dc2f0a70641` |
-| `stack-checks/recovery/result.json` | `7a20fa52a799a436860558a01c68f3c07407f4a4dc531efcf0c9bd717bff07e1` |
+| `micropython.elf` | `a2983eb0e727c160b181c29d097cb53a155ed3dac50e00f8ecaaf084e52c4e78` |
+| `stack-checks/result.json` | `7c7c948efc2156e8a5717c1ef4d9aaa6c834001e29763d4ba46850550c8015a0` |
+| `recovery.elf` | `99f347a85ff6e81961223a4e99f3ca0eae90ac7b0490e53f0d479d633ac410a6` |
+| `stack-checks/recovery/result.json` | `a48d62d53e202d3d9c6443b74a56a811a2aecd4b561a5e10072a1def34d9deaf` |
