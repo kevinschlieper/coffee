@@ -242,6 +242,7 @@ const CAPACITY: u32 = 6;
 const PROFILE: u32 = 7;
 const CONFLICT: u32 = 8;
 type Masks = [[u8; 64]; 2];
+#[cfg(not(target_arch = "xtensa"))]
 type Output<'a, T> = Option<&'a mut MaybeUninit<T>>;
 
 fn deadline(now: u64, ms: u32) -> u64 {
