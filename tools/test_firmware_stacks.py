@@ -504,31 +504,33 @@ class FirmwareReceiptTests(unittest.TestCase):
                 raw[slot:slot + 3] = saved
                 copy.write_bytes(raw)
 
-            # Diagnostic 20261226015316 placed the pthread literal at
-            # the displacement encoded across L8UI and ADDI.N. A genuine
-            # L32R in the same vendor routine must still be rejected.
-            name = "ieee80211_add_supportedchannels"
-            start, size = owner.by_name[name]
-            body = radio.reference_body(owner, start, size, name, 32, start + 44, "TLS")
-            self.assertEqual(body[start + 42][:2], (start + 45, "l8ui"))
-            self.assertEqual(body[start + 45][:2], (start + 47, "addi.n"))
-            load, = (pc for pc, (_, op, _) in body.items() if op == "l32r")
             caller = "wifi_thread_semphr_get_wrapper"
             start, size = owner.by_name[caller]
             frame, = owner.frames[start]
             caller_body = radio.reference_body(owner, start, size, caller, frame, start, "TLS")
             literal, = (int(args[1].split()[0], 16) for _, op, args in caller_body.values()
                         if op == "l32r" and "<pthread_key_create>" in args[1])
-            delta = (literal - ((load + 3) & ~3)) // 4
-            self.assertTrue(-65536 <= delta < 0)
-            site = offset(load) + 1
-            saved = raw[site:site + 2]
-            raw[site:site + 2] = (65536 + delta).to_bytes(2, "little")
-            copy.write_bytes(raw)
-            with self.assertRaisesRegex(ValueError, "unexpected TLS reference to pthread_key_create"):
-                radio.verify_tls_sites(owner)
-            raw[site:site + 2] = saved
-            copy.write_bytes(raw)
+            # In builds 20261226015316 and 20261226023634, the pthread
+            # literal displacement was encoded across two instructions.
+            # Redirect a genuine L32R in each routine to the same literal.
+            for name, frame, candidate, left, right in (
+                    ("ieee80211_add_supportedchannels", 32, 44, (42, "l8ui"), (45, "addi.n")),
+                    ("hostap_recv_mgmt", 288, 0x847, (0x845, "call8"), (0x848, "l32i"))):
+                start, size = owner.by_name[name]
+                body = radio.reference_body(owner, start, size, name, frame, start + candidate, "TLS")
+                self.assertEqual(body[start + left[0]][:2], (start + right[0], left[1]))
+                self.assertEqual(body[start + right[0]][1], right[1])
+                load = next(pc for pc, (_, op, _) in body.items() if op == "l32r")
+                delta = (literal - ((load + 3) & ~3)) // 4
+                self.assertTrue(-65536 <= delta < 0)
+                site = offset(load) + 1
+                saved = raw[site:site + 2]
+                raw[site:site + 2] = (65536 + delta).to_bytes(2, "little")
+                copy.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, "unexpected TLS reference to pthread_key_create"):
+                    radio.verify_tls_sites(owner)
+                raw[site:site + 2] = saved
+                copy.write_bytes(raw)
 
             # Insert another reachable load of the same TLS setter.
             # The allocated pointer inventory alone cannot detect this.

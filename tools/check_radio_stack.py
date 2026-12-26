@@ -289,6 +289,12 @@ def _sdio_masks(p, pc):
             and code.get(start + 0x45, (0,))[1:] == ("s32i", ["a9", "a8", "36"]))
 
 
+TLS_REFERENCE_FRAMES = {
+    ("ieee80211_add_supportedchannels", 59): 32,
+    ("hostap_recv_mgmt", 4098): 288,
+}
+
+
 def verify_tls_sites(p):
     register = "pthread_key_create"
     setter = "vTaskSetThreadLocalStoragePointer"
@@ -611,12 +617,12 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
             # an L32R starting at the second byte. This Wi-Fi object has
             # no CFI. Require its ENTRY and decode all reachable branches.
             frame = 80
-        elif (frames is None and (name, size) == ("ieee80211_add_supportedchannels", 59)
-              and (context, target) == ("TLS", "pthread_key_create")):
-            # The last L8UI byte and the following ADDI.N can encode
-            # L32R after relocation. The vendor object lacks CFI. Require
-            # ENTRY and a full decode below, including the band branch.
-            frame = 32
+        elif (frames is None and (context, target) == ("TLS", "pthread_key_create")
+              and (name, size) in TLS_REFERENCE_FRAMES):
+            # Neither vendor function has CFI. Verify its ENTRY and
+            # every reachable branch below. Relocation can make L8UI +
+            # ADDI.N or CALL8 + L32I look like an unaligned literal load.
+            frame = TLS_REFERENCE_FRAMES[name, size]
         elif (frames is None and (name, size) == ("wifi_nvs_cfg_init", 2736)
               and (context, target) in {("TLS", "pthread_key_create"),
                                         ("shutdown", "esp_register_shutdown_handler"),
