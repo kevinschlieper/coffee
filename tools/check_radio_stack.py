@@ -291,6 +291,7 @@ def _sdio_masks(p, pc):
 
 TLS_REFERENCE_FRAMES = {
     ("ieee80211_add_supportedchannels", 59): 32,
+    ("ieee80211_set_max_rate", 256): 48,
     ("hostap_recv_mgmt", 4098): 288,
 }
 
@@ -619,9 +620,9 @@ def _verify_sites(p, words, expected, context, *, decoded=None):
             frame = 80
         elif (frames is None and (context, target) == ("TLS", "pthread_key_create")
               and (name, size) in TLS_REFERENCE_FRAMES):
-            # Neither vendor function has CFI. Verify its ENTRY and
-            # every reachable branch below. Relocation can make L8UI +
-            # ADDI.N or CALL8 + L32I look like an unaligned literal load.
+            # These vendor functions lack CFI. Verify ENTRY and all
+            # reachable branches before excluding a candidate that
+            # spans two instructions, including MOVI followed by OR.
             frame = TLS_REFERENCE_FRAMES[name, size]
         elif (frames is None and (name, size) == ("wifi_nvs_cfg_init", 2736)
               and (context, target) in {("TLS", "pthread_key_create"),

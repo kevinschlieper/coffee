@@ -82,13 +82,14 @@ LAUNCHERS = {f"coffee_start_{operation}": f"coffee_{worker}_task" for operation,
 )}
 _PUMP_LOCK = {"coffee_brew_enter", "coffee_brew_leave"}
 _PUMP_WAKE = _PUMP_LOCK | {"coffee_pump_notify"}
-_PUMP_MANUAL = _PUMP_WAKE | {"coffee_slot_clock", "coffee_signal_take", "coffee_signal_give",
+# Only reset needs the handback time. An override has no clock input.
+_PUMP_MANUAL = _PUMP_WAKE | {"coffee_signal_take", "coffee_signal_give",
                             "coffee_uart_lock_state"}
 PUMP_CLIENTS = {
     "coffee_data_plane_pump_strength_status": _PUMP_LOCK,
     "coffee_data_plane_pump_interface_select": _PUMP_WAKE,
     "coffee_data_plane_pump_strength_override": _PUMP_MANUAL,
-    "coffee_data_plane_pump_strength_reset": _PUMP_MANUAL,
+    "coffee_data_plane_pump_strength_reset": _PUMP_MANUAL | {"coffee_slot_clock"},
     "coffee_pump_flow_configure": _PUMP_WAKE,
     "coffee_data_plane_pump_flow_shot_fit": _PUMP_LOCK,
     "coffee_pump_flow_commit": _PUMP_LOCK,

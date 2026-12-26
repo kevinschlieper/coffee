@@ -545,11 +545,12 @@ class FirmwareReceiptTests(unittest.TestCase):
             caller_body = radio.reference_body(owner, start, size, caller, frame, start, "TLS")
             literal, = (int(args[1].split()[0], 16) for _, op, args in caller_body.values()
                         if op == "l32r" and "<pthread_key_create>" in args[1])
-            # In builds 20261226015316 and 20261226023634, the pthread
-            # literal displacement was encoded across two instructions.
+            # In 20261226015316, 20261226023634 and 20261226041422, the
+            # pthread literal displacement spanned two instructions.
             # Redirect a genuine L32R in each routine to the same literal.
             for name, frame, candidate, left, right in (
                     ("ieee80211_add_supportedchannels", 32, 44, (42, "l8ui"), (45, "addi.n")),
+                    ("ieee80211_set_max_rate", 48, 0xd7, (0xd5, "movi"), (0xd8, "or")),
                     ("hostap_recv_mgmt", 288, 0x847, (0x845, "call8"), (0x848, "l32i"))):
                 start, size = owner.by_name[name]
                 body = radio.reference_body(owner, start, size, name, frame, start + candidate, "TLS")
