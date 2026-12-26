@@ -354,6 +354,21 @@ int main(int argc, char **argv) {
          COFFEE_PANIC_FLAG_BOOT_TIMEOUT) == 0U ||
         memcmp(&old_record, (const void *)&coffee_panic_region.records[1],
                sizeof(old_record)) != 0) return 40;
+    // The last detached record belongs to a different crash. Replacing
+    // slot zero cannot inherit slot one's CPU registers or fault address.
+    const volatile coffee_panic_record_t *replaced = &coffee_panic_region.records[0];
+    if (replaced->core != UINT32_MAX || replaced->pc || replaced->sp ||
+        replaced->a0 || replaced->ps || replaced->exccause || replaced->excvaddr ||
+        replaced->address || replaced->sar) return 49;
+    // A changed generation, commit or checksum between snapshot and
+    // publication must preserve the newer evidence byte for byte.
+    coffee_panic_record_t next = *replaced;
+    memcpy(full_region, (const void *)&coffee_panic_region, sizeof(full_region));
+    if (coffee_rtc_slot_commit(0, next.commit ^ 1U, next.checksum, &next) ||
+        coffee_rtc_slot_commit(0, next.commit, next.checksum ^ 1U, &next)) return 50;
+    ++next.context_generation;
+    if (coffee_rtc_slot_commit(0, next.commit, next.checksum, &next) ||
+        memcmp(full_region, (const void *)&coffee_panic_region, sizeof(full_region))) return 51;
     if (write_region(argv[1], "timeout-replaced-old") != 0) return 41;
 
     for (size_t index = 0; index < COFFEE_PANIC_RTC_BYTES; ++index) {
@@ -948,16 +963,19 @@ void vTaskDelay(uint32_t delay) {
     now += delay*1000;
     if (healthy) pending=false;
 }
-uint8_t coffee_rtc_slot_read(uint32_t index, coffee_panic_record_t *out, uint32_t *trial) {
+bool coffee_rtc_slot_read(uint32_t index, coffee_panic_record_t *out) {
     assert(index < 2);
-    (void)trial;
     *out = (coffee_panic_record_t){0};
-    return 0;
+    return false;
 }
-bool coffee_rtc_timeout_commit(uint32_t index, uint32_t commit, uint32_t checksum,
-                               uint32_t generation, uint32_t elapsed, uint32_t timeout) {
-    assert(index == 0 && !commit && !checksum && generation == retained.generation);
-    assert(elapsed==150120 && timeout==150000 && !saved);
+bool coffee_rtc_slot_commit(uint32_t index, uint32_t commit, uint32_t checksum,
+                            const coffee_panic_record_t *record) {
+    assert(index == 0 && !commit && !checksum && !saved);
+    assert(record->context_generation == retained.generation);
+    uint32_t elapsed, deadline;
+    memcpy(&elapsed, record->reserved + COFFEE_PANIC_EXTENSION_TIMEOUT_ELAPSED_MS_OFFSET, 4);
+    memcpy(&deadline, record->reserved + COFFEE_PANIC_EXTENSION_TIMEOUT_DEADLINE_MS_OFFSET, 4);
+    assert(elapsed==150120 && deadline==150000);
     saved=true;
     return false; // Failed RTC write must not defeat rollback.
 }

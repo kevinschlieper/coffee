@@ -799,7 +799,7 @@ def verify(rust):
         raise ValueError("missing trial admission or hold path")
     watch = reachable([roots[io.WATCH]["address"]])
     if not {"coffee_watch_clock", "coffee_watch_wait", "coffee_watch_delete", "coffee_watch_expired",
-            "coffee_rtc_context_read", "coffee_rtc_slot_read", "coffee_rtc_timeout_commit", "esp_ota_get_state_partition",
+            "coffee_rtc_context_read", "coffee_rtc_slot_read", "coffee_rtc_slot_commit", "esp_ota_get_state_partition",
             "vTaskDelete"} <= {graph[pc]["name"] for pc in watch}:
         raise ValueError("missing candidate health paths")
     receiver = reachable([roots[io.RECEIVER]["address"]])

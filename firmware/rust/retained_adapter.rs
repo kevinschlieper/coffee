@@ -52,56 +52,16 @@ unsafe extern "C" fn coffee_panic_record_running(
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
-pub(super) fn slot(
-    index: u32,
-    record: &mut MaybeUninit<crate::snapshots::PanicRecord>,
-) -> (&crate::snapshots::PanicRecord, bool, Option<u32>) {
-    use crate::snapshots::PanicRecord;
-    unsafe extern "C" {
-        fn coffee_rtc_slot_read(
-            index: u32,
-            record: &mut MaybeUninit<PanicRecord>,
-            trial: &mut u32,
-        ) -> u8;
-    }
-    let mut trial = 0;
-    // SAFETY: the two core slots are always copied in full, even if the
-    // checksum or commit word subsequently fails validation.
-    unsafe {
-        let status = coffee_rtc_slot_read(index, record, &mut trial);
-        (
-            record.assume_init_ref(),
-            status != 0,
-            (status == 2).then_some(trial),
-        )
-    }
-}
-
-#[cfg(any(target_arch = "xtensa", feature = "watch-host"))]
-pub(super) fn save_timeout(
-    slot: crate::retained::timeout::Slot,
-    generation: u32,
-    elapsed: u32,
-    limit: u32,
-) -> bool {
-    unsafe extern "C" {
-        safe fn coffee_rtc_timeout_commit(
-            index: u32,
-            commit: u32,
-            checksum: u32,
-            generation: u32,
-            elapsed: u32,
-            limit: u32,
-        ) -> bool;
-    }
-    coffee_rtc_timeout_commit(
-        slot.index,
-        slot.commit,
-        slot.checksum,
-        generation,
-        elapsed,
-        limit,
-    )
+unsafe extern "C" {
+    #[link_name = "coffee_rtc_slot_read"]
+    pub(super) safe fn slot(index: u32, record: &mut crate::snapshots::PanicRecord) -> bool;
+    #[link_name = "coffee_rtc_slot_commit"]
+    pub(super) safe fn save(
+        index: u32,
+        commit: u32,
+        checksum: u32,
+        record: &crate::snapshots::PanicRecord,
+    ) -> bool;
 }
 
 #[cfg(all(feature = "watch-host", not(target_arch = "xtensa")))]

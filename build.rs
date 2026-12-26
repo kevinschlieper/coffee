@@ -721,7 +721,27 @@ fn main() {
         sizes["COFFEE_TELEMETRY_FRESH_MS"]
     )
     .unwrap();
+    for suffix in [
+        "MARKER_OFFSET",
+        "MAGIC_OFFSET",
+        "VERSION_OFFSET",
+        "LENGTH_OFFSET",
+        "FLAGS_OFFSET",
+        "TIMEOUT_VERSION",
+        "TIMEOUT_BYTES",
+        "TIMEOUT_GENERATION_OFFSET",
+        "TIMEOUT_ELAPSED_MS_OFFSET",
+        "TIMEOUT_DEADLINE_MS_OFFSET",
+        "TIMEOUT_SLOT_OFFSET",
+    ] {
+        let n = sizes[format!("COFFEE_PANIC_EXTENSION_{suffix}").as_str()];
+        writeln!(out, "pub const PANIC_EXTENSION_{suffix}:usize = {n};").unwrap();
+    }
     for key in [
+        "PANIC_BOOT_TIMEOUT_EXCEPTION",
+        "PANIC_EXTENSION_MAGIC",
+        "PANIC_EXTENSION_MARKER",
+        "PANIC_EXTENSION_FLAG_BOOT_TIMEOUT",
         "PANIC_FLAG_BOOT_TIMEOUT",
         "PANIC_WRITING_MAGIC",
         "PANIC_CONTEXT_FLAG_CANDIDATE",

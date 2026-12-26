@@ -363,83 +363,52 @@ static void IRAM_ATTR copy_record_identity(
     }
 }
 
-// Copy before validating so that the reader never follows a live RTC
-// pointer while choosing a slot. Return the decoded extension kind.
-uint8_t coffee_rtc_slot_read(uint32_t index, coffee_panic_record_t *out,
-                             uint32_t *trial_generation) {
-    if (index >= COFFEE_PANIC_RECORD_COUNT) {
-        *out = (coffee_panic_record_t){0};
-        return 0;
-    }
+// The task and the cache-disabled fault handler share the RTC envelope.
+// Never copy a commit word from caller storage.
+static void IRAM_ATTR record_begin(volatile coffee_panic_record_t *slot,
+                                   uint32_t core, uint32_t context_generation) {
+    uint32_t sequence = context_generation <= (UINT32_MAX - 2U) / 2U ?
+        context_generation * 2U + core + 1U : core + 1U;
+    if (sequence == 0U) sequence = core + 1U;
+
+    slot->commit = COFFEE_PANIC_WRITING_MAGIC;
+    panic_memory_barrier();
+    slot->magic = COFFEE_PANIC_RECORD_MAGIC;
+    slot->schema = COFFEE_PANIC_SCHEMA;
+    slot->size_bytes = COFFEE_PANIC_RECORD_BYTES;
+    slot->sequence = sequence;
+    slot->checksum = 0U;
+}
+
+static void IRAM_ATTR record_finish(volatile coffee_panic_record_t *slot) {
+    slot->checksum = checksum_bytes((volatile const uint8_t *)slot,
+                                    sizeof(*slot));
+    panic_memory_barrier();
+    slot->commit = COFFEE_PANIC_COMMIT_MAGIC;
+    panic_memory_barrier();
+}
+
+// Always return a detached snapshot, including the guard words of an
+// interrupted record. No live RTC address crosses the driver boundary.
+bool coffee_rtc_slot_read(uint32_t index, coffee_panic_record_t *out) {
+    if (index >= COFFEE_PANIC_RECORD_COUNT) return false;
     *out = coffee_panic_region.records[index];
-    if (!record_valid(out)) return 0;
-    if (!extension_header_matches(out->reserved,
-            COFFEE_PANIC_EXTENSION_TIMEOUT_VERSION,
-            COFFEE_PANIC_EXTENSION_TIMEOUT_BYTES,
-            COFFEE_PANIC_EXTENSION_FLAG_BOOT_TIMEOUT)) return 1;
-    *trial_generation = extension_read_u32(out->reserved,
-        COFFEE_PANIC_EXTENSION_TIMEOUT_GENERATION_OFFSET);
-    return 2;
+    return record_valid(out);
 }
 
-static void IRAM_ATTR extension_write_boot_timeout(
-    volatile uint8_t *extension, uint32_t generation, uint32_t elapsed_ms,
-    uint32_t deadline_ms, uint8_t candidate_slot) {
-    extension_begin_layout(extension, COFFEE_PANIC_EXTENSION_TIMEOUT_VERSION,
-        COFFEE_PANIC_EXTENSION_TIMEOUT_BYTES,
-        COFFEE_PANIC_EXTENSION_FLAG_BOOT_TIMEOUT);
-    extension_write_u32(extension,
-        COFFEE_PANIC_EXTENSION_TIMEOUT_GENERATION_OFFSET, generation);
-    extension_write_u32(extension,
-        COFFEE_PANIC_EXTENSION_TIMEOUT_ELAPSED_MS_OFFSET, elapsed_ms);
-    extension_write_u32(extension,
-        COFFEE_PANIC_EXTENSION_TIMEOUT_DEADLINE_MS_OFFSET, deadline_ms);
-    extension[COFFEE_PANIC_EXTENSION_TIMEOUT_SLOT_OFFSET] = candidate_slot;
-    panic_memory_barrier();
-    extension[COFFEE_PANIC_EXTENSION_MARKER_OFFSET] =
-        COFFEE_PANIC_EXTENSION_MARKER;
-    panic_memory_barrier();
-}
-
-bool coffee_rtc_timeout_commit(uint32_t selected, uint32_t expected_commit,
-                               uint32_t expected_checksum, uint32_t generation,
-                               uint32_t elapsed_ms, uint32_t deadline_ms) {
-    volatile const coffee_panic_context_t *context = &coffee_panic_region.context;
+bool coffee_rtc_slot_commit(uint32_t selected, uint32_t expected_commit,
+                            uint32_t expected_checksum,
+                            const coffee_panic_record_t *next) {
     if (selected >= COFFEE_PANIC_RECORD_COUNT || !context_valid() ||
-        context->generation != generation) return false;
+        coffee_panic_region.context.generation != next->context_generation) return false;
     volatile coffee_panic_record_t *record = &coffee_panic_region.records[selected];
     if (record->commit != expected_commit || record->checksum != expected_checksum ||
         expected_commit == COFFEE_PANIC_WRITING_MAGIC) return false;
-    record->commit = COFFEE_PANIC_WRITING_MAGIC;
-    panic_memory_barrier();
-    record->magic = COFFEE_PANIC_RECORD_MAGIC;
-    record->schema = COFFEE_PANIC_SCHEMA;
-    record->size_bytes = COFFEE_PANIC_RECORD_BYTES;
-    record->sequence = context->generation <= (UINT32_MAX - 2U) / 2U ?
-        context->generation * 2U + (uint32_t)selected + 1U :
-        (uint32_t)selected + 1U;
-    record->checksum = 0U;
-    record->flags = COFFEE_PANIC_FLAG_BOOT_TIMEOUT;
-    record->core = UINT32_MAX;
-    record->exception = COFFEE_PANIC_BOOT_TIMEOUT_EXCEPTION;
-    record->pc = 0U;
-    record->sp = 0U;
-    record->a0 = 0U;
-    record->ps = 0U;
-    record->exccause = 0U;
-    record->excvaddr = 0U;
-    record->address = 0U;
-    record->sar = 0U;
-    record->context_generation = context->generation;
-    copy_record_identity(record, context);
-    extension_write_boot_timeout(record->reserved,
-        context_trial_poc_generation(context), elapsed_ms, deadline_ms,
-        context_trial_poc_slot(context));
-    record->checksum = checksum_bytes((volatile const uint8_t *)record,
-                                      sizeof(*record));
-    panic_memory_barrier();
-    record->commit = COFFEE_PANIC_COMMIT_MAGIC;
-    panic_memory_barrier();
+    record_begin(record, selected, next->context_generation);
+    for (size_t i = offsetof(coffee_panic_record_t, flags); i < sizeof(*record); ++i) {
+        ((volatile uint8_t *)record)[i] = ((const uint8_t *)next)[i];
+    }
+    record_finish(record);
     return record_valid(record);
 }
 
@@ -456,17 +425,7 @@ static void IRAM_ATTR panic_record_capture_internal(
     bool has_context = context_valid();
     uint32_t context_generation =
         has_context ? coffee_panic_region.context.generation : 0U;
-    uint32_t sequence = context_generation <= (UINT32_MAX - 2U) / 2U ?
-        context_generation * 2U + core + 1U : core + 1U;
-    if (sequence == 0U) sequence = core + 1U;
-
-    slot->commit = COFFEE_PANIC_WRITING_MAGIC;
-    panic_memory_barrier();
-    slot->magic = COFFEE_PANIC_RECORD_MAGIC;
-    slot->schema = COFFEE_PANIC_SCHEMA;
-    slot->size_bytes = COFFEE_PANIC_RECORD_BYTES;
-    slot->sequence = sequence;
-    slot->checksum = 0U;
+    record_begin(slot, core, context_generation);
     slot->flags = flags;
     slot->core = core;
     slot->exception = exception;
@@ -512,11 +471,7 @@ static void IRAM_ATTR panic_record_capture_internal(
         extension[COFFEE_PANIC_EXTENSION_MARKER_OFFSET] =
             COFFEE_PANIC_EXTENSION_MARKER;
     }
-    slot->checksum = checksum_bytes((volatile const uint8_t *)slot,
-                                    sizeof(*slot));
-    panic_memory_barrier();
-    slot->commit = COFFEE_PANIC_COMMIT_MAGIC;
-    panic_memory_barrier();
+    record_finish(slot);
 }
 
 void IRAM_ATTR coffee_panic_record_capture(uint32_t core, uint32_t exception,

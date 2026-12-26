@@ -193,7 +193,7 @@ DIRECT_IMPORTS = PUMP_DRIVERS | {
     "sqlite3_column_double", "sqlite3_column_blob", "sqlite3_column_bytes",
     "coffee_watch_clock", "coffee_watch_spawn", "coffee_watch_wait", "coffee_watch_delete",
     "coffee_watch_refused", "coffee_watch_expired", "coffee_watch_running", "coffee_watch_release",
-    "coffee_rtc_slot_read", "coffee_rtc_timeout_commit", "esp_restart",
+    "coffee_rtc_slot_read", "coffee_rtc_slot_commit", "esp_restart",
     "coffee_watch_announce", "coffee_panic_record_prepare_boot", "coffee_canvas_draw", "coffee_display_primitive", "coffee_display_wall", "coffee_display_wifi",
     "coffee_net_current", "coffee_net_limit", "coffee_net_clock",
     "coffee_net_alloc", "coffee_net_free", "coffee_net_queue", "coffee_net_delete_queue",
