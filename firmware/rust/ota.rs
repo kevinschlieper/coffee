@@ -27,6 +27,8 @@ mod journal;
 mod media;
 #[cfg(any(feature = "journal-host", target_arch = "xtensa"))]
 mod media_adapter;
+#[cfg(any(feature = "recovery-host", feature = "sd-host", target_arch = "xtensa"))]
+mod partition_adapter;
 #[cfg(any(feature = "update-host", feature = "sd-host", target_arch = "xtensa"))]
 mod path;
 #[cfg(any(feature = "update-host", target_arch = "xtensa"))]

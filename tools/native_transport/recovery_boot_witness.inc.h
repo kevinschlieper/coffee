@@ -20,6 +20,7 @@ static int esp_partition_write(const esp_partition_t *p, uint32_t at,
 #include "recovery_slot_io.inc.h"
 
 static bool console_ok, confirm_ok, recovery_slot, layout_ok;
+static uint32_t main_capacity;
 static int inspection;
 static unsigned loads, confirms, restarts, flushes, failures, delays;
 static uint32_t watermark = 4096;
@@ -51,7 +52,10 @@ bool coffee_boot_console(void) { return console_ok; }
 void coffee_boot_delay(uint32_t ms) { delays += ms; }
 int32_t coffee_boot_running(bool *valid) { *valid = recovery_slot; return inspection; }
 bool coffee_boot_confirm(void) { ++confirms; return confirm_ok; }
-uint32_t coffee_boot_layout(void) { return layout_ok ? partition.size : 0; }
+const esp_partition_t *coffee_boot_layout(uint32_t *capacity) {
+    *capacity = main_capacity;
+    return layout_ok ? &partition : NULL;
+}
 void coffee_boot_loaded(const coffee_usb_ota_poc_record_t *r) {
     assert(coffee_usb_ota_poc_record_valid(r));
 }
@@ -92,6 +96,7 @@ static void ready(void) {
     reset_board(false);
     console_ok = confirm_ok = recovery_slot = layout_ok = true;
     inspection = 1;
+    main_capacity = partition.size;
     lookup = 0;
     confirms = restarts = failures = loads = flushes = delays = 0;
     diagnostics = true;
@@ -116,6 +121,7 @@ static void replay_boot(void) {
     ready(); confirm_ok = false; stopped(); assert(confirms == 1);
     ready(); recovery_slot = false; stopped();
     ready(); layout_ok = false; stopped();
+    ready(); main_capacity = 0; stopped();
     ready(); reset_board(true); stopped();
 
     // A readable journal exists. Neither corrupt nor inaccessible NVS

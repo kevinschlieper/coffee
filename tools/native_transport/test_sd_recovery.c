@@ -35,7 +35,6 @@ typedef struct { uint32_t image_len; } esp_image_metadata_t;
 typedef enum { ESP_OTA_IMG_NEW, ESP_OTA_IMG_PENDING_VERIFY, ESP_OTA_IMG_VALID,
                ESP_OTA_IMG_INVALID, ESP_OTA_IMG_ABORTED } esp_ota_img_states_t;
 static const esp_partition_t partition = { 0x10000, 0xe00000 };
-static const esp_partition_t *s_main_partition = &partition;
 static uint8_t flash[70000], scratch[IMAGE_CHUNK_BYTES];
 static uint32_t size, offset, expected, begins, aborts, ends, selected, yields;
 static bool fail_write, fail_end, fail_readback, fail_select, writing;
@@ -88,7 +87,8 @@ static int esp_ota_end(esp_ota_handle_t h) {
     return ESP_OK;
 }
 #include "recovery_sd_io.inc.h"
-extern int32_t coffee_recover_sd(uint8_t *block, int32_t *error, const char **detail);
+extern int32_t coffee_recover_sd(const esp_partition_t *partition, uint32_t capacity,
+                                 uint8_t *block, int32_t *error, const char **detail);
 
 const char *coffee_host_journal_path(const char *path, bool write) {
     (void)write;
@@ -110,7 +110,8 @@ static unsigned erases;
 static char good_path[80];
 static coffee_usb_ota_poc_record_t authority;
 void coffee_recovery_yield_image(void) { ++yields; }
-static bool select_main(void) {
+static bool select_main(const esp_partition_t *p) {
+    assert(p == &partition && !writing);
     if (lookup == 1) {
         ++selected;
         return true;
@@ -128,7 +129,7 @@ static const char *attempt(int code, int error) {
     int32_t actual = -1;
     const char *detail = NULL;
     yields = 0;
-    assert(coffee_recover_sd(scratch, &actual, &detail) == code);
+    assert(coffee_recover_sd(&partition, partition.size, scratch, &actual, &detail) == code);
     assert(actual == error && !writing && begins == ends + aborts);
     return detail;
 }

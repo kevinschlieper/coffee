@@ -62,13 +62,10 @@ pub(in crate::ota) mod io {
         safe fn coffee_recover_open(slot: u8) -> Option<Handle>;
         fn coffee_recover_close(file: Handle) -> bool;
         fn coffee_recover_read(file: Handle, bytes: *mut u8, size: u32) -> u32;
-        safe fn coffee_recover_erase(bytes: u32) -> bool;
-        fn coffee_recover_write(offset: u32, bytes: *const u8, size: u32) -> bool;
         safe fn coffee_recover_hash_start() -> bool;
         fn coffee_recover_hash_update(bytes: *const u8, size: u32) -> bool;
         fn coffee_recover_hash_end(digest: &mut [u8; 32]) -> bool;
         safe fn coffee_recover_hash_free();
-        safe fn coffee_recover_select() -> bool;
         safe fn coffee_recovery_yield_image();
     }
 
@@ -78,9 +75,9 @@ pub(in crate::ota) mod io {
         report: &mut crate::ota::report::Report,
         record: &mut Authority,
         scratch: &mut [u8; 16384],
-        capacity: u32,
+        main: &mut crate::ota::partition_adapter::Main,
     ) -> Outcome {
-        let mut recovery = Recovery::new(report, scratch, capacity, record.generation());
+        let mut recovery = Recovery::new(report, scratch, main, record.generation());
         recover::restore(&mut recovery, record)
     }
     #[cfg(not(target_arch = "xtensa"))]
@@ -89,29 +86,21 @@ pub(in crate::ota) mod io {
         record: &mut Authority,
         scratch: &mut [u8; 16384],
         capacity: u32,
+        partition: Handle,
     ) -> Outcome {
         slots(
             &mut crate::ota::report::Report::new(None),
             record,
             scratch,
-            capacity,
+            &mut unsafe { crate::ota::partition_adapter::Main::fixture(partition, capacity) },
         )
     }
 
     pub(in crate::ota::usb) fn clock() -> u64 {
         coffee_recover_clock()
     }
-    pub(in crate::ota::usb) fn select() -> bool {
-        coffee_recover_select()
-    }
     pub(in crate::ota::usb) fn size(slot: u8) -> u32 {
         coffee_recover_stat(slot)
-    }
-    pub(in crate::ota::usb) fn erase(bytes: u32) -> bool {
-        coffee_recover_erase(bytes)
-    }
-    pub(in crate::ota::usb) fn write(offset: u32, bytes: &[u8]) -> bool {
-        unsafe { coffee_recover_write(offset, bytes.as_ptr(), bytes.len() as u32) }
     }
     pub(in crate::ota::usb) fn yield_task() {
         coffee_recovery_yield_image()

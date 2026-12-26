@@ -17,9 +17,9 @@ void coffee_sd_failed(uint8_t slot, const coffee_ota_record_t *record, int32_t e
              slot, (unsigned long)record->generation, record->phase, (int)error);
 }
 
-int32_t coffee_sd_state(void) {
+int32_t coffee_sd_state(const esp_partition_t *partition) {
     esp_ota_img_states_t state;
-    if (esp_ota_get_state_partition(s_main_partition, &state) != ESP_OK)
+    if (esp_ota_get_state_partition(partition, &state) != ESP_OK)
         return COFFEE_OTA_SLOT_UNKNOWN;
     switch (state) {
         case ESP_OTA_IMG_NEW: return COFFEE_OTA_SLOT_NEW;
@@ -31,22 +31,24 @@ int32_t coffee_sd_state(void) {
     }
 }
 
-uint32_t coffee_sd_verified_size(void) {
+uint32_t coffee_sd_verified_size(const esp_partition_t *partition) {
     esp_partition_pos_t position = {
-        .offset = s_main_partition->address,
-        .size = s_main_partition->size,
+        .offset = partition->address,
+        .size = partition->size,
     };
     esp_image_metadata_t metadata = {};
     return esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &position, &metadata) == ESP_OK ?
         metadata.image_len : 0;
 }
 
-bool coffee_sd_read(uint32_t offset, uint8_t *out, uint32_t size) {
-    return esp_partition_read(s_main_partition, offset, out, size) == ESP_OK;
+bool coffee_sd_read(const esp_partition_t *partition, uint32_t offset,
+                     uint8_t *out, uint32_t size) {
+    return esp_partition_read(partition, offset, out, size) == ESP_OK;
 }
 
-bool coffee_sd_begin(uint32_t size, esp_ota_handle_t *handle) {
-    return esp_ota_begin(s_main_partition, size, handle) == ESP_OK;
+bool coffee_sd_begin(const esp_partition_t *partition, uint32_t size,
+                      esp_ota_handle_t *handle) {
+    return esp_ota_begin(partition, size, handle) == ESP_OK;
 }
 bool coffee_sd_write(esp_ota_handle_t handle, const uint8_t *bytes, uint32_t size) {
     return esp_ota_write(handle, bytes, size) == ESP_OK;

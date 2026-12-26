@@ -31,7 +31,6 @@ static uint8_t s_image[70000];
 static uint8_t s_flash[100000];
 static char s_slot_path[128];
 static esp_partition_t s_partition = {sizeof(s_flash)};
-static const esp_partition_t *s_main_partition = &s_partition;
 static uint8_t s_image_scratch[IMAGE_CHUNK_BYTES];
 static uint32_t selected;
 static bool reject_erase, reject_close, reject_selection;
@@ -99,7 +98,7 @@ extern "C" bool commit_counter(const char *key, uint64_t value) {
 
 static esp_err_t esp_partition_erase_range(const esp_partition_t *partition,
                                           size_t offset, size_t size) {
-    assert(partition == s_main_partition);
+    assert(partition == &s_partition);
     assert(offset == 0 && size % 4096U == 0 && size <= sizeof(s_flash));
     if (persists) assert(persists == 2 && durable.state == COFFEE_USB_OTA_POC_ROLLBACK);
     ++s_erase_calls;
@@ -113,7 +112,7 @@ static esp_err_t esp_partition_erase_range(const esp_partition_t *partition,
 static esp_err_t esp_partition_write(const esp_partition_t *partition,
                                      size_t offset, const void *data,
                                      size_t size) {
-    assert(partition == s_main_partition);
+    assert(partition == &s_partition);
     assert(offset + size <= sizeof(s_flash));
     ++s_write_calls;
     s_order.push_back('W');
@@ -175,7 +174,8 @@ extern "C" bool commit_authority(const coffee_usb_ota_poc_record_t *record) {
 #define KV_WRITER
 #define KV_PROFILE
 #include "usb_nvs_host.h"
-static bool select_main(void) {
+static bool select_main(const esp_partition_t *partition) {
+    assert(partition == &s_partition);
     ++selected;
     return !reject_selection;
 }
@@ -238,12 +238,17 @@ int main() {
     assert(coffee_usb_ota_poc_record_init(&good, size, identity.sha256, identity.release_id));
     good.generation = 9;
     coffee_usb_ota_poc_seal(&good);
-    auto copy = [&]() {
+    auto copy = [&](uint32_t capacity = sizeof(s_flash)) {
         auto boot = good;
-        const auto result = coffee_recover_slots(&boot, s_image_scratch, sizeof(s_flash));
+        const auto result = coffee_recover_slots(&boot, s_image_scratch, capacity, &s_partition);
         assert(!recovery_hash.active && !persists);
         return result == COFFEE_USB_OTA_POC_RECOVERY_REBOOT_RESTORED;
     };
+
+    // A file can fit even when the last sector to erase does not.
+    reset_witness();
+    assert(!copy(size) && !s_erase_calls && !s_write_calls && !selected);
+    assert(!s_profile_write_calls);
 
     reset_witness();
     assert(copy());
@@ -315,7 +320,7 @@ int main() {
     assert(coffee_usb_ota_poc_begin_upload(&ready, size, identity.sha256, alternate, false, &upload));
     assert(coffee_usb_ota_poc_finish_upload(&ready, &upload, size, identity.sha256, alternate));
     const auto generation = ready.generation;
-    assert(coffee_recover_slots(&ready, s_image_scratch, sizeof(s_flash))
+    assert(coffee_recover_slots(&ready, s_image_scratch, sizeof(s_flash), &s_partition)
            == COFFEE_USB_OTA_POC_RECOVERY_REBOOT_RESTORED);
     assert(persists == 2 && selected == 1 && s_erase_calls == 1);
     assert(durable.generation == generation + 2 && durable.state == COFFEE_USB_OTA_POC_ROLLBACK);

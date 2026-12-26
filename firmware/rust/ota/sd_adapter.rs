@@ -4,23 +4,12 @@ use super::{
     record::Record,
     sd::{self, Block, Workspace},
 };
-use core::{
-    ffi::CStr,
-    mem::{ManuallyDrop, MaybeUninit},
-};
+use core::{ffi::CStr, mem::MaybeUninit};
 
 unsafe extern "C" {
     safe fn coffee_sd_directory() -> bool;
     fn coffee_sd_loaded(record: &Record);
     fn coffee_sd_failed(slot: u8, record: &Record, code: i32);
-    safe fn coffee_sd_state() -> i32;
-    safe fn coffee_sd_verified_size() -> u32;
-    fn coffee_sd_read(offset: u32, bytes: *mut u8, len: u32) -> bool;
-    fn coffee_sd_begin(size: u32, handle: &mut u32) -> bool;
-    fn coffee_sd_write(handle: u32, bytes: *const u8, len: u32) -> bool;
-    fn coffee_sd_abort(handle: u32);
-    fn coffee_sd_end(handle: u32) -> bool;
-    safe fn coffee_recover_select() -> bool;
 }
 
 pub(super) fn directory() -> bool {
@@ -43,48 +32,6 @@ pub(super) fn failed(slot: u8, record: &Record, code: i32) {
         coffee_sd_failed(slot, record, code);
     }
 }
-pub(super) fn state() -> i32 {
-    coffee_sd_state()
-}
-pub(super) fn verified_size() -> u32 {
-    coffee_sd_verified_size()
-}
-pub(super) fn select() -> bool {
-    coffee_recover_select()
-}
-pub(super) fn read(offset: u32, remaining: u32, block: &mut Block) -> Option<&[u8]> {
-    let count = remaining.min(block.len() as u32);
-    let dst = block.as_mut_ptr().cast();
-    if count == 0 || !unsafe { coffee_sd_read(offset, dst, count) } {
-        return None;
-    }
-    Some(unsafe { core::slice::from_raw_parts(dst, count as usize) })
-}
-
-pub(super) struct Writer(u32);
-impl Writer {
-    pub(super) fn begin(size: u32) -> Option<Self> {
-        let mut handle = 0;
-        if !unsafe { coffee_sd_begin(size, &mut handle) } {
-            return None;
-        }
-        Some(Self(handle))
-    }
-    pub(super) fn write(&mut self, bytes: &[u8]) -> bool {
-        unsafe { coffee_sd_write(self.0, bytes.as_ptr(), bytes.len() as u32) }
-    }
-    pub(super) fn end(self) -> bool {
-        // esp_ota_end consumes the handle even on a validation error.
-        let writer = ManuallyDrop::new(self);
-        unsafe { coffee_sd_end(writer.0) }
-    }
-}
-impl Drop for Writer {
-    fn drop(&mut self) {
-        unsafe { coffee_sd_abort(self.0) }
-    }
-}
-
 // Exclusive entry from the single recovery main task. The static records,
 // path and hash workspaces stay out of the flash driver's call chain.
 #[cfg_attr(target_arch = "xtensa", unsafe(export_name = "coffee_recover_sd"))]
@@ -94,12 +41,15 @@ pub(super) fn execute(
     work: &mut Workspace,
     block: &mut Block,
     slots: &mut MaybeUninit<([Record; 2], Record)>,
+    main: &mut super::partition_adapter::Main,
 ) -> Result<sd::Receipt, &'static CStr> {
-    sd::run(report, work, block, slots)
+    sd::run(report, work, block, slots, main)
 }
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_recover_sd(
+    partition: core::ptr::NonNull<core::ffi::c_void>,
+    capacity: u32,
     block: &mut Block,
     error: &mut i32,
     detail: &mut *const core::ffi::c_char,
@@ -114,6 +64,7 @@ unsafe extern "C" fn coffee_recover_sd(
             &mut *work,
             block,
             &mut *records,
+            &mut super::partition_adapter::Main::fixture(partition, capacity),
         )
     };
     *error = 0;

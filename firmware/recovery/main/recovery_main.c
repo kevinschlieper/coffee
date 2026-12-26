@@ -34,7 +34,6 @@
 #define IMAGE_CHUNK_BYTES (16U * 1024U)
 
 static const char *TAG = "coffee_recovery";
-static const esp_partition_t *s_main_partition;
 
 void coffee_boot_save(nvs_handle_t handle, const char *phase, const char *error) {
     esp_err_t result = nvs_set_blob(handle, "phase", phase, strlen(phase) + 1);
@@ -64,8 +63,8 @@ void coffee_recovery_yield_image(void) { vTaskDelay(1); }
 
 #include "recovery_sd_io.inc.h"
 
-static bool select_main(void) {
-    return esp_ota_set_boot_partition(s_main_partition) == ESP_OK;
+static bool select_main(const esp_partition_t *partition) {
+    return esp_ota_set_boot_partition(partition) == ESP_OK;
 }
 
 static const char *usb_poc_slot_path(uint8_t slot) {
@@ -144,12 +143,14 @@ bool coffee_boot_confirm(void) {
     return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK;
 }
 
-uint32_t coffee_boot_layout(void) {
-    s_main_partition = esp_partition_find_first(
+const esp_partition_t *coffee_boot_layout(uint32_t *capacity) {
+    const esp_partition_t *main = esp_partition_find_first(
         ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
     const esp_partition_t *recovery = esp_partition_find_first(
         ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, NULL);
-    return s_main_partition && recovery ? s_main_partition->size : 0;
+    if (!main || !recovery) return NULL;
+    *capacity = main->size;
+    return main;
 }
 
 void coffee_boot_delay(uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }

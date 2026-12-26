@@ -16,7 +16,7 @@ enum Failure {
 }
 
 #[inline(always)]
-fn start(memory: &mut Memory, entry: u64) -> Result<(), Failure> {
+fn start(memory: &mut Memory, entry: u64, boot: io::Boot) -> Result<(), Failure> {
     use Failure::*;
     io::delay(500);
     memory.report.phase(c"usb-console-ready");
@@ -26,12 +26,11 @@ fn start(memory: &mut Memory, entry: u64) -> Result<(), Failure> {
         return Err(Halt(c"cannot confirm recovery app before writes"));
     }
     memory.report.phase(c"recovery-confirmed");
-    let size = io::layout();
-    if size == 0 || !correct {
-        return Err(Halt(
+    let mut main = super::partition_adapter::Main::find(boot)
+        .filter(|_| correct)
+        .ok_or(Halt(
             c"partition layout does not contain ota_0 and ota_1 recovery apps",
-        ));
-    }
+        ))?;
     let mut mount = 0;
     board_adapter::prepare(&mut mount, &mut memory.report).map_err(Halt)?;
     match nvs::load(&mut memory.authority) {
@@ -45,7 +44,7 @@ fn start(memory: &mut Memory, entry: u64) -> Result<(), Failure> {
                 &mut memory.report,
                 &mut memory.authority,
                 memory.block.initialized(),
-                size,
+                &mut main,
             ) {
                 Outcome::Error => {
                     return Err(Halt(c"USB POC recovery failed; recovery remains selected"));
@@ -61,6 +60,7 @@ fn start(memory: &mut Memory, entry: u64) -> Result<(), Failure> {
                 &mut memory.work,
                 &mut memory.block.0,
                 &mut memory.slots,
+                &mut main,
             )
             .map_err(Halt)?;
             match receipt.code {
@@ -80,7 +80,7 @@ fn start(memory: &mut Memory, entry: u64) -> Result<(), Failure> {
 }
 
 #[inline(always)]
-pub(super) fn run(memory: &mut Memory) {
+pub(super) fn run(memory: &mut Memory, boot: io::Boot) {
     let entry = io::clock();
     memory.report.startup();
     if !io::console() {
@@ -89,7 +89,7 @@ pub(super) fn run(memory: &mut Memory) {
             .failure(c"USB Serial/JTAG driver initialization failed");
         return;
     }
-    match start(memory, entry) {
+    match start(memory, entry, boot) {
         Ok(()) => {
             io::delay(100);
             io::restart();

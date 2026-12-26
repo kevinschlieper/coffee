@@ -8,6 +8,9 @@ use super::{
 };
 use core::mem::MaybeUninit;
 
+// Only app_main can issue the one permission to look up main flash.
+pub(super) struct Boot(());
+
 pub(super) struct Buffer(pub(super) Block);
 impl Buffer {
     pub(super) fn initialized(&mut self) -> &mut [u8; 16384] {
@@ -28,7 +31,6 @@ unsafe extern "C" {
     safe fn coffee_boot_delay(ms: u32);
     fn coffee_boot_running(correct: &mut bool) -> i32;
     safe fn coffee_boot_confirm() -> bool;
-    safe fn coffee_boot_layout() -> u32;
     fn coffee_boot_loaded(record: &Authority);
     safe fn coffee_recover_clock() -> u64;
     safe fn coffee_boot_flush(ms: u32);
@@ -55,9 +57,6 @@ pub(super) fn running() -> Option<(bool, bool)> {
 pub(super) fn confirm() -> bool {
     coffee_boot_confirm()
 }
-pub(super) fn layout() -> u32 {
-    coffee_boot_layout()
-}
 pub(super) fn loaded(r: &Authority) {
     unsafe { coffee_boot_loaded(r) }
 }
@@ -78,5 +77,5 @@ unsafe extern "C" fn coffee_recovery_run() {
         slots: MaybeUninit::uninit(),
     };
     let memory = &raw mut MEMORY;
-    recovery::run(unsafe { &mut *memory });
+    recovery::run(unsafe { &mut *memory }, Boot(()));
 }

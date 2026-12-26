@@ -20,13 +20,16 @@ uint32_t coffee_recover_read(FILE *file, uint8_t *out, uint32_t count) {
 }
 bool coffee_recover_close(FILE *file) { return fclose(file) == 0; }
 
-bool coffee_recover_erase(uint32_t count) {
-    return esp_partition_erase_range(s_main_partition, 0, count) == ESP_OK;
+bool coffee_recover_erase(const esp_partition_t *partition, uint32_t count) {
+    return esp_partition_erase_range(partition, 0, count) == ESP_OK;
 }
-bool coffee_recover_write(uint32_t offset, const uint8_t *bytes, uint32_t count) {
-    return esp_partition_write(s_main_partition, offset, bytes, count) == ESP_OK;
+bool coffee_recover_write(const esp_partition_t *partition, uint32_t offset,
+                          const uint8_t *bytes, uint32_t count) {
+    return esp_partition_write(partition, offset, bytes, count) == ESP_OK;
 }
-bool coffee_recover_select(void) { return select_main(); }
+bool coffee_recover_select(const esp_partition_t *partition) {
+    return select_main(partition);
+}
 
 bool coffee_recover_hash_start(void) {
     mbedtls_sha256_init(&recovery_hash);

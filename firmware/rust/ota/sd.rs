@@ -27,6 +27,7 @@ impl Workspace {
     };
 }
 struct Recovery<'a> {
+    main: &'a mut super::partition_adapter::Main,
     report: &'a mut super::report::Report,
     readback: &'a mut Record,
     space: &'a mut Workspace,
@@ -108,7 +109,7 @@ impl Recovery<'_> {
         let Some(mut file) = img.path(&mut self.space.path, r).open() else {
             return false;
         };
-        let Some(mut writer) = io::Writer::begin(size) else {
+        let Some(mut writer) = self.main.begin(size) else {
             return false;
         };
         let mut offset = 0;
@@ -147,7 +148,7 @@ impl Recovery<'_> {
     fn verify(&mut self, img: Image, r: &Record) -> bool {
         img.phase(self.report, c"verify-candidate-main", c"verify-backup-main");
         let (size, digest, id) = img.info(r);
-        if io::verified_size() != size {
+        if self.main.verified_size() != size {
             return false;
         }
         let Some(mut hash) = self.space.checks.contexts[0].start() else {
@@ -155,7 +156,7 @@ impl Recovery<'_> {
         };
         let mut offset = 0;
         while offset < size {
-            let Some(bytes) = io::read(offset, size - offset, self.block) else {
+            let Some(bytes) = self.main.read(offset, size - offset, self.block) else {
                 return false;
             };
             if !hash.update(bytes) {
@@ -165,7 +166,7 @@ impl Recovery<'_> {
             progress(offset);
         }
         hash.finish().is_some_and(|got| &hex(&got) == digest)
-            && release(&mut self.space.checks.scanner, self.block, size).matches(id)
+            && release(&mut self.space.checks.scanner, self.block, size, self.main).matches(id)
     }
 
     fn perform(&mut self, step: Step, r: &Record) -> bool {
@@ -177,7 +178,7 @@ impl Recovery<'_> {
             Step::WriteBackup => self.copy(Backup, r),
             Step::VerifyCandidate => self.verify(Candidate, r),
             Step::VerifyBackup => self.verify(Backup, r),
-            Step::SelectSlot => io::select(),
+            Step::SelectSlot => self.main.select(),
             _ if step.journal() => {
                 self.report.phase(c"persist-journal");
                 if let Err((slot, code)) = self.active.commit(r, self.readback) {
@@ -192,11 +193,16 @@ impl Recovery<'_> {
 }
 
 #[inline(never)]
-fn release<'a>(scanner: &'a mut Scanner, block: &mut Block, size: u32) -> &'a Scanner {
+fn release<'a>(
+    scanner: &'a mut Scanner,
+    block: &mut Block,
+    size: u32,
+    main: &super::partition_adapter::Main,
+) -> &'a Scanner {
     let mut offset = 0;
     *scanner = Scanner::EMPTY;
     while offset < size {
-        let Some(bytes) = io::read(offset, size - offset, block) else {
+        let Some(bytes) = main.read(offset, size - offset, block) else {
             break;
         };
         offset += bytes.len() as u32;
@@ -218,6 +224,7 @@ pub(super) fn run(
     space: &mut Workspace,
     block: &mut Block,
     slots: &mut MaybeUninit<([Record; 2], Record)>,
+    main: &mut super::partition_adapter::Main,
 ) -> Result<Receipt, &'static CStr> {
     if !io::directory() {
         return Err(c"cannot create SD transaction directory");
@@ -236,9 +243,9 @@ pub(super) fn run(
     };
     report.phase(c"journal-loaded");
     io::loaded(current);
-    let slot = io::state();
+    let slot = main.state();
     report.phase(c"main-inspection");
-    let id = release(&mut space.checks.scanner, block, io::verified_size());
+    let id = release(&mut space.checks.scanner, block, main.verified_size(), main);
     report.phase(c"main-inspected");
     report.phase(c"transaction-step");
     let plan = recover(
@@ -248,6 +255,7 @@ pub(super) fn run(
         id.matches(&current.previous),
     );
     let mut recovery = Recovery {
+        main,
         report,
         readback,
         space,

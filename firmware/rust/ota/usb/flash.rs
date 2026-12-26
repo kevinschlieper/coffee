@@ -12,7 +12,7 @@ const _: () = {
 pub(super) struct Recovery<'a> {
     report: &'a mut crate::ota::report::Report,
     block: &'a mut [u8; 16384],
-    capacity: u32,
+    main: &'a mut crate::ota::partition_adapter::Main,
     generation: u32,
 }
 
@@ -20,13 +20,13 @@ impl<'a> Recovery<'a> {
     pub(super) fn new(
         report: &'a mut crate::ota::report::Report,
         block: &'a mut [u8; 16384],
-        capacity: u32,
+        main: &'a mut crate::ota::partition_adapter::Main,
         generation: u32,
     ) -> Self {
         Self {
             report,
             block,
-            capacity,
+            main,
             generation,
         }
     }
@@ -36,12 +36,12 @@ impl<'a> Recovery<'a> {
         &mut self,
         file: &mut io::File,
         image: &Slot,
+        erase: u32,
         report: &mut RecoveryProfile,
     ) -> bool {
         let size = u32::from_le_bytes(image.size);
-        let erase = (size + 4095) & !4095;
         let start = io::clock();
-        let erased = erase <= self.capacity && io::erase(erase);
+        let erased = self.main.erase(erase);
         report.erase_us = io::clock().wrapping_sub(start);
         if !erased {
             return false;
@@ -79,7 +79,7 @@ impl<'a> Recovery<'a> {
                 return false;
             };
             let start = io::clock();
-            let written = io::write(offset, chunk);
+            let written = self.main.write(offset, chunk);
             report.flash_write_us += io::clock().wrapping_sub(start);
             if !written {
                 return false;
@@ -110,7 +110,10 @@ impl Storage for Recovery<'_> {
     #[inline(never)]
     fn copy(&mut self, slot: u8, image: &Slot) -> bool {
         let size = u32::from_le_bytes(image.size);
-        if size == 0 || size > self.capacity || io::size(slot) != size {
+        // The authorized slot is bounded by MAX_IMAGE. Admit the entire
+        // sector range before opening the source or starting a copy report.
+        let erase = (size + 4095) & !4095;
+        if size == 0 || erase > self.main.capacity() || io::size(slot) != size {
             return false;
         }
         let Some(mut file) = io::File::open(slot) else {
@@ -130,7 +133,7 @@ impl Storage for Recovery<'_> {
             valid: 1,
             ..RecoveryProfile::EMPTY
         };
-        let verified = self.transfer(&mut file, image, &mut report);
+        let verified = self.transfer(&mut file, image, erase, &mut report);
         let closed = file.close();
         report.copy_total_us = io::clock().wrapping_sub(start);
         super::nvs::measure(c"rec_copy_us", report.copy_total_us);
@@ -144,7 +147,7 @@ impl Storage for Recovery<'_> {
 
     fn select(&mut self) -> bool {
         let start = io::clock();
-        let selected = io::select();
+        let selected = self.main.select();
         super::nvs::measure(c"rec_select_us", io::clock().wrapping_sub(start));
         selected
     }
