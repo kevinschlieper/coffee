@@ -53,8 +53,8 @@ FUNCTION_MATCHERS = {
     "storage_cycle": lambda name: name == io.CYCLE,
     "initialize_storage": lambda name: name == io.WORKSPACE + "mount",
     **{key: (lambda name, key=key: name == key) for key in io.SD_ADAPTERS},
-    "coffee_update_mount": lambda name: name == "coffee_update_mount",
-    "coffee_receive_execute": lambda name: name == "coffee_receive_execute",
+    "coffee::ota::usb::authority::mount": lambda name: name == "coffee::ota::usb::authority::mount",
+    "coffee::ota::update_adapter::slot::execute": lambda name: name == "coffee::ota::update_adapter::slot::execute",
     **{key: (lambda name, key=key: name == key) for key in sorted(rust_stack.SLOT_DRIVERS)},
     "coffee::ota::usb::nvs::persist": lambda name:
         name == "coffee::ota::usb::nvs::persist",
@@ -121,10 +121,10 @@ COMPILED_FRAME_BUDGETS = {
     "coffee_storage_task": 224,
     "storage_cycle": 256,
     "initialize_storage": 384,
-    "coffee_update_mount": 512,
+    "coffee::ota::usb::authority::mount": 512,
     "coffee_sd_mount": 384,
     "coffee_db_start": 512,
-    "coffee_receive_execute": 512,
+    "coffee::ota::update_adapter::slot::execute": 512,
     **dict.fromkeys(sorted(rust_stack.SLOT_DRIVERS), 256),
     "coffee::ota::usb::nvs::persist": 256,
     "mbedtls_sha256_update": 256,
@@ -178,12 +178,12 @@ CALL_EDGES = (
     ("storage_cycle", "initialize_storage"),
     ("storage_cycle", "coffee_db_start"),
     ("storage_cycle", "storage_capture"),
-    ("storage_cycle", "coffee_receive_execute"),
+    ("storage_cycle", "coffee::ota::update_adapter::slot::execute"),
     ("storage_cycle", "storage_shot_service"),
     ("storage_cycle", "storage_task_log_batch"),
     ("storage_cycle", "resource_drain"),
     ("initialize_storage", "coffee_db_start"),
-    ("initialize_storage", "coffee_update_mount"),
+    ("initialize_storage", "coffee::ota::usb::authority::mount"),
     ("initialize_storage", "refresh_catalog"),
     ("initialize_storage", "status_error"),
     ("storage_capture", "refresh_catalog"),
@@ -223,7 +223,7 @@ CALL_EDGES = (
     ("journal_read", "ota_record_valid"),
     ("journal_select", "ota_record_valid"),
     ("ota_record_valid", "ota_record_crc32"),
-    ("coffee_receive_execute", "coffee_queue_take"),
+    ("coffee::ota::update_adapter::slot::execute", "coffee_queue_take"),
 ) + tuple(zip(THERMAL_FIT_SELECT_PATH, THERMAL_FIT_SELECT_PATH[1:]))
 
 SHOT_STORE_SQL_PREPARE_PATH = (
@@ -358,7 +358,7 @@ def _resource_history_guarded_depth(frame_sizes, steady_outer_depth,
 def _update_storage_depths(outer_depth, frames, io_allowance=FILE_CAP):
     """Charge the full Rust prefix, including the candidate re-read on reuse."""
     adapter = max(frames[key] for key in rust_stack.SLOT_DRIVERS)
-    return {"update worker": outer_depth + frames["coffee_receive_execute"] +
+    return {"update worker": outer_depth + frames["coffee::ota::update_adapter::slot::execute"] +
             adapter + io_allowance}
 
 
@@ -367,7 +367,7 @@ def _usb_ota_poc_nvs_initialization_depths(task_frame, retry_outer_depth,
                                           nvs_allowance=FILE_CAP):
     """Bound the short NVS cache load separately from later SQLite startup."""
     initializer = sum(frames[name] for name in (
-        "initialize_storage", "coffee_update_mount"))
+        "initialize_storage", "coffee::ota::usb::authority::mount"))
     return {
         "POC NVS cold startup": task_frame + initializer + nvs_allowance,
         "POC NVS mount retry": retry_outer_depth + initializer + nvs_allowance,
@@ -631,7 +631,7 @@ def _statement_prefixes(rust):
     return result
 
 
-def _io_guard(rust, entry="coffee_receive_execute"):
+def _io_guard(rust, entry="coffee::ota::update_adapter::slot::execute"):
     """Charge the full I/O ceiling at each first driver call from Rust.
 
     Follow the final storage task graph so intermediate Rust and C frames
@@ -679,7 +679,7 @@ def verify_storage_depths(rust, read_entry):
               "coffee_db_apply", "coffee_db_fit_begin", "coffee_db_fit_next",
               "storage_shot_query", "coffee_db_query",
               "initialize_storage", "coffee_db_start",
-              "coffee_update_mount", "coffee_receive_execute",
+              "coffee::ota::usb::authority::mount", "coffee::ota::update_adapter::slot::execute",
               "storage_capture", "storage_task_log_batch", "refresh_catalog",
               *RESOURCE_HISTORY_CATALOG_PATH, *rust_stack.SLOT_DRIVERS}
     owners.update(name for path in RESOURCE_HISTORY_APPEND_PATHS for name in path)
@@ -701,7 +701,7 @@ def verify_storage_depths(rust, read_entry):
            for name in path if name.startswith("sqlite3")}
     for name in {*SQL_EXECUTE, *THERMAL_FIT_SELECT_PATH, *sql, "sqlite3_step"}:
         frames[name] = read_entry(name, FUNCTION_MATCHERS[name])
-    for name in ("coffee_receive_execute", "coffee_update_mount",
+    for name in ("coffee::ota::update_adapter::slot::execute", "coffee::ota::usb::authority::mount",
                  "coffee_db_apply", "coffee_storage_take", "coffee_db_fit_begin",
                  *DEBUG_QUERIES, *HISTORY_QUERIES):
         frames[name] = max(rust["entry_peaks_bytes"][name],
@@ -725,9 +725,9 @@ def verify_storage_depths(rust, read_entry):
         "catalog": max(_log_guard(rust), cycle + frames["refresh_catalog"] + max(
             frames["initialize_storage"], frames["storage_capture"], frames["storage_task_log_batch"])),
         "NVS setup": max(_usb_ota_poc_nvs_initialization_depths(entry, cycle, frames).values()),
-        "journal": max(_io_guard(rust, "coffee_update_mount"),
+        "journal": max(_io_guard(rust, "coffee::ota::usb::authority::mount"),
                        cycle + frames["initialize_storage"] + _journal_guarded_depth((
-                           frames["coffee_update_mount"],
+                           frames["coffee::ota::usb::authority::mount"],
                            max(frames[name] for name in rust_stack.JOURNAL_READ)))),
         "update worker": max(_io_guard(rust), _update_storage_depths(cycle, frames)["update worker"]),
     })
@@ -788,7 +788,7 @@ def verify_storage(rust):
         raise ValueError("missing selected storage paths")
     if depths["update worker"] + owner < _io_guard(rust):
         raise ValueError("missing update driver prefix")
-    if depths["journal"] + owner < _io_guard(rust, "coffee_update_mount"):
+    if depths["journal"] + owner < _io_guard(rust, "coffee::ota::usb::authority::mount"):
         raise ValueError("missing update mount prefix")
     for name, native in depths.items():
         depth = owner + native
@@ -855,7 +855,7 @@ def _check_elf(elf, toolchain_dir, rust=None):
 
     journal_path_frames = tuple(
         frame_sizes[key] for key in (
-            "coffee_update_mount", "journal_load", "journal_read", "journal_select",
+            "coffee::ota::usb::authority::mount", "journal_load", "journal_read", "journal_select",
             "ota_record_valid", "ota_record_crc32"))
 
     prefixes = _statement_prefixes(rust)
@@ -866,7 +866,7 @@ def _check_elf(elf, toolchain_dir, rust=None):
     tasks._verify_storage_allocations(objdump, elf, all_symbols)
     # Charge all live Rust frames at the deepest platform transition,
     # including network setup, join, and release of the final block.
-    for name in ("coffee_receive_execute", "coffee_update_mount",
+    for name in ("coffee::ota::update_adapter::slot::execute", "coffee::ota::usb::authority::mount",
                  "coffee_storage_take", "coffee_db_fit_begin"):
         frame_sizes[name] = max(rust["entry_peaks_bytes"][name],
                                 rust["retained_at_callback_bytes"][name])
@@ -915,10 +915,10 @@ def _check_elf(elf, toolchain_dir, rust=None):
     journal_decode_depth = max(journal_decode_depth,
         frame_sizes["journal_read"] + roots["coffee::ota::record::valid"],
         rust["functions"][hex(symbols["journal_select"][0])]["peak_bytes"])
-    if frame_sizes["journal_load"] + journal_decode_depth > roots["coffee_update_mount"]:
+    if frame_sizes["journal_load"] + journal_decode_depth > roots["coffee::ota::usb::authority::mount"]:
         raise ValueError("journal validation exceeds the linked mount prefix")
     journal_io = _journal_guarded_depth((
-        frame_sizes["coffee_update_mount"],
+        frame_sizes["coffee::ota::usb::authority::mount"],
         max(frame_sizes[name] for name in rust_stack.JOURNAL_READ)))
     mount_journal_depth = (max(steady_outer_depth, frame_sizes["coffee_storage_task"])
                            + initializer_frame_depth + journal_io)
@@ -932,7 +932,7 @@ def _check_elf(elf, toolchain_dir, rust=None):
         catalog_owner_depth = max(catalog_owner_depth, _log_guard(rust))
         resource_history_owner_depth = max(resource_history_owner_depth,
                                            _io_guard(rust, io.RESOURCE + "drain"))
-        mount_journal_depth = max(mount_journal_depth, _io_guard(rust, "coffee_update_mount"))
+        mount_journal_depth = max(mount_journal_depth, _io_guard(rust, "coffee::ota::usb::authority::mount"))
         update_depths["update worker"] = max(update_depths["update worker"], _io_guard(rust))
     known_depth = max(startup_depth, staging_prepare_depth,
                       retry_mount_depth, retry_store_depth,

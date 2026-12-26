@@ -177,7 +177,8 @@ pub(super) fn health(
 // and diagnostic snapshot together before the first workspace status read.
 // An I/O error or corrupt authority must never select an older SD journal.
 #[cfg(any(feature = "update-host", target_arch = "xtensa"))]
-pub(in crate::ota) fn mount(
+#[inline(never)]
+pub(crate) fn mount(
     scratch: &mut crate::ota::update_adapter::slot::Scratch,
 ) -> super::worker::Result {
     use crate::ota::update_adapter::slot as io;

@@ -314,7 +314,7 @@ RECOVERY_ROOTS = OTA_COMMON | RECOVERY_CALLERS.keys()
 ROOTS = OTA_COMMON | {
     *START_JOURNAL,
     "coffee_clock_sync_status", "coffee_clock_next", "coffee_clock_synchronized",
-    *PRODUCERS, "coffee_receive_execute", "coffee_update_mount",
+    *PRODUCERS, "coffee::ota::update_adapter::slot::execute", "coffee::ota::usb::authority::mount",
     "coffee_usb_drain_start", "coffee_usb_drain_read",
     "coffee_data_plane_ota_status",
     "coffee_data_plane_usb_ota_poc_status", "coffee_data_plane_usb_ota_poc_diagnostics",

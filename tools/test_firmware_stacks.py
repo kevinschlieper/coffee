@@ -1111,7 +1111,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                         rust["platform"]["roots"]["coffee_telemetry_task"]["prefix_bytes"] = 16
                     elif change in ("detached_recorder", "detached_receiver"):
                         graph = rust["platform"]["functions"]
-                        name = ("coffee_receive_execute" if change == "detached_receiver"
+                        name = ("coffee::ota::update_adapter::slot::execute" if change == "detached_receiver"
                                 else "<coffee::recorder::telemetry::State>::sample_thermal")
                         address = next(a for a, n in graph.items() if n["name"] == name)
                         for caller in graph.values():

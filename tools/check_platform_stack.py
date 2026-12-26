@@ -831,7 +831,7 @@ def verify(rust):
                 "coffee::recorder::queue_adapter::history", io.HEALTH + "database",
                 "coffee::storage::failures::database", "coffee_sqlite_vfs_copy_last_error",
                 "coffee_storage_read", "coffee::wake::ui",
-                "coffee_receive_execute", "coffee_update_mount",
+                "coffee::ota::update_adapter::slot::execute", "coffee::ota::usb::authority::mount",
                 "<coffee::ota::media::Active>::commit",
                 "coffee::ota::media::load", "coffee_rtc_context_read", "coffee_rtc_context_commit",
                 "coffee_slot_select_recovery",
@@ -909,7 +909,7 @@ def verify(rust):
     volume = reachable([mount])
     media = {graph[pc]["name"] for pc in volume}
     required = io.SD_ADAPTERS | {io.HEALTH + "error", io.REFRESH, io.LOG_WRITER + "open_current",
-        "coffee_file_remove", "coffee_file_exists", "coffee_db_start", "coffee_update_mount",
+        "coffee_file_remove", "coffee_file_exists", "coffee_db_start", "coffee::ota::usb::authority::mount",
         "esp_vfs_fat_info", "spi_bus_initialize", "esp_vfs_fat_sdspi_mount"}
     if missing := required - media:
         raise ValueError(f"unverified mount operations: {sorted(missing)}")
@@ -935,7 +935,7 @@ def verify(rust):
         raise ValueError(f"unverified query operations: {sorted(missing)}")
     # Check cold startup and every remount independently of activation.
     # A missing SD read must fail even if another task can still read it.
-    mounted = reachable(pc for pc in callbacks if graph[pc]["name"] == "coffee_update_mount")
+    mounted = reachable(pc for pc in callbacks if graph[pc]["name"] == "coffee::ota::usb::authority::mount")
     effects_at_mount = {graph.get(t, rust["functions"].get(t, {})).get("name")
                         for pc in mounted for t in graph[pc]["callees"]}
     required = {"coffee::ota::usb::nvs::load", "coffee::ota::usb::nvs::diagnostics",
@@ -949,7 +949,7 @@ def verify(rust):
         raise ValueError("update mount holds journal or NVS frames over storage writes")
     # Check every storage-worker driver from its production caller, even
     # when the remaining journal code also uses the same IDF operation.
-    workers = [pc for pc in callbacks if graph[pc]["name"] == "coffee_receive_execute"]
+    workers = [pc for pc in callbacks if graph[pc]["name"] == "coffee::ota::update_adapter::slot::execute"]
     if len(workers) != 1:
         raise ValueError("unverified USB storage worker")
     # Require the production consumer in the Rust storage cycle. The

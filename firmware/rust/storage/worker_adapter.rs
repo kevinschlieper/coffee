@@ -49,13 +49,13 @@ pub(crate) unsafe fn bind_json(
 }
 
 pub(super) struct Workspace {
-    update: Context,
+    update: *mut crate::ota::Consumer,
     db: Handle,
     retry: *mut u64,
     query: Context,
     json: Context,
     buffer: Context,
-    writer: Context,
+    writer: *mut super::logs::Writer,
 }
 
 const LOSS_OFFSET: usize = size_of::<ShotEvent>().next_multiple_of(align_of::<ShotLoss>());
@@ -91,8 +91,8 @@ impl Workspace {
     pub(super) fn finish(self) {
         // The replay models shutdown only after the final storage turn.
         unsafe {
-            self.update.cast::<crate::ota::Consumer>().drop_in_place();
-            self.writer.cast::<super::logs::Writer>().drop_in_place();
+            self.update.drop_in_place();
+            self.writer.drop_in_place();
         }
     }
     pub(super) fn ready(&self) -> bool {
@@ -122,14 +122,9 @@ impl Workspace {
 
     #[inline(always)]
     pub(super) fn restore_update(&mut self) -> Result<(), &'static CStr> {
-        // SAFETY: scratch is aligned and exclusive. The update owner
-        // returns a static diagnostic, never a pointer into scratch.
-        let error = unsafe { crate::ota::coffee_update_mount(self.buffer.cast()) };
-        if error.is_null() {
-            Ok(())
-        } else {
-            Err(unsafe { CStr::from_ptr(error) })
-        }
+        // SAFETY: this turn exclusively borrows the aligned scratch slot.
+        // The OTA owner initializes each view before it reads that view.
+        crate::ota::mount(unsafe { &mut *self.buffer.cast() })
     }
     #[inline(always)]
     pub(super) fn capture(&mut self, mounted: bool) -> bool {
@@ -142,18 +137,18 @@ impl Workspace {
     pub(super) fn logs(&mut self) -> (&mut super::logs::Writer, &mut super::log_adapter::Arena) {
         // The task initializes the persistent slot before mounting. Neither
         // view escapes this turn or overlaps a borrowed query or activation.
-        unsafe { (&mut *self.writer.cast(), &mut *self.buffer.cast()) }
+        unsafe { (&mut *self.writer, &mut *self.buffer.cast()) }
     }
     #[inline(always)]
     pub(super) fn ota(&mut self, mounted: bool) -> bool {
         // The task initialized both persistent owners before mounting.
         // Scratch occupies a third aligned slot and is borrowed for one turn.
         unsafe {
-            crate::ota::coffee_receive_execute(
-                &mut *self.update.cast(),
+            crate::ota::execute(
+                &mut *self.update,
                 mounted,
                 &mut *self.buffer.cast(),
-                &mut *self.writer.cast(),
+                &mut *self.writer,
             )
         }
     }
@@ -253,10 +248,8 @@ unsafe extern "C" fn coffee_storage_task(_unused: Context) {
     super::ports_adapter::publish();
     let io = unsafe { Workspace::take(context) };
     unsafe {
-        crate::ota::Consumer::init(io.update.cast());
-        io.writer
-            .cast::<super::logs::Writer>()
-            .write(super::logs::Writer::EMPTY)
+        crate::ota::Consumer::init(io.update);
+        io.writer.write(super::logs::Writer::EMPTY)
     };
     let mut storage = Storage::start(io);
     loop {

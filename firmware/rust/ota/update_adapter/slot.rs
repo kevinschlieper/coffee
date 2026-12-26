@@ -14,7 +14,7 @@ use crate::ota::{
 };
 use crate::snapshots::UpdateRequest as Request;
 use core::{
-    ffi::{CStr, c_char, c_void},
+    ffi::{CStr, c_void},
     mem::MaybeUninit,
     ptr::{self, NonNull},
 };
@@ -275,8 +275,7 @@ impl Consumer {
 
 // Keep a separate linked stack boundary for the complete update operation.
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(crate) fn coffee_receive_execute(
+pub(crate) fn execute(
     owner: &mut Consumer,
     mounted: bool,
     scratch: &mut Scratch,
@@ -307,7 +306,7 @@ extern "C" fn coffee_test_update_turn(
     mounted: bool,
     scratch: &mut Scratch,
 ) -> bool {
-    coffee_receive_execute(owner, mounted, scratch, &mut Log)
+    execute(owner, mounted, scratch, &mut Log)
 }
 
 pub(in crate::ota) use crate::ota::{Boot, main_image::ImageState};
@@ -402,12 +401,9 @@ pub(in crate::ota) fn health() -> u64 {
 pub(in crate::ota) fn save_health(elapsed: u64) {
     nvs::measure(c"main_health_us", elapsed);
 }
-// The storage task lends its aligned I/O buffer synchronously. Each
-// union member is initialized before reading the active view.
-#[inline(never)]
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn coffee_update_mount(buffer: *mut u8) -> *const c_char {
-    let scratch = unsafe { &mut *buffer.cast::<Scratch>() };
+extern "C" fn coffee_update_mount(scratch: &mut Scratch) -> *const core::ffi::c_char {
     crate::ota::usb::authority::mount(scratch)
         .err()
         .map_or(ptr::null(), CStr::as_ptr)
