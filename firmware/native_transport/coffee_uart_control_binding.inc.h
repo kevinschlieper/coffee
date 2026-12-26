@@ -197,17 +197,15 @@ static mp_obj_t coffee_uart_control_publish(size_t n_args,
     mp_get_buffer_raise(payload_object, &payload, MP_BUFFER_READ);
     coffee_control_plan_t *plan =
         coffee_uart_binding_scratch_alloc(sizeof(*plan));
-    if (!coffee_control_decode_plan(payload.buf, payload.len, plan)) {
-        heap_caps_free(plan);
-        mp_raise_ValueError(MP_ERROR_TEXT("invalid bounded control plan"));
-    }
     uint8_t fingerprint[32];
-    const coffee_uart_control_native_error_t fingerprint_error =
-        coffee_uart_control_publish_fingerprint(expected_generation,
-            payload.buf, payload.len, fingerprint);
-    if (fingerprint_error != COFFEE_UART_CONTROL_NATIVE_OK) {
+    const coffee_uart_control_native_error_t prepared =
+        coffee_uart_control_prepare_plan(expected_generation, payload.buf,
+            payload.len, plan, fingerprint);
+    if (prepared != COFFEE_UART_CONTROL_NATIVE_OK) {
         heap_caps_free(plan);
-        control_raise_native_error(fingerprint_error);
+        if (prepared == COFFEE_UART_CONTROL_NATIVE_REQUEST)
+            mp_raise_ValueError(MP_ERROR_TEXT("invalid bounded control plan"));
+        control_raise_native_error(prepared);
     }
     coffee_control_request_receipt_t receipt = {0};
     binding_leave_vm();
@@ -239,17 +237,15 @@ static mp_obj_t coffee_uart_control_service(size_t n_args,
     mp_get_buffer_raise(payload_object, &payload, MP_BUFFER_READ);
     coffee_control_service_request_t *request =
         coffee_uart_binding_scratch_alloc(sizeof(*request));
-    if (!coffee_control_decode_service_request(payload.buf, payload.len,
-                                                request)) {
-        heap_caps_free(request);
-        mp_raise_ValueError(MP_ERROR_TEXT("invalid bounded service request"));
-    }
-    // Finish reading VM bytes under the GIL. The command can then wait
-    // for other owners using only the decoded request and its digest.
     uint8_t fingerprint[32];
-    if (!coffee_uart_control_service_fingerprint(payload.buf, payload.len, fingerprint)) {
+    const coffee_uart_control_native_error_t prepared =
+        coffee_uart_control_prepare_service(payload.buf,
+            payload.len, request, fingerprint);
+    if (prepared != COFFEE_UART_CONTROL_NATIVE_OK) {
         heap_caps_free(request);
-        control_raise_native_error(COFFEE_UART_CONTROL_NATIVE_DIGEST);
+        if (prepared == COFFEE_UART_CONTROL_NATIVE_REQUEST)
+            mp_raise_ValueError(MP_ERROR_TEXT("invalid bounded service request"));
+        control_raise_native_error(prepared);
     }
     coffee_control_request_receipt_t receipt = {0};
     binding_leave_vm();

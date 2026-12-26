@@ -106,8 +106,8 @@ _CONTROL_WRITE = _CONTROL_NOW | {"coffee_uart_lock_state", "coffee_control_wait_
 _CONTROL_HASH = {"coffee_control_hash"}
 _CONTROL_WAKE = {"coffee_pump_notify"}
 CONTROL = {
-    "coffee_uart_control_publish_fingerprint": _CONTROL_HASH,
-    "coffee_uart_control_service_fingerprint": _CONTROL_HASH,
+    "coffee_uart_control_prepare_plan": _CONTROL_HASH,
+    "coffee_uart_control_prepare_service": _CONTROL_HASH,
     "coffee_uart_control_open_native": _CONTROL_NOW | _CONTROL_WAKE | {
         "coffee_uart_lock_state"},
     "coffee_uart_control_publish_native": _CONTROL_WRITE | {"coffee_control_transmit", "coffee_uart_ticks"},

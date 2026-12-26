@@ -737,8 +737,10 @@ static int mbedtls_sha256_update(mbedtls_sha256_context *ctx,
     }
     return 0;
 }
+static bool fail_finish;
 static int mbedtls_sha256_finish(mbedtls_sha256_context *ctx,
                                  unsigned char output[32]) {
+    if (fail_finish) return -1;
     std::memcpy(output, ctx->state, 32);
     return 0;
 }
@@ -768,7 +770,39 @@ extern "C" uint64_t coffee_brew_tick(void) { return 9000; }
 extern "C" {
 ''' + ports + digest + r'''
 }
+static void prepare_commands() {
+    uint8_t bytes[] = {'C','C','P','1',0,0};
+    uint8_t service[] = {'C','S','G','1',3,0x34,0x12,0,0};
+    // As in the VM binding, the receiving slots have no initial contents.
+    coffee_control_plan_t plan;
+    coffee_control_service_request_t request;
+    uint8_t digest[32], next[32];
+    assert(coffee_uart_control_prepare_plan(5, bytes, sizeof(bytes), &plan, digest)
+           == COFFEE_UART_CONTROL_NATIVE_OK);
+    assert(coffee_uart_control_prepare_plan(6, bytes, sizeof(bytes), &plan, next)
+           == COFFEE_UART_CONTROL_NATIVE_OK);
+    assert(std::memcmp(digest, next, sizeof(digest)) != 0);
+    assert(coffee_uart_control_prepare_service(service, sizeof(service), &request, digest)
+           == COFFEE_UART_CONTROL_NATIVE_OK);
+    bytes[4] = 1;
+    service[5] = 0;
+    assert(!plan.enabled[0] && !plan.enabled[1]);
+    assert(request.operation == 3 && request.owner_id == 0x1234);
+
+    fail_finish = true;
+    assert(coffee_uart_control_prepare_plan(5, bytes, sizeof(bytes), &plan, digest)
+           == COFFEE_UART_CONTROL_NATIVE_REQUEST);
+    assert(coffee_uart_control_prepare_service(service, sizeof(service)-1, &request, digest)
+           == COFFEE_UART_CONTROL_NATIVE_REQUEST);
+    bytes[4] = 0;
+    assert(coffee_uart_control_prepare_plan(5, bytes, sizeof(bytes), &plan, digest)
+           == COFFEE_UART_CONTROL_NATIVE_DIGEST);
+    assert(coffee_uart_control_prepare_service(service, sizeof(service), &request, digest)
+           == COFFEE_UART_CONTROL_NATIVE_DIGEST);
+    fail_finish = false;
+}
 int main() {
+    prepare_commands();
     coffee_control_core_t core = {};
     auto pending = [&]() {
         coffee_uart_control_status_t status = {};

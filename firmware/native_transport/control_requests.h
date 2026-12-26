@@ -38,9 +38,14 @@ typedef struct {
 coffee_uart_control_native_error_t coffee_uart_control_open_native(
     const coffee_uart_control_open_input_t *input,
     coffee_uart_control_open_result_t *result);
-coffee_uart_control_native_error_t coffee_uart_control_publish_fingerprint(
-    uint32_t expected_generation, const uint8_t *payload,
-    size_t payload_length, uint8_t fingerprint[32]);
+// Preparation borrows the payload under the GIL. Only on success may
+// the binding pass the detached output and digest to a waiting owner.
+coffee_uart_control_native_error_t coffee_uart_control_prepare_plan(
+    uint32_t expected_generation, const uint8_t *payload, size_t length,
+    coffee_control_plan_t *plan, uint8_t fingerprint[32]);
+coffee_uart_control_native_error_t coffee_uart_control_prepare_service(
+    const uint8_t *payload, size_t length,
+    coffee_control_service_request_t *request, uint8_t fingerprint[32]);
 coffee_uart_control_native_error_t coffee_uart_control_publish_native(
     const char *session_id, uint32_t expected_generation, uint32_t request_id,
     const coffee_control_plan_t *plan, const uint8_t fingerprint[32],
@@ -67,8 +72,6 @@ coffee_uart_control_native_error_t coffee_uart_control_receipt_native(
     coffee_control_request_receipt_t *snapshot);
 coffee_uart_control_native_error_t coffee_uart_control_poll_native(
     const char *session_id, uint8_t limit, coffee_control_poll_t *poll);
-bool coffee_uart_control_service_fingerprint(const uint8_t *payload,
-    size_t length, uint8_t digest[32]);
 #ifndef ESP_PLATFORM
 bool coffee_uart_control_auto_stop_cancel(uint32_t owner_id);
 #endif

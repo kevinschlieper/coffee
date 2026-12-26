@@ -1,5 +1,5 @@
-//! The binding supplies detached typed plans and requests. VM byte
-//! strings are borrowed only during synchronous hashing and injection.
+//! Borrow VM bytes only for synchronous preparation and injection.
+//! Any operation that may wait receives detached commands and digests.
 use super::{
     requests::{self, Error, Request, Result},
     *,
@@ -77,7 +77,7 @@ unsafe fn session(p: &*const u8) -> Result<&[u8]> {
     unsafe { name(p, 64) }.ok_or(Error::Stale)
 }
 // The caller supplies the initialized span for this call. The pointer
-// argument stays borrowed until fingerprinting or injection consumes it.
+// argument stays borrowed until injection consumes it.
 unsafe fn bytes(input: &*const u8, len: usize) -> Result<&[u8]> {
     let p = *input;
     if len == 0 {
@@ -112,26 +112,40 @@ extern "C" fn coffee_uart_control_open_native(input: &Open, out: &mut u32) -> Er
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_uart_control_publish_fingerprint(
+unsafe extern "C" fn coffee_uart_control_prepare_plan(
     expected: u32,
     payload: *const u8,
     n: usize,
-    out: &mut [u8; 32],
+    plan: &mut MaybeUninit<Plan>,
+    out: &mut MaybeUninit<[u8; 32]>,
 ) -> Error {
-    code(
-        unsafe { bytes(&payload, n) }.and_then(|data| {
-            requests::digest(requests::PUBLISH, &expected.to_le_bytes(), data, out)
-        }),
-    )
+    let Some(data) = (unsafe { buffer_adapter::decode_plan(&payload, n, plan) }) else {
+        return Error::Request;
+    };
+    code(requests::digest(
+        requests::PUBLISH,
+        &expected.to_le_bytes(),
+        data,
+        out.write([0; 32]),
+    ))
 }
+
 #[unsafe(no_mangle)]
-unsafe extern "C" fn coffee_uart_control_service_fingerprint(
+unsafe extern "C" fn coffee_uart_control_prepare_service(
     payload: *const u8,
     n: usize,
-    out: &mut [u8; 32],
-) -> bool {
-    unsafe { bytes(&payload, n) }
-        .is_ok_and(|data| requests::digest(requests::SERVICE, &[], data, out).is_ok())
+    request: &mut MaybeUninit<ServiceRequest>,
+    out: &mut MaybeUninit<[u8; 32]>,
+) -> Error {
+    let Some(data) = (unsafe { buffer_adapter::decode_service(&payload, n, request) }) else {
+        return Error::Request;
+    };
+    code(requests::digest(
+        requests::SERVICE,
+        &[],
+        data,
+        out.write([0; 32]),
+    ))
 }
 
 #[unsafe(no_mangle)]

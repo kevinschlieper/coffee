@@ -68,36 +68,54 @@ pub(super) unsafe fn name(input: &*const u8, cap: usize) -> Option<&[u8]> {
     None
 }
 
+// Return exactly the span that produced the detached command so its
+// fingerprint cannot be taken from a second view of a VM object.
+// SAFETY: the caller holds the complete, immutable input under the GIL
+// for this synchronous call. The native output is a separate allocation.
+#[inline(never)]
+pub(super) unsafe fn decode_plan<'a>(
+    input: &'a *const u8,
+    len: usize,
+    out: &mut MaybeUninit<Plan>,
+) -> Option<&'a [u8]> {
+    if input.is_null() || !(4..=4608).contains(&len) {
+        return None;
+    }
+    let data = unsafe { core::slice::from_raw_parts(*input, len) };
+    wire::plan(data, out).then_some(data)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_control_decode_plan(
     bytes: *const u8,
     len: usize,
     out: Option<&mut MaybeUninit<Plan>>,
 ) -> bool {
-    let Some(out) = out else { return false };
-    if bytes.is_null() || !(4..=4608).contains(&len) {
-        return false;
-    }
-    // SAFETY: the caller holds the complete input under the GIL for this
-    // synchronous call. The native output is a separate allocation.
-    let input = unsafe { core::slice::from_raw_parts(bytes, len) };
-    wire::plan(input, out)
+    out.is_some_and(|out| unsafe { decode_plan(&bytes, len, out) }.is_some())
 }
 
+#[inline(never)]
+pub(super) unsafe fn decode_service<'a>(
+    input: &'a *const u8,
+    len: usize,
+    out: &mut MaybeUninit<ServiceRequest>,
+) -> Option<&'a [u8]> {
+    if input.is_null() || !(9..=1024).contains(&len) {
+        return None;
+    }
+    let data = unsafe { core::slice::from_raw_parts(*input, len) };
+    wire::service(data, out).then_some(data)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_control_decode_service_request(
     bytes: *const u8,
     len: usize,
     out: Option<&mut MaybeUninit<ServiceRequest>>,
 ) -> bool {
-    let Some(out) = out else { return false };
-    if bytes.is_null() || !(9..=1024).contains(&len) {
-        return false;
-    }
-    // SAFETY: the caller holds the complete input under the GIL for this
-    // synchronous call. The native output is a separate allocation.
-    let input = unsafe { core::slice::from_raw_parts(bytes, len) };
-    wire::service(input, out)
+    out.is_some_and(|out| unsafe { decode_service(&bytes, len, out) }.is_some())
 }
 
 #[cfg(not(target_arch = "xtensa"))]
