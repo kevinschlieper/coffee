@@ -27,7 +27,7 @@ pub(super) mod nvs;
     feature = "update-host",
     target_arch = "xtensa"
 ))]
-mod nvs_adapter;
+pub(super) mod nvs_adapter;
 #[cfg_attr(
     not(any(feature = "update-host", target_arch = "xtensa")),
     allow(dead_code)

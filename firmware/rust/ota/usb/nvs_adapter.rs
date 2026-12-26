@@ -10,7 +10,7 @@ use crate::snapshots::RecoveryProfile;
 use core::ffi::{CStr, c_char, c_void};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Error {
+pub(in crate::ota) enum Error {
     Missing,
     WrongType,
     Io,
@@ -66,14 +66,46 @@ unsafe extern "C" {
     ))]
     fn nvs_commit(handle: u32) -> i32;
 }
-pub(super) struct Namespace<const WRITE: bool>(u32);
+pub(in crate::ota) struct Namespace<const WRITE: bool>(u32);
 impl<const WRITE: bool> Namespace<WRITE> {
-    pub(super) fn open(name: &CStr) -> Result<Self, Error> {
+    pub(in crate::ota) fn open(name: &CStr) -> Result<Self, Error> {
         let mut handle = 0;
         mapped(unsafe { coffee_kv_open(name.as_ptr(), WRITE, &mut handle) })?;
         Ok(Self(handle))
     }
 }
+// Boot diagnostics hold one namespace for the duration of a recovery.
+// Preserve the driver error code for logging and keep the handle private.
+#[cfg(any(feature = "boot-host", target_arch = "xtensa"))]
+impl Namespace<true> {
+    fn result(code: i32) -> Result<(), i32> {
+        if code == 0 { Ok(()) } else { Err(code) }
+    }
+    pub(in crate::ota) fn text(&mut self, key: &CStr, value: &CStr) -> Result<(), i32> {
+        let bytes = value.to_bytes_with_nul();
+        // SAFETY: NVS consumes both strings synchronously. The recovery
+        // format stores the terminating NUL as part of each blob.
+        Self::result(unsafe {
+            nvs_set_blob(self.0, key.as_ptr(), bytes.as_ptr().cast(), bytes.len())
+        })
+    }
+    pub(in crate::ota) fn unsigned(&mut self, key: &CStr, value: u32) -> Result<(), i32> {
+        unsafe extern "C" {
+            fn nvs_set_u32(handle: u32, key: *const c_char, value: u32) -> i32;
+        }
+        Self::result(unsafe { nvs_set_u32(self.0, key.as_ptr(), value) })
+    }
+    pub(in crate::ota) fn signed(&mut self, key: &CStr, value: i32) -> Result<(), i32> {
+        unsafe extern "C" {
+            fn nvs_set_i32(handle: u32, key: *const c_char, value: i32) -> i32;
+        }
+        Self::result(unsafe { nvs_set_i32(self.0, key.as_ptr(), value) })
+    }
+    pub(in crate::ota) fn flush(&mut self) -> Result<(), i32> {
+        Self::result(unsafe { nvs_commit(self.0) })
+    }
+}
+
 impl<const WRITE: bool> Drop for Namespace<WRITE> {
     fn drop(&mut self) {
         unsafe {

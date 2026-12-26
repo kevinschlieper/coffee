@@ -23,6 +23,9 @@ enum kv_fault {
 };
 static enum kv_fault kv_fault;
 static int nvs_open(const char *name, int write, nvs_handle_t *out) {
+#ifdef COFFEE_BOOT_FIXTURE
+    if (!strcmp(name, "coffee_recovery")) return report_open(write == NVS_READWRITE, out);
+#endif
     assert(!kv.open);
     memset(&kv, 0, sizeof(kv));
     kv.diagnostic = !strcmp(name, "usb_poc_diag");
@@ -87,6 +90,9 @@ int nvs_get_u64(nvs_handle_t h, const char *key, uint64_t *out) {
 }
 
 int nvs_set_blob(nvs_handle_t h, const char *key, const void *value, size_t size) {
+#ifdef COFFEE_BOOT_FIXTURE
+    if (h == 7) return report_blob(key, value, size);
+#endif
     assert(h == 41 && kv.open && kv.write && !kv.pending);
     if (kv_fault == KV_SET_FAILED) return -1;
     if (kv.diagnostic) {
@@ -108,6 +114,9 @@ int nvs_set_u64(nvs_handle_t h, const char *key, uint64_t value) {
     return 0;
 }
 int nvs_commit(nvs_handle_t h) {
+#ifdef COFFEE_BOOT_FIXTURE
+    if (h == 7) return report_commit();
+#endif
     assert(h == 41 && kv.open && kv.write && kv.pending);
     kv.pending = false;
 #ifdef KV_WRITER
@@ -121,6 +130,9 @@ int nvs_commit(nvs_handle_t h) {
     return -1;
 }
 void nvs_close(nvs_handle_t h) {
+#ifdef COFFEE_BOOT_FIXTURE
+    if (h == 7) { report_close(); return; }
+#endif
     assert(h == 41 && kv.open && !kv.pending);
     kv.open = false;
 }

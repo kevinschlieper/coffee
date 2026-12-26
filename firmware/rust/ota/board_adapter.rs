@@ -63,7 +63,7 @@ pub(super) fn prepare(
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_recovery_mount(start: &mut u64) -> *const core::ffi::c_char {
-    prepare(start, &mut super::report::Report::new(None))
+    prepare(start, &mut super::report::Report::new())
         .err()
         .map_or(ptr::null(), CStr::as_ptr)
 }

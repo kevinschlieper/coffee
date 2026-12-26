@@ -893,7 +893,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                             "slot_hash": "coffee_image_hash_end",
                             "confirm": "coffee_boot_confirm",
                             "flush": "coffee_boot_flush",
-                            "save": "coffee_boot_save",
+                            "save": "nvs_set_i32",
                             "warning": "coffee_boot_warning",
                             "power": "coffee_board_write",
                             "lcd": "coffee_board_released",

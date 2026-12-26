@@ -84,10 +84,6 @@ extern const char *coffee_recovery_mount(uint64_t *start);
 #ifndef COFFEE_BOOT_FIXTURE
 uint64_t coffee_recover_clock(void) { return 53; }
 uint32_t coffee_recover_phase(const char *phase) { assert(*phase); return 4096; }
-void coffee_boot_save(uint32_t h, const char *phase, const char *err) {
-    (void)h; (void)phase; (void)err;
-    assert(0);
-}
 void coffee_boot_warning(const char *phase, uint32_t reserve) {
     (void)phase; (void)reserve;
     assert(0);

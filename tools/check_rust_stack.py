@@ -283,7 +283,9 @@ OTA_COMMON = {"coffee_usb_ota_poc_record_valid", "coffee_ota_record_crc32",
               "coffee_ota_record_valid"}
 # Direct calls from the single recovery owner. The recovery graph
 # must expand every one down to ROM or a checked leaf. No allowance.
-REPORT_DRIVERS = {"coffee_boot_save", "coffee_boot_warning", "coffee_recover_phase"}
+REPORT_DRIVERS = {"coffee_boot_warning", "coffee_recover_phase", "coffee_boot_save_error",
+                  "coffee_boot_stack_free", "coffee_boot_errno", "nvs_set_blob", "nvs_set_u32",
+                  "nvs_set_i32", "nvs_commit"}
 SLOT_RECOVERY_DRIVERS = REPORT_DRIVERS | IMAGE_HASH | {"coffee_recover_" + operation for operation in (
     "clock", "stat", "open", "read", "close", "erase", "write",
     "select",
@@ -300,9 +302,9 @@ BOARD_DRIVERS = {"coffee_board_" + operation for operation in (
     "bus", "device", "read", "write", "latch", "configure", "released",
 )} | REPORT_DRIVERS | {"mount_sd", "coffee_recover_clock"}
 BOOT_DRIVERS = {"coffee_boot_" + operation for operation in (
-    "startup", "console", "delay", "running", "confirm", "partition", "loaded", "failure",
+    "console", "delay", "running", "confirm", "partition", "loaded", "failure",
     "flush", "restart",
-)} | NVS_READ
+)} | NVS_READ | {"coffee_panic_record_prepare_boot", "nvs_flash_init"}
 RECOVERY_DRIVERS = SLOT_RECOVERY_DRIVERS | SD_DRIVERS | BOARD_DRIVERS | BOOT_DRIVERS
 RECOVERY_CALLERS = {"coffee_recovery_mount": BOARD_DRIVERS,
                     "coffee_recover_slots": SLOT_RECOVERY_DRIVERS,

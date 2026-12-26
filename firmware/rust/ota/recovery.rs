@@ -92,10 +92,12 @@ pub(super) fn run(memory: &mut Memory, boot: io::Boot) {
         memory
             .report
             .failure(c"USB Serial/JTAG driver initialization failed");
+        memory.report.finish();
         return;
     }
     match start(memory, entry, boot) {
         Ok(()) => {
+            memory.report.finish();
             io::delay(100);
             io::restart();
             return;
@@ -103,5 +105,6 @@ pub(super) fn run(memory: &mut Memory, boot: io::Boot) {
         Err(Failure::Halt(why)) => memory.report.failure(why),
         Err(Failure::Transaction(code, detail)) => memory.report.transaction(code, detail),
     }
+    memory.report.finish();
     io::flush(200);
 }

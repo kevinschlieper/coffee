@@ -20,11 +20,8 @@
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "nvs.h"
-#include "nvs_flash.h"
 #include "ota_transaction.h"
 #include "recovery_image_verifier.h"
-#include "coffee_panic_record.h"
 #include "usb_ota_poc.h"
 
 #include "sdmmc_cmd.h"
@@ -34,16 +31,10 @@
 
 static const char *TAG = "coffee_recovery";
 
-void coffee_boot_save(nvs_handle_t handle, const char *phase, const char *error) {
-    esp_err_t result = nvs_set_blob(handle, "phase", phase, strlen(phase) + 1);
-    if (result == ESP_OK) result = nvs_set_blob(handle, "error", error,
-                                               strlen(error) + 1);
-    if (result == ESP_OK) result = nvs_set_u32(handle, "stack_free",
-                                              uxTaskGetStackHighWaterMark(NULL));
-    if (result == ESP_OK) result = nvs_set_i32(handle, "errno", errno);
-    if (result == ESP_OK) result = nvs_commit(handle);
-    if (result != ESP_OK) ESP_LOGE(TAG, "diagnostic persistence failed: %s",
-                                   esp_err_to_name(result));
+uint32_t coffee_boot_stack_free(void) { return uxTaskGetStackHighWaterMark(NULL); }
+int32_t coffee_boot_errno(void) { return errno; }
+void coffee_boot_save_error(int32_t code) {
+    ESP_LOGE(TAG, "diagnostic persistence failed: %s", esp_err_to_name(code));
 }
 
 uint32_t coffee_recover_phase(const char *phase) {
@@ -119,14 +110,6 @@ void coffee_boot_failure(const char *phase, const char *message) {
     ESP_LOGE(TAG,
              "recovery error phase=%s stack_min_free_bytes=%u: %s; recovery app remains selected",
              phase, (unsigned)minimum_free, message);
-}
-
-bool coffee_boot_startup(nvs_handle_t *handle) {
-    coffee_panic_record_prepare_boot();
-    // Preserve existing NVS on any initialization failure. Diagnostics survive
-    // a USB repair and do not depend on SD mounting or a connected terminal.
-    return nvs_flash_init() == ESP_OK &&
-        nvs_open("coffee_recovery", NVS_READWRITE, handle) == ESP_OK;
 }
 
 int32_t coffee_boot_running(uint32_t *address) {

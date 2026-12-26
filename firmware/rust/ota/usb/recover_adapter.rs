@@ -86,7 +86,7 @@ pub(in crate::ota) mod io {
         partition: Handle,
     ) -> Outcome {
         slots(
-            &mut crate::ota::report::Report::new(None),
+            &mut crate::ota::report::Report::new(),
             record,
             scratch,
             &mut crate::ota::digest_adapter::Context::new(),

@@ -78,7 +78,6 @@ static const char *usb_poc_slot_path(uint8_t slot) {
 }
 
 extern "C" uint32_t coffee_recover_phase(const char *) { return 4096; }
-extern "C" void coffee_boot_save(uint32_t, const char *, const char *) { assert(false); }
 extern "C" void coffee_boot_warning(const char *, uint32_t) { assert(false); }
 
 extern "C" bool commit_profile(

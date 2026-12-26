@@ -1162,10 +1162,6 @@ int main(int argc, char **argv) {
                        "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("coffee_panic_record.c",
                       (NATIVE / "micropython.cmake").read_text(encoding="utf-8"))
-        recovery_main = (ROOT / "firmware" / "recovery" / "main" /
-                         "recovery_main.c").read_text(encoding="utf-8")
-        self.assertLess(recovery_main.index("coffee_panic_record_prepare_boot();"),
-                        recovery_main.index("nvs_flash_init()"))
 
     def test_panic_capture_is_IRAM_bounded_and_never_unwinds_stack(self):
         source = (NATIVE / "coffee_panic_record.c").read_text(encoding="utf-8")

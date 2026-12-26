@@ -70,7 +70,7 @@ pub(super) fn restart() {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn coffee_recovery_run() {
     static mut MEMORY: Memory = Memory {
-        report: super::report::Report::new(None),
+        report: super::report::Report::new(),
         authority: Authority::EMPTY,
         work: Workspace::EMPTY,
         block: Buffer([MaybeUninit::uninit(); 16384]),

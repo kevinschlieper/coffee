@@ -29,21 +29,67 @@ static uint32_t watermark = 4096;
 static unsigned warnings, saved;
 static bool diagnostics;
 static char last_phase[64], last_error[64];
-bool coffee_boot_startup(uint32_t *handle) {
-    if (diagnostics) *handle = 7;
-    return diagnostics;
+// Independent of the update journal, which opens and closes its own
+// namespace while startup diagnostics remain active.
+static bool prepared, initialized, init_failure, report_active;
+static unsigned field, fail_field, write_errors;
+void coffee_panic_record_prepare_boot(void) {
+    assert(!prepared && !initialized);
+    prepared = true;
 }
-void coffee_boot_save(uint32_t handle, const char *phase, const char *message) {
-    assert(diagnostics && handle == 7 && *phase);
-    if (!saved) assert(!strcmp(phase, "startup") && !*message);
-    ++saved;
-    assert(strlen(phase) < sizeof(last_phase) && strlen(message) < sizeof(last_error));
-    strcpy(last_phase, phase);
-    strcpy(last_error, message);
+int32_t nvs_flash_init(void) {
+    assert(prepared && !initialized);
+    initialized = true;
+    return init_failure ? -1 : 0;
+}
+static int report_open(bool write, uint32_t *out) {
+    assert(initialized && !init_failure && write && !report_active);
+    if (!diagnostics) return -1;
+    report_active = true;
+    *out = 7;
+    return 0;
+}
+static int report_step(void) {
+    assert(report_active);
+    return ++field == fail_field ? -19 : 0;
+}
+static int report_blob(const char *key, const void *value, size_t size) {
+    assert(field < 2 && size && size <= sizeof(last_phase));
+    assert(!strcmp(key, field ? "error" : "phase"));
+    assert(memchr(value, 0, size) == (const char *)value + size - 1);
+    if (!field) assert(size > 1);
+    memcpy(field ? last_error : last_phase, value, size);
+    return report_step();
+}
+uint32_t coffee_boot_stack_free(void) { return watermark; }
+int32_t coffee_boot_errno(void) { return -15; }
+int32_t nvs_set_u32(uint32_t h, const char *key, uint32_t value) {
+    assert(h == 7 && field == 2 && !strcmp(key, "stack_free") && value == watermark);
+    return report_step();
+}
+int32_t nvs_set_i32(uint32_t h, const char *key, int32_t value) {
+    assert(h == 7 && field == 3 && !strcmp(key, "errno") && value == -15);
+    return report_step();
+}
+static int report_commit(void) {
+    assert(field == 4);
+    if (!saved && !write_errors) assert(!strcmp(last_phase, "startup") && !*last_error);
+    int rc = report_step();
+    if (!rc) { ++saved; field = 0; }
+    return rc;
+}
+void coffee_boot_save_error(int32_t code) {
+    assert(code == -19 && field == fail_field);
+    ++write_errors;
+    field = fail_field = 0;
+}
+static void report_close(void) {
+    assert(report_active && !field);
+    report_active = false;
 }
 uint32_t coffee_recover_phase(const char *phase) {
     assert(phase && *phase);
-    if (diagnostics) assert(!strcmp(phase, last_phase) && !*last_error);
+    if (report_active) assert(!strcmp(phase, last_phase) && !*last_error);
     return watermark;
 }
 void coffee_boot_warning(const char *phase, uint32_t reserve) {
@@ -70,11 +116,11 @@ void coffee_boot_loaded(const coffee_usb_ota_poc_record_t *r) {
 }
 void coffee_boot_failure(const char *phase, const char *message) {
     assert(*phase && *message);
-    if (diagnostics) assert(!strcmp(last_phase, phase) && !strcmp(last_error, message));
+    if (report_active) assert(!strcmp(last_phase, phase) && !strcmp(last_error, message));
     ++failures;
 }
-void coffee_boot_flush(uint32_t ms) { assert(ms == 200); ++flushes; }
-void coffee_boot_restart(void) { assert(delays == 600); ++restarts; }
+void coffee_boot_flush(uint32_t ms) { assert(!report_active && ms == 200); ++flushes; }
+void coffee_boot_restart(void) { assert(!report_active && delays == 600); ++restarts; }
 
 coffee_usb_ota_poc_lookup_t seed_slots(coffee_usb_ota_poc_record_t *r) {
     assert(board_mounts() == 1);
@@ -102,6 +148,9 @@ bool commit_counter(const char *key, uint64_t value) {
 #include "usb_nvs_host.h"
 
 static void ready(void) {
+    assert(!report_active && !field);
+    prepared = initialized = init_failure = false;
+    fail_field = write_errors = 0;
     reset_board(false);
     console_ok = confirm_ok = recovery_slot = layout_ok = true;
     inspection = 1;
@@ -119,6 +168,7 @@ static void ready(void) {
 
 static void stopped(void) {
     coffee_recovery_run();
+    assert(initialized && !report_active);
     assert(failures == 1 && !restarts && !loads && !board_mounts());
     assert(flushes == (unsigned)console_ok);
 }
@@ -127,6 +177,14 @@ static void replay_boot(void) {
     unsigned before = begins;
     ready(); console_ok = false; stopped();
     assert(saved == 2 && !strcmp(last_phase, "usb-console-init"));
+    ready(); init_failure = true; console_ok = false; stopped();
+    assert(!saved);
+    // Each failed field or commit must stop the current save. The next
+    // diagnostic still records the real cause of the failed boot.
+    for (unsigned fail = 1; fail <= 5; ++fail) {
+        ready(); fail_field = fail; console_ok = false; stopped();
+        assert(write_errors == 1 && saved == 1 && !strcmp(last_phase, "usb-console-init"));
+    }
     ready(); diagnostics = false; watermark = 2047; inspection = -1; stopped();
     assert(warnings == 1 && !saved);
     ready(); inspection = -1; stopped();

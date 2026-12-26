@@ -60,7 +60,7 @@ unsafe extern "C" fn coffee_recover_sd(
     let records = &raw mut RECORDS;
     let result = unsafe {
         execute(
-            &mut super::report::Report::new(None),
+            &mut super::report::Report::new(),
             &mut *work,
             block,
             &mut *records,
