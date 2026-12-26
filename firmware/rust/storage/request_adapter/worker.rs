@@ -121,22 +121,24 @@ impl Store {
     }
 }
 
-pub(in crate::storage) struct Query {
+pub(in crate::storage) type Json = [MaybeUninit<u8>; SHOT_JOB_RESULT_MAX];
+type Buffers<'a> = (&'a mut MaybeUninit<Slot>, &'a mut Json);
+
+pub(in crate::storage) struct Query<'a> {
     store: Store,
-    slot: *mut MaybeUninit<Slot>,
-    json: *mut MaybeUninit<u8>,
+    buffers: Option<Buffers<'a>>,
 }
 
-impl Query {
+impl Query<'_> {
     #[inline(always)]
     pub(in crate::storage) fn execute(
         &mut self,
         request: &Request,
         reply: &mut JobDelivery,
     ) -> Result<Option<&[u8]>, (i32, bool)> {
-        if self.slot.is_null() || !self.slot.is_aligned() || self.json.is_null() {
+        let Some((slot, output)) = self.buffers.take() else {
             return Err((-1, false));
-        }
+        };
         let store = &mut self.store;
         if !store.available() {
             return Err((-1, false));
@@ -144,10 +146,8 @@ impl Query {
         if store.fit_slot().is_some() {
             return Err((5, false)); // SQLITE_BUSY
         }
-        // SAFETY: the single storage worker supplies disjoint PSRAM arenas,
-        // checked at the call site. A pending fit retains exclusive use.
-        let mut scratch = Scratch(unsafe { &mut *self.slot });
-        let output = unsafe { slice::from_raw_parts_mut(self.json, SHOT_JOB_RESULT_MAX) };
+        // Touch the reusable slot only after excluding an active fit.
+        let mut scratch = Scratch(slot);
         request
             .run(store, &mut scratch, output, reply)
             .map_err(|code| (code, !store.available()))?;
@@ -170,20 +170,19 @@ impl Query {
     }
 }
 
+// One loan spans execution, publication and retirement. An unavailable
+// buffer still completes the job and retires its detached profile.
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(in crate::storage) unsafe extern "C" fn coffee_db_query(
+pub(in crate::storage) fn query(
     owner: Handle,
     request: &mut Request,
-    slot: *mut MaybeUninit<Slot>,
-    json: *mut MaybeUninit<u8>,
+    buffers: Option<Buffers<'_>>,
     retry: &mut u64,
 ) -> i32 {
     let result = request.process(
         Query {
             store: Store::attach(owner),
-            slot,
-            json,
+            buffers,
         },
         retry,
     );
@@ -191,4 +190,21 @@ pub(in crate::storage) unsafe extern "C" fn coffee_db_query(
     // the profile, including the source text, ended with process().
     unsafe { super::queue::retire(request) };
     result
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_db_query(
+    owner: Handle,
+    request: &mut Request,
+    slot: *mut MaybeUninit<Slot>,
+    json: *mut Json,
+    retry: &mut u64,
+) -> i32 {
+    let buffers = if slot.is_null() || !slot.is_aligned() || json.is_null() {
+        None
+    } else {
+        Some(unsafe { (&mut *slot, &mut *json) })
+    };
+    query(owner, request, buffers, retry)
 }

@@ -52,8 +52,8 @@ pub(super) struct Workspace {
     update: *mut crate::ota::Consumer,
     db: Handle,
     retry: *mut u64,
-    query: Context,
-    json: Context,
+    query: *mut MaybeUninit<worker::Slot>,
+    json: *mut worker::Json,
     buffer: Context,
     writer: *mut super::logs::Writer,
 }
@@ -80,7 +80,7 @@ impl Workspace {
                 db: NonNull::new((&raw mut (*block).db).cast()),
                 retry: &raw mut (*block).retry,
                 query: (&raw mut (*block).query).cast(),
-                json: (*block).json,
+                json: (*block).json.cast(),
                 buffer: (&raw mut (*block).buffer).cast(),
                 writer: (&raw mut (*block).writer).cast(),
             }
@@ -104,19 +104,19 @@ impl Workspace {
     #[inline(always)]
     pub(super) fn open(&mut self, _card: &super::media::Volume, initial: bool) {
         #[cfg(target_arch = "xtensa")]
-        let path = c"/sd/coffee-data/coffee.sqlite3".as_ptr();
+        let path = c"/sd/coffee-data/coffee.sqlite3";
         #[cfg(not(target_arch = "xtensa"))]
-        let path = unsafe { coffee_sd_test_database() };
-        // SAFETY: the owner holds a mounted volume and the only live
-        // access to the retry deadline and reusable database arena.
+        let path = unsafe {
+            let path = coffee_sd_test_database();
+            if path.is_null() {
+                return;
+            }
+            CStr::from_ptr(path)
+        };
+        // SAFETY: this task owns the mounted volume and both disjoint
+        // slots. A redundant startup leaves a pending fit untouched.
         unsafe {
-            worker::restore::coffee_db_start(
-                self.db,
-                self.query.cast(),
-                &mut *self.retry,
-                path,
-                initial,
-            );
+            worker::restore::start(self.db, &mut *self.query, &mut *self.retry, path, initial);
         }
     }
 
@@ -228,13 +228,8 @@ impl Job<'_> {
         let io = self.0;
         // SAFETY: this token owns a successfully received request.
         unsafe {
-            worker::coffee_db_query(
-                io.db,
-                &mut *io.buffer.cast(),
-                io.query.cast(),
-                io.json.cast(),
-                &mut *io.retry,
-            );
+            let buffers = io.json.as_mut().map(|out| (&mut *io.query, out));
+            worker::query(io.db, &mut *io.buffer.cast(), buffers, &mut *io.retry);
         }
     }
 }

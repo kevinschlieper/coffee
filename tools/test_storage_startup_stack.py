@@ -76,7 +76,7 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
         event_sql = _shot_event_owner_depth(frames, steady_outer_depth)
         loss_discard = _shot_loss_owner_depth(frames, steady_outer_depth)
         staging_prepare = sum(frames[name] for name in STAGING_PREPARE_PATH)
-        frames.update({"storage_shot_query": 32, "coffee_db_query": 832,
+        frames.update({"storage_shot_query": 32, rust_stack.DB_QUERY: 832,
                        rust_stack.DEBUG_STORE: 272})
         query = _shot_query_owner_depth(frames, steady_outer_depth)
         self.assertEqual(query, 23 + 1 + 32 + 832 + 23 + 24 + 25 + 26 + 27 + 28)

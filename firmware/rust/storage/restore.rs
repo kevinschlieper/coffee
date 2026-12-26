@@ -44,7 +44,7 @@ impl Startup {
         db: &mut Store,
         path: &CStr,
         retry: &mut u64,
-        arena: &mut io::Arena,
+        scratch: &mut Scratch<'_>,
     ) -> bool {
         if db.available() {
             return true;
@@ -66,7 +66,9 @@ impl Startup {
         }
         self.mark(c"sqlite_open_migration_returned", c"ok", None);
         self.mark(c"sqlite_selected_recipe_enter", c"enter", None);
-        if let Err(code) = self.restore(db, &mut arena.scratch()) {
+        // Opening a new session released any earlier fit reservation.
+        // A redundant startup returned before touching the slot.
+        if let Err(code) = self.restore(db, scratch) {
             let mut out = [0; 64];
             let error = message(&mut out, b"selected recipe read failed (", code, b")");
             db.error(error, code);

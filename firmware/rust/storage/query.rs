@@ -374,7 +374,7 @@ impl Request {
     }
 
     #[inline(always)]
-    pub(super) fn process(&self, mut query: io::Query, retry: &mut u64) -> i32 {
+    pub(super) fn process(&self, mut query: io::Query<'_>, retry: &mut u64) -> i32 {
         let start = now();
         let mut reply = JobDelivery::EMPTY;
         if self.submitted_at_us != 0 {

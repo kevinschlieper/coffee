@@ -1055,7 +1055,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                     elif change == "admission_prefix":
                         rust["storage"]["statement_prefix_bytes"][xt.DB_APPLY] -= 16
                     elif change == "query_prefix":
-                        rust["storage"]["statement_prefix_bytes"]["coffee_db_query"] -= 16
+                        rust["storage"]["statement_prefix_bytes"][xt.DB_QUERY] -= 16
                     elif change == "storage_limit":
                         rust["required_external_subtree_limits_bytes"]["sqlite3_step"] += 16
                     elif change == "profile_limit":

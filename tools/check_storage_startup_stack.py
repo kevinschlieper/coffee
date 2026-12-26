@@ -86,9 +86,9 @@ FUNCTION_MATCHERS = {
     "refresh_catalog": lambda name: name == io.REFRESH,
     "status_error": lambda name: name == io.HEALTH + "error",
     "database_health": lambda name: name == io.HEALTH + "database",
-    "coffee_db_query": lambda name: name == "coffee_db_query",
+    rust_stack.DB_QUERY: lambda name: name == rust_stack.DB_QUERY,
     rust_stack.DB_APPLY: lambda name: name == rust_stack.DB_APPLY,
-    "coffee_db_start": lambda name: name == "coffee_db_start",
+    rust_stack.DB_START: lambda name: name == rust_stack.DB_START,
     "sqlite3_prepare_v2": lambda name: name == "sqlite3_prepare_v2",
     "sqlite3LockAndPrepare": lambda name: name == "sqlite3LockAndPrepare",
     "sqlite3Prepare": lambda name: name == "sqlite3Prepare",
@@ -123,7 +123,7 @@ COMPILED_FRAME_BUDGETS = {
     "initialize_storage": 384,
     rust_stack.OTA_MOUNT: 512,
     "coffee_sd_mount": 384,
-    "coffee_db_start": 512,
+    rust_stack.DB_START: 512,
     rust_stack.OTA_EXECUTE: 512,
     **dict.fromkeys(sorted(rust_stack.SLOT_DRIVERS), 256),
     "coffee::ota::usb::nvs::persist": 256,
@@ -154,7 +154,7 @@ COMPILED_FRAME_BUDGETS = {
     "report_delivery": 128,
     # The thermal close fitter is worker-only and must not inflate the always-on
     # event handler frame. Its target frame is checked with the recovery path.
-    "coffee_db_query": 512,
+    rust_stack.DB_QUERY: 512,
     rust_stack.DB_FIT_NEXT: 512,
     rust_stack.DB_FIT_BEGIN: 256,
     "sqlite3_step": 256,
@@ -176,13 +176,13 @@ CALL_EDGES = (
     ("coffee_storage_task", "initialize_storage"),
     ("coffee_storage_task", "storage_cycle"),
     ("storage_cycle", "initialize_storage"),
-    ("storage_cycle", "coffee_db_start"),
+    ("storage_cycle", rust_stack.DB_START),
     ("storage_cycle", "storage_capture"),
     ("storage_cycle", rust_stack.OTA_EXECUTE),
     ("storage_cycle", "storage_shot_service"),
     ("storage_cycle", "storage_task_log_batch"),
     ("storage_cycle", "resource_drain"),
-    ("initialize_storage", "coffee_db_start"),
+    ("initialize_storage", rust_stack.DB_START),
     ("initialize_storage", rust_stack.OTA_MOUNT),
     ("initialize_storage", "refresh_catalog"),
     ("initialize_storage", "status_error"),
@@ -212,7 +212,7 @@ CALL_EDGES = (
     ("recover_delivery", "report_delivery"),
     ("report_delivery", "database_health"),
     ("storage_shot_service", rust_stack.DB_FIT_NEXT),
-    ("storage_shot_query", "coffee_db_query"),
+    ("storage_shot_query", rust_stack.DB_QUERY),
     ("sqlite3_prepare_v2", "sqlite3LockAndPrepare"),
     ("sqlite3LockAndPrepare", "sqlite3Prepare"),
     ("sqlite3Prepare", "sqlite3RunParser"),
@@ -257,26 +257,26 @@ SHOT_LOSS_PATHS = tuple(
 
 
 STARTUP_PATH = (
-    "coffee_storage_task", "initialize_storage", "coffee_db_start",
+    "coffee_storage_task", "initialize_storage", rust_stack.DB_START,
     "sqlite3_prepare_v2", "sqlite3LockAndPrepare", "sqlite3Prepare",
     "sqlite3RunParser", "sqlite3Parser", "sqlite3Pragma",
 )
 
 STAGING_PREPARE_PATH = (
-    "coffee_storage_task", "initialize_storage", "coffee_db_start",
+    "coffee_storage_task", "initialize_storage", rust_stack.DB_START,
     "sqlite3_prepare_v2", "sqlite3LockAndPrepare",
     "sqlite3Prepare", "sqlite3RunParser", "sqlite3Parser",
 )
 
 RETRY_MOUNT_PATH = (
     "coffee_storage_task", "storage_cycle", "initialize_storage",
-    "coffee_db_start",
+    rust_stack.DB_START,
     "sqlite3_prepare_v2", "sqlite3LockAndPrepare",
     "sqlite3Prepare", "sqlite3RunParser", "sqlite3Parser", "sqlite3Pragma",
 )
 
 RETRY_STORE_PATH = (
-    "coffee_storage_task", "storage_cycle", "coffee_db_start",
+    "coffee_storage_task", "storage_cycle", rust_stack.DB_START,
     "sqlite3_prepare_v2", "sqlite3LockAndPrepare", "sqlite3Prepare",
     "sqlite3RunParser", "sqlite3Parser", "sqlite3Pragma",
 )
@@ -498,7 +498,7 @@ def _max_compiled_path_depth(frame_sizes, paths):
     return max(sum(frame_sizes[name] for name in path) for path in paths)
 
 
-HISTORY_QUERIES = ("coffee_db_query", rust_stack.DB_FIT_NEXT)
+HISTORY_QUERIES = (rust_stack.DB_QUERY, rust_stack.DB_FIT_NEXT)
 DEBUG_QUERIES = (rust_stack.DEBUG_STORE,)
 
 
@@ -548,11 +548,11 @@ def _statement_prefixes(rust):
     """Require the second leg of each selected statement operation in the ELF."""
     graph = rust["functions"]
     result = {}
-    loans = (("coffee_db_start", "sqlite3_open_v2"),
-             ("coffee_db_start", "sqlite3_step"),
-             ("coffee_db_start", "sqlite3_finalize"),
-             ("coffee_db_start", "sqlite3_prepare_v2"),
-             ("coffee_db_start", "coffee_sql_stage"),
+    loans = ((rust_stack.DB_START, "sqlite3_open_v2"),
+             (rust_stack.DB_START, "sqlite3_step"),
+             (rust_stack.DB_START, "sqlite3_finalize"),
+             (rust_stack.DB_START, "sqlite3_prepare_v2"),
+             (rust_stack.DB_START, "coffee_sql_stage"),
              (rust_stack.DB_APPLY, "sqlite3_finalize"),
              (rust_stack.DB_APPLY, "sqlite3_close"),
              (rust_stack.DB_APPLY, "sqlite3_shutdown"),
@@ -568,7 +568,7 @@ def _statement_prefixes(rust):
                    for target in ("sqlite3_prepare_v2", "sqlite3_step", "sqlite3_finalize"))
     # The worker now runs every admitted query under one typed loan.
     # Include the blob and real parameters of profile revisions.
-    loans += tuple(("coffee_db_query", bind) for bind in (
+    loans += tuple((rust_stack.DB_QUERY, bind) for bind in (
         "sqlite3_bind_blob", "sqlite3_bind_double", "sqlite3_bind_text",
         "sqlite3_bind_int64", "sqlite3_column_blob", "sqlite3_column_text",
         "sqlite3_column_double", "sqlite3_column_int64"))
@@ -593,12 +593,12 @@ def _statement_prefixes(rust):
     for boundary in ("begin", "end"):
         if "coffee::storage::sqlite_adapter::vfs::" + boundary not in operations:
             raise ValueError(f"unverified SQLite diagnostic {boundary}")
-    start = {node["name"] for node in descendants("coffee_db_start")}
+    start = {node["name"] for node in descendants(rust_stack.DB_START)}
     if not {restore, sqlite.OPEN} <= start:
         raise ValueError("unverified database opening and restore")
     opened = {target for node in descendants(sqlite.OPEN)
               for target in node["platform_callees"].values()}
-    if missing := {target for source, target in loans if source == "coffee_db_start"} - opened:
+    if missing := {target for source, target in loans if source == rust_stack.DB_START} - opened:
         raise ValueError(f"unverified SQLite opening operations: {sorted(missing)}")
     reads = {node["name"] for node in descendants(restore)}
     for operation in ("selection", "load_program", "load_stop", "load_temperature"):
@@ -617,7 +617,7 @@ def _statement_prefixes(rust):
                  for target in node["platform_callees"].values()}
         if missing := phases - calls:
             raise ValueError(f"unverified SQLite restore loan {entry}: {sorted(missing)}")
-    loans += (("coffee_db_start", "sqlite3_column_blob"),)
+    loans += ((rust_stack.DB_START, "sqlite3_column_blob"),)
     loans += tuple((rust_stack.DB_FIT_NEXT, target) for target in (
         "sqlite3_bind_text", "sqlite3_bind_int64", "sqlite3_column_int64",
         "sqlite3_column_blob", "sqlite3_column_text"))
@@ -677,8 +677,8 @@ def verify_storage_depths(rust, read_entry):
               rust_stack.STORAGE_DELIVER, "recover_delivery", "report_delivery",
               "database_health",
               rust_stack.DB_APPLY, rust_stack.DB_FIT_BEGIN, rust_stack.DB_FIT_NEXT,
-              "storage_shot_query", "coffee_db_query",
-              "initialize_storage", "coffee_db_start",
+              "storage_shot_query", rust_stack.DB_QUERY,
+              "initialize_storage", rust_stack.DB_START,
               rust_stack.OTA_MOUNT, rust_stack.OTA_EXECUTE,
               "storage_capture", "storage_task_log_batch", "refresh_catalog",
               *RESOURCE_HISTORY_CATALOG_PATH, *rust_stack.SLOT_DRIVERS}
@@ -708,7 +708,7 @@ def verify_storage_depths(rust, read_entry):
                            rust["retained_at_callback_bytes"][name])
     # The startup phase can end at a deeper platform call than the
     # prepare path. Use the same independently validated SQL prefix.
-    frames["coffee_db_start"] = _statement_prefixes(rust)["coffee_db_start"]
+    frames[rust_stack.DB_START] = _statement_prefixes(rust)[rust_stack.DB_START]
     entry = frames["coffee_storage_task"]
     cycle = entry + frames["storage_cycle"]
     depths = {
@@ -861,7 +861,7 @@ def _check_elf(elf, toolchain_dir, rust=None):
     prefixes = _statement_prefixes(rust)
     # This prefix already includes the Rust entry frame. Reuse its
     # maximum across open, migration, statement preparation and restore.
-    frame_sizes["coffee_db_start"] = prefixes["coffee_db_start"]
+    frame_sizes[rust_stack.DB_START] = prefixes[rust_stack.DB_START]
     owner = frame_sizes["coffee_storage_task"]
     tasks._verify_storage_allocations(objdump, elf, all_symbols)
     # Charge all live Rust frames at the deepest platform transition,
@@ -968,7 +968,7 @@ def _check_elf(elf, toolchain_dir, rust=None):
     print("  cached TEMP statement compilation depth: %d B" %
           staging_prepare_depth)
     print("  SQLite open owner retains up to %d B before driver calls" %
-          prefixes["coffee_db_start"])
+          prefixes[rust_stack.DB_START])
     print("  mount-retry SQLite depth: %d B" %
           retry_mount_depth)
     print("  store-retry SQLite depth: %d B" %
