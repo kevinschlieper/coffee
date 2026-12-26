@@ -86,11 +86,37 @@ impl UiCommand {
             observed as i16,
             (observed >> 16) as i16,
         ];
-        self.payload[0..4].copy_from_slice(&start.to_le_bytes());
-        self.payload[4..8].copy_from_slice(&end.to_le_bytes());
-        self.payload[8..10].copy_from_slice(&(bloom as i16).to_le_bytes());
-        self.payload[10..14].copy_from_slice(&marker.to_le_bytes());
-        self.payload[14..16].copy_from_slice(&(pump as i16).to_le_bytes());
+        // A fixed-size packet keeps the length invariant in the type.
+        // The two flags were admitted as 0 or 1 above. Reserve the tail.
+        let [s0, s1, s2, s3] = start.to_le_bytes();
+        let [e0, e1, e2, e3] = end.to_le_bytes();
+        let [m0, m1, m2, m3] = marker.to_le_bytes();
+        self.payload = [
+            s0,
+            s1,
+            s2,
+            s3,
+            e0,
+            e1,
+            e2,
+            e3,
+            bloom as u8,
+            0,
+            m0,
+            m1,
+            m2,
+            m3,
+            pump as u8,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ];
         true
     }
 
