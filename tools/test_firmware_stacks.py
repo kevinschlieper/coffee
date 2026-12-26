@@ -922,7 +922,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                                        if fn["name"] == "coffee::display::observe::observe")
                         match = next(pc for pc in observe["callees"]
                                      if functions.get(pc, {}).get("name") ==
-                                     "coffee::display::model::coffee_display_shot_observation")
+                                     "coffee::display::model::shot_observation")
                         observe["callees"].remove(match)
                     elif change == "mixer_budget":
                         from tools.check_panel_stack import MIXER

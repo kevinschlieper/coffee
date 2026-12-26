@@ -111,12 +111,17 @@ def bind_board(p, rules, touch):
     body = rules.radio.reference_body(p, start, size, OPEN, 32, start, "display")
     branches = {pc-start: (op, int(args[-1].split()[0], 16)-start)
                 for pc, (_, op, args) in body.items() if op == "j" or op.startswith("b")}
-    if branches != {6: ("bnez.n", 0x29), 0x25: ("j", 0x40), 0x3e: ("bnez.n", 0x45),
+    if branches != {6: ("bnez.n", 0x29), 0x23: ("j", 0x40), 0x3e: ("bnez.n", 0x45),
                     0x42: ("j", 0x1a4), 0x160: ("j", 0x174)}:
         offsets = ", ".join(f"{site:#x} {op} -> {dst:#x}"
                             for site, (op, dst) in sorted(branches.items()))
         raise ValueError(f"unverified display workspace branches ({offsets})")
     code = rules._instructions(p, OPEN, names, blocks=True)
+    # Check the opcode, requested rotation and dimension destinations.
+    # Both stores use the compressed encoding in the compact exchange.
+    rules._require(code, "l8ui a8,a2,8|bnez a8|l8ui a11,a2,16", "display operation")
+    rules._require(code, "l16ui a9,a8,16|l16ui a8,a8,18|s32i a9,a2,20|s32i a8,a2,24",
+                   "display dimensions")
     # The driver takes an unsigned 16-bit tail size from the exchange.
     # a7 holds the allocation and is also the sprite at offset zero.
     rules._require(code,

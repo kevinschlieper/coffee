@@ -1166,8 +1166,8 @@ def verify(rust):
     if len(observers) != 1:
         raise ValueError("unverified display observation entry")
     helpers = {functions.get(pc, {}).get("name") for pc in observers[0]["callees"]}
-    if not {"coffee::display::model::coffee_display_shot_observation",
-            "coffee::display::model::coffee_display_update"} <= helpers:
+    if not {"coffee::display::model::shot_observation",
+            "coffee::display::model::update"} <= helpers:
         raise ValueError("missing internal display observation path")
     for method in (panel.FILL, panel.ALPHA, panel.PLAY, panel.GFX + "Panel_LCD::writeImage(",
                    panel.GFX + "LGFX_Sprite::getPalette_impl(", panel.GFX + "Panel_Sprite::readRect("):
