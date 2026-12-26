@@ -1,5 +1,6 @@
 //! Admission of the fixed-size v2 recipe program. Only active stages
 //! and rules are decoded. Time masks may refer only to completed stages.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 pub(crate) mod stages;
 
 pub(crate) const OFF: u32 = 0;

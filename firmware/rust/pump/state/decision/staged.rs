@@ -2,7 +2,7 @@
 //! Calculate it first, then apply the same guard as the Victoria policy.
 use super::*;
 use profile::{ADVANCE, FLOW, HOLD, OFF, PRESSURE, STAGE_TIME, Stage, TIME};
-use stages::{Decision, Observation, SHOT_TIME, seconds, tracking};
+use stages::{Calibration, Decision, Observation, SHOT_TIME, seconds, tracking};
 use tracking::Forecast;
 
 impl Result {
@@ -70,12 +70,11 @@ impl Result {
 }
 
 impl Runtime {
-    fn observation(&self, i: &Input<'_>, pressure: f32) -> Observation {
+    fn observation(&self, i: &Input<'_>, calibration: &Calibration) -> Observation {
         let c = &self.candidate;
         let m = i.m;
         let shot = i.shot;
         let scale = m.scale_valid != 0 && flow::fresh(m.scale_received_us, i.now);
-        let settings = &c.flow.settings;
         let drive = if c.acknowledged_valid != 0 {
             c.acknowledged_percent as f32
         } else {
@@ -91,13 +90,12 @@ impl Runtime {
         } else if self.next_profile.off != 0 || drive == 0.0 {
             0.0
         } else {
-            self.model
-                .predict(drive, pressure, settings.exponent, settings.coefficient)
+            calibration.predict(drive)
         };
         Observation {
             now: i.now,
             sampled,
-            pressure: pressure / 1000.0,
+            pressure: calibration.pressure_mbar / 1000.0,
             water,
             drive,
             flow: if scale && m.scale_flow_valid != 0 {
@@ -152,16 +150,15 @@ impl Runtime {
         d.forecast_bar = forecast.pressure;
         d.preview_bar = forecast.target;
         d.shadow_drive_percent = f32::NAN;
-        if forecast.ramp != 0 {
+        if forecast.ramp {
             d.flags |= 1 << 9;
-            d.shadow_drive_percent = tracking::coffee_profile_shadow_drive(
-                stage,
+            let calibration = Calibration::new(
                 &self.model,
+                d.pressure_mbar as f32,
                 settings.exponent,
                 settings.coefficient,
-                forecast,
-                d.pressure_mbar as f32,
             );
+            d.shadow_drive_percent = tracking::shadow_drive(stage, &calibration, forecast);
         }
     }
 
@@ -173,7 +170,14 @@ impl Runtime {
         } else {
             f32::NAN
         };
-        let o = self.observation(i, pressure);
+        let settings = &self.candidate.flow.settings;
+        let calibration = Calibration::new(
+            &self.model,
+            pressure,
+            settings.exponent,
+            settings.coefficient,
+        );
+        let o = self.observation(i, &calibration);
         let p = &mut self.next_profile;
         let c = &mut self.candidate;
         let settings = &mut c.flow.settings;
@@ -182,10 +186,7 @@ impl Runtime {
             p,
             &o,
             i.shot.start_monotonic_us,
-            &self.model,
-            pressure,
-            settings.exponent,
-            settings.coefficient,
+            &calibration,
         );
         let Some(stage) = self.program.stages.get(d.stage as usize) else {
             return;
@@ -205,16 +206,13 @@ impl Runtime {
         let mut forecast = Forecast::default();
         tracking::forecast(p, stage, &o, m.pressure_received_us, &mut forecast);
         if c.active_override == 0 {
-            let requested = tracking::coffee_profile_drive(
+            let requested = tracking::drive(
                 stage,
                 p,
                 &o,
                 m.pressure_received_us,
-                pressure,
                 c.desired_percent,
-                &self.model,
-                settings.exponent,
-                settings.coefficient,
+                &calibration,
                 d.target,
                 &forecast,
             );

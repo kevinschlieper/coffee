@@ -1,35 +1,27 @@
 //! Keep pressure prediction separate from actuation. Looking ahead at a
 //! ramp must never advance a stage or consume a pressure sample.
+#![forbid(unsafe_code)]
 use super::{
-    DRIVE, FLOW, HOLD, Model, Observation, PRESSURE, SHOT_TIME, STAGE_TIME, Stage, State, TIME,
-    seconds,
+    Calibration, DRIVE, FLOW, HOLD, Model, Observation, PRESSURE, SHOT_TIME, STAGE_TIME, Stage,
+    State, TIME, seconds,
 };
-#[cfg(not(target_arch = "xtensa"))]
-use core::mem::MaybeUninit;
 
 const GAP: u64 = 300_000;
 const HORIZON: f32 = 0.5;
 const GAIN: f32 = 0.621500;
 
-#[repr(C)]
-pub struct Forecast {
+#[cfg_attr(not(target_arch = "xtensa"), repr(C))]
+pub(crate) struct Forecast {
     slope: f32,
     pub(crate) pressure: f32,
     pub(crate) target: f32,
     base: f32,
-    pub(crate) ramp: u8,
+    pub(crate) ramp: bool,
 }
 
 const _: () = assert!(size_of::<Forecast>() == 20);
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_profile_bloom_drive(
-    drive: &mut f32,
-    last: &mut u64,
-    error: f32,
-    at: u64,
-    floor: f32,
-) -> f32 {
+pub(crate) fn bloom_drive(drive: &mut f32, last: &mut u64, error: f32, at: u64, floor: f32) -> f32 {
     if *last == 0 {
         *drive = floor;
     } else if at > *last {
@@ -53,19 +45,6 @@ fn bound(value: f32, low: f32, high: f32) -> f32 {
     }
 }
 
-#[cfg(not(target_arch = "xtensa"))]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_profile_forecast(
-    s: &State,
-    stage: &Stage,
-    o: &Observation,
-    at: u64,
-    out: &mut MaybeUninit<Forecast>,
-) {
-    let f = out.write(Forecast::default());
-    forecast(s, stage, o, at, f);
-}
-
 impl Default for Forecast {
     fn default() -> Self {
         Self {
@@ -73,7 +52,7 @@ impl Default for Forecast {
             pressure: f32::NAN,
             target: f32::NAN,
             base: f32::NAN,
-            ramp: 0,
+            ramp: false,
         }
     }
 }
@@ -104,7 +83,7 @@ pub(crate) fn forecast(s: &State, stage: &Stage, o: &Observation, at: u64, f: &m
     if position >= stage.span {
         return;
     }
-    f.ramp = 1;
+    f.ramp = true;
     if !f.slope.is_finite() || !o.drive.is_finite() || !o.water.is_finite() {
         return;
     }
@@ -168,17 +147,13 @@ impl State {
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_profile_drive(
+pub(crate) fn drive(
     stage: &Stage,
     s: &mut State,
     o: &Observation,
     at: u64,
-    pressure: f32,
     desired: u8,
-    model: &Model,
-    exponent: f32,
-    coefficient: f32,
+    calibration: &Calibration,
     target: f32,
     f: &Forecast,
 ) -> f32 {
@@ -199,12 +174,11 @@ pub extern "C" fn coffee_profile_drive(
         s.pressure_at = 0;
         return fallback;
     }
-    let flow_drive = |value| model.target_drive(value, pressure, exponent, coefficient);
     if matches!(stage.pump, FLOW | TIME) {
         if target == 0.0 {
             return 0.0;
         }
-        let drive = flow_drive(target);
+        let drive = calibration.target_drive(target);
         return if drive.is_finite() { drive } else { fallback };
     }
     let current = if o.drive.is_finite() {
@@ -212,9 +186,9 @@ pub extern "C" fn coffee_profile_drive(
     } else {
         fallback
     };
-    let mut drive = s.pressure_drive(model, f, target, o.pressure, at, current);
+    let mut drive = s.pressure_drive(calibration.model, f, target, o.pressure, at, current);
     if stage.limited != 0 {
-        let ceiling = flow_drive(stage.limit);
+        let ceiling = calibration.target_drive(stage.limit);
         if !ceiling.is_finite() {
             return fallback;
         }
@@ -224,21 +198,13 @@ pub extern "C" fn coffee_profile_drive(
     s.drive
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_profile_shadow_drive(
-    stage: &Stage,
-    model: &Model,
-    exponent: f32,
-    coefficient: f32,
-    f: &Forecast,
-    pressure: f32,
-) -> f32 {
-    if f.ramp == 0 || !f.pressure.is_finite() {
+pub(crate) fn shadow_drive(stage: &Stage, calibration: &Calibration, f: &Forecast) -> f32 {
+    if !f.ramp || !f.pressure.is_finite() {
         return f32::NAN;
     }
     let mut required = 0.0f32.max((f.target - f.base) / GAIN);
     if stage.limited != 0 {
         required = required.min(stage.limit);
     }
-    model.target_drive(required, pressure, exponent, coefficient)
+    calibration.target_drive(required)
 }

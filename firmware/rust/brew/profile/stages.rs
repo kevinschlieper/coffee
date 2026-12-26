@@ -1,5 +1,6 @@
 //! Evaluate admitted stages on the brew owner. Check global exits first,
 //! then allow at most one transition on each observation.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 use super::{
     ABORT, ACTUAL, ADVANCE, CUP_WEIGHT, DRIVE, Exit, FINISH, FLOW, FROM_STAGE, HOLD, LITERAL,
     PRESSURE, PREVIOUS, Program, SHOT_WATER, STAGE_TIME, STAGE_WATER, Stage, TIME,
@@ -162,11 +163,37 @@ pub extern "C" fn coffee_profile_time_target(
     true
 }
 
-struct Calibration<'a> {
+pub(crate) struct Calibration<'a> {
     model: &'a Model,
-    pressure: f32,
+    pub(crate) pressure_mbar: f32,
     exponent: f32,
     coefficient: f32,
+}
+
+impl<'a> Calibration<'a> {
+    pub(crate) fn new(
+        model: &'a Model,
+        pressure_mbar: f32,
+        exponent: f32,
+        coefficient: f32,
+    ) -> Self {
+        Self {
+            model,
+            pressure_mbar,
+            exponent,
+            coefficient,
+        }
+    }
+
+    pub(crate) fn predict(&self, drive: f32) -> f32 {
+        self.model
+            .predict(drive, self.pressure_mbar, self.exponent, self.coefficient)
+    }
+
+    fn target_drive(&self, flow: f32) -> f32 {
+        self.model
+            .target_drive(flow, self.pressure_mbar, self.exponent, self.coefficient)
+    }
 }
 
 impl State {
@@ -234,9 +261,7 @@ impl State {
             ) {
                 return value;
             }
-            let full = c
-                .model
-                .predict(100.0, c.pressure, c.exponent, c.coefficient);
+            let full = c.predict(100.0);
             return if full.is_finite() {
                 full
             } else {
@@ -354,6 +379,38 @@ pub extern "C" fn coffee_profile_value(
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
+pub extern "C" fn coffee_profile_forecast(
+    s: &State,
+    stage: &Stage,
+    o: &Observation,
+    at: u64,
+    out: &mut MaybeUninit<tracking::Forecast>,
+) {
+    let f = out.write(tracking::Forecast::default());
+    tracking::forecast(s, stage, o, at, f);
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_profile_drive(
+    stage: &Stage,
+    s: &mut State,
+    o: &Observation,
+    at: u64,
+    pressure: f32,
+    desired: u8,
+    model: &Model,
+    exponent: f32,
+    coefficient: f32,
+    target: f32,
+    f: &tracking::Forecast,
+) -> f32 {
+    let calibration = Calibration::new(model, pressure, exponent, coefficient);
+    tracking::drive(stage, s, o, at, desired, &calibration, target, f)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
 pub extern "C" fn coffee_profile_step(
     p: &Program,
     s: &mut State,
@@ -365,36 +422,18 @@ pub extern "C" fn coffee_profile_step(
     coefficient: f32,
     out: &mut MaybeUninit<Decision>,
 ) {
-    out.write(advance(
-        p,
-        s,
-        o,
-        start,
-        model,
-        pressure,
-        exponent,
-        coefficient,
-    ));
+    let calibration = Calibration::new(model, pressure, exponent, coefficient);
+    out.write(advance(p, s, o, start, &calibration));
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn advance(
     p: &Program,
     s: &mut State,
     o: &Observation,
     start: u64,
-    model: &Model,
-    pressure: f32,
-    exponent: f32,
-    coefficient: f32,
+    calibration: &Calibration,
 ) -> Decision {
-    let calibration = Calibration {
-        model,
-        pressure,
-        exponent,
-        coefficient,
-    };
-    s.step(p, o, start, &calibration).unwrap_or_else(|| {
+    s.step(p, o, start, calibration).unwrap_or_else(|| {
         s.terminal = ABORT as u8;
         Decision {
             action: ABORT as u8,

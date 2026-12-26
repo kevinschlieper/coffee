@@ -94,7 +94,7 @@ impl State {
         let p = &mut self.preinfusion;
         if p.phase == pre::PRESSURIZED {
             if input.fresh {
-                let drive = stages::tracking::coffee_profile_bloom_drive(
+                let drive = stages::tracking::bloom_drive(
                     &mut p.drive,
                     &mut p.drive_at,
                     p.pressure as f32 / 1000.0 - m.filtered_pressure_mbar as f32 / 1000.0,

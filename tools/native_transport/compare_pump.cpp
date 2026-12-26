@@ -3,7 +3,26 @@
 #include "pump_flow_controller.hpp"
 #include "preinfusion_controller.hpp"
 #include "brew_pump_decision.hpp"
-#include "brew_pressure_tracker.hpp"
+#include "pump_flow_debug.h"
+
+// Only the differential test inspects the individual forecast and drive.
+struct BrewPressureForecast {
+    float slope = NAN;
+    float pressure = NAN;
+    float target = NAN;
+    float base = NAN;
+    bool ramp = false;
+};
+
+static_assert(sizeof(BrewPressureForecast) == 20, "Rust pressure forecast");
+extern "C" {
+void coffee_profile_forecast(const BrewProfileState &profile, const coffee_profile_stage_t &stage,
+        const BrewProfileObservation &input, uint64_t at, BrewPressureForecast *forecast);
+float coffee_profile_drive(const coffee_profile_stage_t &stage, BrewProfileState &state,
+        const BrewProfileObservation &input, uint64_t at, float pressure_mbar,
+        uint8_t desired, const coffee_pump_flow_model_t &model, float exponent,
+        float coefficient, float target, const BrewPressureForecast &forecast);
+}
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,7 +32,6 @@
 #undef COFFEE_PREINFUSION_CONTROLLER_HPP
 #undef COFFEE_BREW_PROFILE_HPP
 #undef COFFEE_BREW_TIME_PRIORITY_HPP
-#undef COFFEE_BREW_PRESSURE_TRACKER_HPP
 namespace original {
 #include "upstream_pump_flow_model.hpp"
 }
