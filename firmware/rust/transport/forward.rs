@@ -9,6 +9,13 @@ pub(super) const INVALID: u32 = 4;
 pub(super) const LOCK_TIMEOUT: u32 = 5;
 pub(super) const CONTROL_OWNED: u32 = 6;
 
+// Validate the full-width direction before converting it to the queue's
+// one-byte field. Reject an invalid span before the FFI adapter borrows it.
+pub(super) fn command_port(direction: u32, length: usize) -> Option<u8> {
+    (direction < 2 && (1..=crate::snapshots::UartTransfer::EMPTY.bytes.len()).contains(&length))
+        .then_some(direction as u8)
+}
+
 pub(super) fn write(
     len: usize,
     mut waits: u32,

@@ -18,9 +18,6 @@ impl Producer {
         payload: &[u8],
         receipt: &mut core::mem::MaybeUninit<CommandReceipt>,
     ) -> u8 {
-        if port >= 2 || payload.is_empty() {
-            return INVALID;
-        }
         let mut item = UartTransfer::EMPTY;
         let Some(dest) = item.bytes.get_mut(..payload.len()) else {
             return INVALID;

@@ -298,7 +298,8 @@ enum { COFFEE_SUPERVISOR_STACK_BYTES = 4096, MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8
 
 #include "uart_scheduler.h"
 
-static const char first[65] = "a", second[65] = "b", profile[65] = PROFILE_REVISION, other[65] = "other";
+static const char first[65] = "a", second[65] = "b", profile[65] = PROFILE_REVISION;
+static char other[65] = PROFILE_REVISION;
 #ifdef COFFEE_SHOT_REPLAY
 // This isolated cleaning test and the complete boot run in different
 // processes. Open a real control owner for the cleaning transition.
@@ -399,6 +400,9 @@ static void replay_client_begin(void) {
     assert(granted == 4 && started == 1);
     assert(!active_run() && !generated_command_running());
     for (unsigned i = 0; i < 50; ++i) observe_byte();
+    // A well-formed revision that differs only in the final nibble must
+    // neither attach nor authorize a later retry or control session.
+    other[63] = profile[63] == '0' ? '1' : '0';
     assert(coffee_machine_attach(first, other) == MACHINE_PROFILE_MISMATCH);
     data_available = false;
     assert(coffee_machine_attach(first, profile) == MACHINE_START_FAILED && !active_run());
@@ -513,7 +517,9 @@ int main(void) {
     uint8_t bytes[] = {COFFEE_BUILTIN_FRAME_LCC_COMMAND_HEADER, 0, 0, 0, 0};
     bytes[frame->checksum_offset] = coffee_protocol_checksum(bytes, frame->checksum_start,
         frame->checksum_end, frame->checksum_mask);
-    uint8_t oversize[65] = {0};
+    uint8_t oversize[COFFEE_TRANSPORT_CHUNK_BYTES + 1] = {0};
+    assert(coffee_command_submit(0, NULL, 1, &receipt) == COFFEE_ISSUE_INVALID);
+    assert(coffee_command_submit(2, bytes, 1, &receipt) == COFFEE_ISSUE_INVALID);
     assert(coffee_command_submit(0, bytes, 0, &receipt) == COFFEE_ISSUE_INVALID);
     assert(coffee_command_submit(0, oversize, sizeof(oversize), &receipt) == COFFEE_ISSUE_INVALID);
     assert(coffee_command_submit(256, bytes, 1, &receipt) == COFFEE_ISSUE_INVALID);
@@ -525,7 +531,8 @@ int main(void) {
     assert(coffee_command_claim(1, true));
     assert(coffee_command_claim(3, false));
     assert(coffee_command_submit(0, bytes, 1, &receipt) == COFFEE_ISSUE_OWNED);
-    assert(coffee_command_submit(1, bytes, 1, &receipt) == COFFEE_ISSUE_ACCEPTED);
+    assert(coffee_command_submit(1, oversize, COFFEE_TRANSPORT_CHUNK_BYTES, &receipt)
+           == COFFEE_ISSUE_ACCEPTED);
     for (unsigned i = 1; i < UINT8_MAX; ++i) assert(coffee_command_claim(1, true));
     assert(!coffee_command_claim(3, true));
     assert(!coffee_command_claim(3, false));

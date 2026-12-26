@@ -1,5 +1,5 @@
 //! Synchronous host driver bindings for the transport replay.
-use super::{Check, Context, Notify, coffee_validate_egress_bytes, forward::*};
+use super::{Check, Context, Notify, forward::*};
 
 type Write = extern "C" fn(Context, *const u8, usize) -> i32;
 type Lock = extern "C" fn(Context, u32) -> bool;
@@ -64,7 +64,7 @@ pub unsafe extern "C" fn coffee_forward_serialized_chunk(
     if writer.is_none() || abort.is_none() || pause.is_none() {
         return INVALID;
     }
-    if !coffee_validate_egress_bytes(direction, bytes, len) {
+    if bytes.is_null() || command_port(direction, len).is_none() {
         return INVALID;
     }
     serialized(

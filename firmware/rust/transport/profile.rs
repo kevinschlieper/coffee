@@ -2,7 +2,7 @@
 //! be opened. Unknown fields, escaped strings and arrays are rejected
 //! immediately, without recursing into values or allocating a JSON tree.
 #![forbid(unsafe_code)]
-use super::{UartConfig, coffee_validate_uart_pair};
+use super::UartConfig;
 
 pub(super) const MAX_BYTES: usize = 4096;
 const PINS: u64 = (1 << 1)
@@ -15,6 +15,38 @@ const PINS: u64 = (1 << 1)
     | (1 << 17)
     | (1 << 18);
 const BASIS: &[u8] = b"Bianca 9600 8N1 inverted RX/TX; unverified for Victoria";
+
+pub(super) fn valid_pair(
+    ports: &[UartConfig; 2],
+    allowed: u64,
+    minimum: u32,
+    maximum: u32,
+) -> bool {
+    if minimum == 0 || minimum > maximum {
+        return false;
+    }
+    let mut available = allowed;
+    for (index, port) in ports.iter().enumerate() {
+        if port.id as usize != index
+            || !(minimum as i32..=maximum as i32).contains(&port.baudrate)
+            || !(5..=8).contains(&port.bits)
+            || !(-1..=1).contains(&port.parity)
+            || !(1..=2).contains(&port.stop)
+        {
+            return false;
+        }
+        for pin in [port.rx, port.tx] {
+            let Some(bit) = 1_u64.checked_shl(pin as u32) else {
+                return false;
+            };
+            if available & bit == 0 {
+                return false;
+            }
+            available &= !bit;
+        }
+    }
+    true
+}
 
 struct Reader<'a>(&'a [u8]);
 
@@ -204,8 +236,7 @@ impl<'a> Reader<'a> {
             })
         })?;
         self.trim();
-        (self.0.is_empty() && coffee_validate_uart_pair(Some(ports), pins, 1200, 115200))
-            .then_some(())
+        (self.0.is_empty() && valid_pair(ports, pins, 1200, 115200)).then_some(())
     }
 }
 

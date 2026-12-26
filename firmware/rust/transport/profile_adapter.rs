@@ -5,6 +5,17 @@ use core::mem::MaybeUninit;
 
 #[cfg(not(target_arch = "xtensa"))]
 #[unsafe(no_mangle)]
+extern "C" fn coffee_validate_uart_pair(
+    ports: Option<&[UartConfig; 2]>,
+    allowed: u64,
+    minimum: u32,
+    maximum: u32,
+) -> bool {
+    ports.is_some_and(|p| profile::valid_pair(p, allowed, minimum, maximum))
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn coffee_machine_profile_decode(
     bytes: *const u8,
     size: usize,

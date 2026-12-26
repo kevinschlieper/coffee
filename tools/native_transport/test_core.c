@@ -280,22 +280,6 @@ static int test_forward_errors_are_bounded_and_report_prefix(void) {
     return 0;
 }
 
-static int test_generated_egress_validation(void) {
-    uint8_t payload[COFFEE_TRANSPORT_CHUNK_BYTES + 1] = {0x3f, 0x00, 0xff};
-    CHECK(coffee_validate_egress_bytes(COFFEE_DIR_LCC_TO_GICAR,
-                                       payload, 1));
-    CHECK(coffee_validate_egress_bytes(COFFEE_DIR_GICAR_TO_LCC,
-                                       payload, sizeof(payload) - 1));
-    CHECK(!coffee_validate_egress_bytes((coffee_direction_t)2, payload, 1));
-    CHECK(!coffee_validate_egress_bytes(COFFEE_DIR_LCC_TO_GICAR,
-                                        NULL, 1));
-    CHECK(!coffee_validate_egress_bytes(COFFEE_DIR_LCC_TO_GICAR,
-                                        payload, 0));
-    CHECK(!coffee_validate_egress_bytes(COFFEE_DIR_LCC_TO_GICAR,
-                                        payload, sizeof(payload)));
-    return 0;
-}
-
 static int test_serialized_write_bounds_lock_and_capture_completion(void) {
     const uint8_t input[] = {0x00, 0x3f, 0x80, 0xff};
     fake_writer_t blocked = {.deny_target_lock = true};
@@ -337,7 +321,7 @@ static int test_owner_reservation_preflight(void) {
     return 0;
 }
 
-static int test_candidate_uart_config_and_revision_validation(void) {
+static int test_candidate_uart_config_validation(void) {
     const uint64_t pins = (UINT64_C(1) << 1) | (UINT64_C(1) << 2) |
         (UINT64_C(1) << 5) | (UINT64_C(1) << 6) | (UINT64_C(1) << 7) |
         (UINT64_C(1) << 8) | (UINT64_C(1) << 9) | (UINT64_C(1) << 10) |
@@ -376,12 +360,6 @@ static int test_candidate_uart_config_and_revision_validation(void) {
     ports[0].stop = 3;
     CHECK(!coffee_validate_uart_pair(ports, pins, 1200, 115200));
 
-    const char revision[] =
-        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    CHECK(coffee_profile_revision_matches(revision, revision));
-    CHECK(!coffee_profile_revision_matches(revision,
-        "1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
-    CHECK(!coffee_profile_revision_matches("bad", "bad"));
     return 0;
 }
 
@@ -670,10 +648,9 @@ int main(void) {
     CHECK(test_control_capture_links_original_and_applied_views() == 0);
     CHECK(test_machine_event_ring_has_independent_cursors_and_explicit_gaps() == 0);
     CHECK(test_forward_errors_are_bounded_and_report_prefix() == 0);
-    CHECK(test_generated_egress_validation() == 0);
     CHECK(test_serialized_write_bounds_lock_and_capture_completion() == 0);
     CHECK(test_owner_reservation_preflight() == 0);
-    CHECK(test_candidate_uart_config_and_revision_validation() == 0);
+    CHECK(test_candidate_uart_config_validation() == 0);
     CHECK(test_production_lifecycle_start_snapshot_preserves_admission() == 0);
     CHECK(test_lifecycle_conflict_and_partial_install_rollback() == 0);
     CHECK(test_lifecycle_worker_cleanup_and_join_order() == 0);

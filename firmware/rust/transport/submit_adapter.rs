@@ -73,10 +73,10 @@ unsafe extern "C" fn coffee_command_submit(
     len: usize,
     out: &mut MaybeUninit<CommandReceipt>,
 ) -> u8 {
-    if bytes.is_null() || len > 64 {
+    if bytes.is_null() {
         return INVALID;
     }
-    let Ok(port) = u8::try_from(direction) else {
+    let Some(port) = super::forward::command_port(direction, len) else {
         return INVALID;
     };
     // SAFETY: the binding provides an immutable byte span of this length.
