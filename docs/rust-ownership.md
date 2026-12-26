@@ -673,7 +673,13 @@ error. The transaction verifies the partition before selecting it for boot.
   The worker records the job outcome before notifying the UI.
   A [thermal fit](../firmware/rust/storage/fit.rs) keeps its
   accumulator in the session across batches. A conflicting request cannot
-  reuse the arena until the fit finishes or is cancelled.
+  reuse the arena until the fit finishes or is cancelled. The
+  [fit adapter](../firmware/rust/storage/fit_adapter.rs) checks the task
+  and reserved slot before accessing the next batch. A mismatched arena
+  cannot consume the active fit. The [query worker](../firmware/rust/storage/request_adapter/worker.rs)
+  holds a single loan of the command slot and response buffer through
+  completion. [Shot admission](../firmware/rust/storage/admission.rs)
+  takes either an event or a loss snapshot by reference.
 - The [learning owner](../firmware/rust/storage/corrections.rs) counts
   outstanding stop writes and temperature resets, and publishes both
   snapshots under the data-plane lock. Only the matching job can resolve
@@ -972,7 +978,7 @@ raising a Python exception.
 | [Generated UART commands](../firmware/rust/transport/submit.rs) and [control injection](../firmware/rust/control/request_adapter.rs) | The producer copies bytes into a fixed transfer before queue admission. Injection copies the frame into the control owner's request. Neither completion uses the caller's payload. |
 | [Brew](../firmware/native_transport/coffee_uart_brew_api.inc.h) and [machine event filters](../firmware/native_transport/coffee_uart_data_api.inc.h) | The binding copies the fixed-size configuration or baseline before issuing a request. Each event read uses its own batch. The [Rust filter](../firmware/rust/transport/capture/subscription.rs) returns the selected batch index, time and field changes with the updated baseline. No event pointer crosses into the VM. |
 | [Display](../firmware/native_transport/coffee_uart_layout.inc.h) | The binding copies trace bytes and typed arguments. [Rust admission](../firmware/rust/display/admit.rs) checks the full command name, arity, drawing limits, text size, graph masks and timing. It accepts the legacy format without a pressure trace. Chart previews read exact lists or tuples of built-in numbers and box copied batches only after painting returns. |
-| [Update streams](../firmware/rust/ota/stream_adapter.rs) | The normal and restore paths convert numeric arguments before acquiring the prefix. Rust copies up to 512 bytes into owned storage. Only the socket descriptor and native data survive admission. |
+| [Update streams](../firmware/rust/ota/stream_adapter.rs) | The normal and restore paths convert numeric arguments before acquiring the prefix. Rust copies up to 512 bytes into owned storage. Only the socket descriptor and native data survive admission. Both update writers borrow each body block from a task-local reader. The reader releases the block before advancing and joins the receiver on early return. |
 | [Recipe program](../firmware/native_transport/coffee_uart_recipe_api.inc.h) | Obtain the buffer before borrowing the immutable document string. Rust copies both during the call. |
 | [Text fields](../firmware/rust/client.rs) | C checks VM types. Rust validates and copies identities, capture IDs, shot labels and notes. Statistics timestamps are converted to signed 64-bit values with range and digit errors reported separately. |
 | [BLE selection](../firmware/native_transport/coffee_ble_configure.inc.h) | The address type conversion can invoke Python. It finishes before the binding borrows the address text. The manager gets a decoded address. |
@@ -1050,7 +1056,11 @@ authority, VM memory or parser reservation across the wait.
 [UART authorization and completion](../firmware/rust/control/authority.rs)
 borrow the control state and frame directly. The [water mode](../firmware/rust/control/owners.rs)
 and [pump priming](../firmware/rust/brew/input.rs) checks also use private
-Rust calls. The comparison harness exposes these calls to C on the host.
+Rust calls. Panel composition, BLE timer and notification handling,
+startup, OTA and storage also call their Rust owners directly. The
+[linked checks](rust-stack.md#how-to-check-the-argument) track the
+private functions by their qualified paths. The comparison harness
+can still reach the production owners through host-only bindings.
 
 The [machine event owner](../firmware/rust/transport/capture/events_adapter.rs)
 reserves its ring at startup. The telemetry writer publishes a decoded
