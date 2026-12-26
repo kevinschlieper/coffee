@@ -17,25 +17,21 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
                 event->disc.data, event->disc.length_data);
             break;
         case BLE_GAP_EVENT_DISC_COMPLETE:
-            copy.kind = EVENT_SCAN_COMPLETE;
+            copy.kind = COFFEE_RADIO_LINK_SCAN_COMPLETE;
             copy.status = event->disc_complete.reason;
             copy.generation = (uint32_t)(uintptr_t)argument;
             coffee_scale_queue_callback(&copy);
             break;
         case BLE_GAP_EVENT_CONNECT:
-            copy.kind = EVENT_CONNECT;
+            copy.kind = COFFEE_RADIO_LINK_BEGIN;
             copy.status = event->connect.status;
             copy.connection = event->connect.conn_handle;
             copy.generation = (uint32_t)(uintptr_t)argument;
-#ifdef COFFEE_BLE_ATT_RX_DIAG
-            link_diag_record_actual_event(COFFEE_SCALE_LINK_DIAG_CONNECT, copy.connection,
-                copy.generation, copy.status, copy.received_us);
-#endif
             coffee_scale_queue_callback(&copy);
             break;
         case BLE_GAP_EVENT_MTU: {
             uint32_t generation = (uint32_t)(uintptr_t)argument;
-            copy.kind = EVENT_PEER_MTU_COMPLETE;
+            copy.kind = COFFEE_RADIO_RX_PEER;
             copy.connection = event->mtu.conn_handle;
             copy.generation = generation;
             copy.channel = event->mtu.channel_id;
@@ -45,7 +41,7 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             break;
         }
         case BLE_GAP_EVENT_DISCONNECT:
-            copy.kind = EVENT_DISCONNECT;
+            copy.kind = COFFEE_RADIO_LINK_DISCONNECT;
             copy.status = event->disconnect.reason;
             copy.connection = event->disconnect.conn.conn_handle;
             copy.generation = (uint32_t)(uintptr_t)argument;
@@ -54,36 +50,29 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
             break;
 #ifdef COFFEE_BLE_ATT_RX_DIAG
         case BLE_GAP_EVENT_CONN_UPDATE_REQ:
-            link_diag_record_update_request(
-                COFFEE_SCALE_LINK_DIAG_CONN_UPDATE_REQUEST,
-                event->conn_update_req.conn_handle,
-                (uint32_t)(uintptr_t)argument, copy.received_us,
-                event->conn_update_req.peer_params,
-                event->conn_update_req.self_params);
+        case BLE_GAP_EVENT_L2CAP_UPDATE_REQ: {
+            coffee_scale_link_diag_params_t peer, local;
+            coffee_scale_link_event(event->type == BLE_GAP_EVENT_CONN_UPDATE_REQ
+                    ? COFFEE_SCALE_LINK_DIAG_CONN_UPDATE_REQUEST
+                    : COFFEE_SCALE_LINK_DIAG_L2CAP_UPDATE_REQUEST,
+                event->conn_update_req.conn_handle, (uint32_t)(uintptr_t)argument,
+                copy.received_us, 0,
+                gap_parameters(&peer, event->conn_update_req.peer_params),
+                gap_parameters(&local, event->conn_update_req.self_params));
             break;
-        case BLE_GAP_EVENT_L2CAP_UPDATE_REQ:
-            link_diag_record_update_request(
-                COFFEE_SCALE_LINK_DIAG_L2CAP_UPDATE_REQUEST,
-                event->conn_update_req.conn_handle,
-                (uint32_t)(uintptr_t)argument, copy.received_us,
-                event->conn_update_req.peer_params,
-                event->conn_update_req.self_params);
-            break;
+        }
         case BLE_GAP_EVENT_CONN_UPDATE:
-            link_diag_record_actual_event(COFFEE_SCALE_LINK_DIAG_CONN_UPDATE,
-                event->conn_update.conn_handle,
-                (uint32_t)(uintptr_t)argument,
-                event->conn_update.status, copy.received_us);
+            coffee_scale_link_event(COFFEE_SCALE_LINK_DIAG_CONN_UPDATE,
+                event->conn_update.conn_handle, (uint32_t)(uintptr_t)argument,
+                copy.received_us, event->conn_update.status, NULL, NULL);
             break;
         case BLE_GAP_EVENT_ENC_CHANGE:
-            link_diag_record_actual_event(
-                COFFEE_SCALE_LINK_DIAG_ENCRYPTION_CHANGE,
-                event->enc_change.conn_handle,
-                (uint32_t)(uintptr_t)argument,
-                event->enc_change.status, copy.received_us);
+            coffee_scale_link_event(COFFEE_SCALE_LINK_DIAG_ENCRYPTION_CHANGE,
+                event->enc_change.conn_handle, (uint32_t)(uintptr_t)argument,
+                copy.received_us, event->enc_change.status, NULL, NULL);
             break;
         case BLE_GAP_EVENT_TERM_FAILURE:
-            copy.kind = EVENT_DIAG_TERM_FAILURE;
+            copy.kind = COFFEE_RADIO_LINK_TERM_FAILURE;
             copy.status = event->term_failure.status;
             copy.connection = event->term_failure.conn_handle;
             copy.generation = (uint32_t)(uintptr_t)argument;

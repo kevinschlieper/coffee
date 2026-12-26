@@ -104,8 +104,12 @@ _Static_assert(sizeof(coffee_scale_link_diag_status_t) == 24U &&
                "link diagnostic snapshot ABI");
 
 /* The Rust callback owns the lifecycle checks around the driver lookup. */
-bool coffee_scale_actual(coffee_scale_link_diag_event_t *event);
-void coffee_scale_link_event(coffee_scale_link_diag_event_t *event);
+_Static_assert(sizeof(coffee_scale_link_diag_actual_t) == 10 &&
+               sizeof(coffee_scale_link_diag_params_t) == 8, "GAP descriptor ABI");
+bool coffee_scale_actual(uint16_t handle, coffee_scale_link_diag_actual_t *actual);
+void coffee_scale_link_event(uint8_t kind, uint16_t handle, uint32_t generation,
+        uint64_t time_us, int32_t status, const coffee_scale_link_diag_params_t *peer,
+        const coffee_scale_link_diag_params_t *local);
 #ifndef __XTENSA__
 void coffee_scale_link_diag_init(void);
 bool coffee_scale_link_diag_current_locked(uint16_t handle, uint32_t generation, bool pending);

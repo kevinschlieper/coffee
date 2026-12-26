@@ -1,3 +1,8 @@
+static uint16_t uuid16_value(const ble_uuid_any_t *uuid) {
+    if (uuid == NULL || uuid->u.type != BLE_UUID_TYPE_16) return 0;
+    return uuid->u16.value;
+}
+
 static int setup_mtu_callback(uint16_t connection,
         const struct ble_gatt_error *error, uint16_t mtu, void *argument) {
     callback_event_t event = {

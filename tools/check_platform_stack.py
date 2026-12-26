@@ -1059,6 +1059,10 @@ def verify(rust):
         called = reachable([roots[entry]["address"]])
         if missing := drivers - {graph[pc]["name"] for pc in called}:
             raise ValueError(f"missing {entry} paths to {sorted(missing)}")
+    callbacks = reachable([roots["coffee_scale_queue_callback"]["address"]])
+    if ("coffee_scale_link_event" in roots) != any(
+            graph[pc]["name"] == "coffee_scale_actual" for pc in callbacks):
+        raise ValueError("unverified diagnostic GAP connection descriptor")
     reports = reachable([roots["coffee_scale_advertisement"]["address"]])
     expected = {"coffee_scale_received_us", "coffee_scale_send_callback", "coffee_scale_signal_manager"}
     if missing := expected - {graph[pc]["name"] for pc in reports}:

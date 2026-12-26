@@ -1,7 +1,7 @@
 //! Boot-lifetime BLE diagnostics. A failed termination attempt is visible
 //! in history but cannot displace an accepted request for a different link.
 #![forbid(unsafe_code)]
-use core::{ffi::CStr, mem::MaybeUninit};
+use core::ffi::CStr;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -45,11 +45,46 @@ impl Receive {
 }
 
 const CAPACITY: usize = 16;
+pub(super) const CONNECT: u8 = 1;
+const UPDATE_REQUEST: u8 = 2;
+const L2CAP_REQUEST: u8 = 3;
+const UPDATED: u8 = 4;
+const ENCRYPTION: u8 = 5;
 const ATTEMPT: u8 = 6;
 pub(super) const FAILURE: u8 = 7;
 pub(super) const DISCONNECT: u8 = 8;
 #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
 const MATCHED: u8 = 1 << 3;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(super) struct Parameters {
+    min: u16,
+    max: u16,
+    latency: u16,
+    timeout: u16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(super) struct Actual {
+    interval: u16,
+    latency: u16,
+    timeout: u16,
+    role: u8,
+    security: u8,
+    key_size: u8,
+    reserved: u8,
+}
+
+// Only the VM reads the active variant, selected by flags. A driver
+// can fill a detached descriptor but cannot change the event identity.
+#[repr(C)]
+#[derive(Clone, Copy)]
+union Details {
+    actual: Actual,
+    request: [Parameters; 2],
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -66,8 +101,29 @@ pub(super) struct Event {
     correlated_origin: u8,
     correlated_reason: u8,
     flags: u8,
-    // Preserve the C union without reading any unused bytes.
-    data: MaybeUninit<[u16; 8]>,
+    data: Details,
+}
+
+impl Event {
+    pub(super) fn new(time_us: u64, handle: u16, generation: u32, kind: u8, status: i32) -> Self {
+        Self {
+            time_us,
+            handle,
+            generation,
+            kind,
+            status,
+            sequence: 0,
+            cause_sequence: 0,
+            origin: 0,
+            reason: 0,
+            correlated_origin: 0,
+            correlated_reason: 0,
+            flags: 0,
+            data: Details {
+                request: [Parameters::default(); 2],
+            },
+        }
+    }
 }
 
 #[cfg(any(
@@ -75,6 +131,16 @@ pub(super) struct Event {
     feature = "scale-host"
 ))]
 impl Event {
+    pub(super) fn parameters(&mut self, peer: Option<&Parameters>, local: Option<&Parameters>) {
+        if matches!(self.kind, UPDATE_REQUEST | L2CAP_REQUEST) {
+            self.flags = (u8::from(peer.is_some()) << 1) | (u8::from(local.is_some()) << 2);
+            self.data.request = [
+                peer.copied().unwrap_or_default(),
+                local.copied().unwrap_or_default(),
+            ];
+        }
+    }
+
     pub(super) fn current(&self, owner: &super::lifecycle::Owner) -> bool {
         owner.diagnostic_current(self.handle, self.generation, true)
     }
@@ -82,20 +148,22 @@ impl Event {
     pub(super) fn receive(
         &mut self,
         current: impl FnOnce(&Self) -> bool,
-        lookup: impl FnOnce(&mut Self) -> bool,
+        lookup: impl FnOnce(u16, &mut Actual) -> bool,
     ) -> bool {
         match self.kind {
             // Connect, connection update and encryption change can carry
             // a live descriptor. A failed operation has no actual values.
-            1 | 4 | 5 if self.status == 0 => {
+            CONNECT | UPDATED | ENCRYPTION if self.status == 0 => {
                 if !current(self) {
                     return false;
                 }
-                if lookup(self) {
+                let mut actual = Actual::default();
+                if lookup(self.handle, &mut actual) {
+                    self.data.actual = actual;
                     self.flags |= 1; // ACTUAL_VALID
                 }
             }
-            1..=5 => {}
+            CONNECT..=ENCRYPTION => {}
             _ => return false,
         }
         true
@@ -123,7 +191,9 @@ pub(super) struct Snapshot {
 }
 
 const _: () = assert!(
-    size_of::<Event>() == 48
+    size_of::<Parameters>() == 8
+        && size_of::<Actual>() == 10
+        && size_of::<Event>() == 48
         && size_of::<Snapshot>() == 792
         && size_of::<Receive>() == 40
         && size_of::<History>() <= 832
@@ -165,19 +235,9 @@ impl History {
         status: i32,
     ) {
         let sequence = self.record(Event {
-            time_us,
-            handle,
-            generation,
-            kind: ATTEMPT,
             origin,
             reason,
-            status,
-            sequence: 0,
-            cause_sequence: 0,
-            correlated_origin: 0,
-            correlated_reason: 0,
-            flags: 0,
-            data: MaybeUninit::new([0; 8]),
+            ..Event::new(time_us, handle, generation, ATTEMPT, status)
         });
         if status == 0 {
             let s = &mut self.view.status;
@@ -192,21 +252,7 @@ impl History {
 
     #[cfg(any(not(target_arch = "xtensa"), feature = "ble-diagnostics"))]
     pub fn complete(&mut self, kind: u8, time_us: u64, handle: u16, generation: u32, status: i32) {
-        let mut event = Event {
-            time_us,
-            handle,
-            generation,
-            kind,
-            status,
-            origin: 0,
-            reason: 0,
-            sequence: 0,
-            cause_sequence: 0,
-            correlated_origin: 0,
-            correlated_reason: 0,
-            flags: 0,
-            data: MaybeUninit::new([0; 8]),
-        };
+        let mut event = Event::new(time_us, handle, generation, kind, status);
         let s = &mut self.view.status;
         if s.pending_active && s.pending_handle == handle && s.pending_generation == generation {
             event.flags |= MATCHED;
@@ -250,11 +296,11 @@ pub(super) fn bucket(value: u8) -> &'static CStr {
 
 pub(super) fn kind(value: u8) -> &'static CStr {
     match value {
-        1 => c"connect",
-        2 => c"conn_update_request",
-        3 => c"l2cap_update_request",
-        4 => c"conn_update",
-        5 => c"encryption_change",
+        CONNECT => c"connect",
+        UPDATE_REQUEST => c"conn_update_request",
+        L2CAP_REQUEST => c"l2cap_update_request",
+        UPDATED => c"conn_update",
+        ENCRYPTION => c"encryption_change",
         ATTEMPT => c"terminate_attempt",
         FAILURE => c"terminate_failure",
         DISCONNECT => c"disconnect",

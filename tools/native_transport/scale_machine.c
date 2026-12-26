@@ -21,6 +21,11 @@ enum { HANDLE = 7, DONE = 14, WAIT = 1 };
 void coffee_scale_lifecycle_enter(void) { assert(!held && !pipeline); held = true; }
 void coffee_scale_leave(void) { assert(held); held = false; }
 int32_t coffee_scale_tare_enter(void) { coffee_scale_lifecycle_enter(); return 13; }
+bool coffee_scale_actual(uint16_t handle, coffee_scale_link_diag_actual_t *actual) {
+    assert(!held && !pipeline && handle == HANDLE);
+    *actual = (coffee_scale_link_diag_actual_t){.interval = 14, .supervision_timeout = 200};
+    return true;
+}
 void coffee_scale_pipeline_enter(void) { assert(!held && !pipeline); pipeline = true; }
 void coffee_scale_pipeline_leave(void) { assert(pipeline); pipeline = false; }
 uint64_t coffee_scale_received_us(void) { assert(!held && !pipeline); return esp_timer_get_time(); }
@@ -254,6 +259,13 @@ void replay_scale_connect(const uint8_t *address, bool preempt) {
     replay_step(&manager, WAIT);
     assert(coffee_ble_output_stop_snapshot(&view));
     assert(view.ready && view.selected && view.connected && view.connection_generation == 1);
+    coffee_scale_link_diag_snapshot_t history;
+    coffee_scale_link_diag_snapshot(&history);
+    assert(history.status.count == 1);
+    const coffee_scale_link_diag_event_t *e = history.events;
+    assert(e->kind == COFFEE_SCALE_LINK_DIAG_CONNECT && e->generation == generation);
+    assert(e->connection_handle == HANDLE && e->flags == COFFEE_SCALE_LINK_DIAG_ACTUAL_VALID);
+    assert(e->data.actual.interval == 14 && e->data.actual.supervision_timeout == 200);
     assert(view.address_type == 1 && !memcmp(view.address, address, 6));
 }
 

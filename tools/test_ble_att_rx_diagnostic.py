@@ -360,27 +360,13 @@ int main(void) {{
         self.assertIn("link_diagnostics_object(&snapshot)",
                       source[explicit_link:explicit_link_end])
 
-    def test_birth_hook_validates_pending_generation_and_gap_fallback_is_delayed_confirmation(self):
-        source = read_native_source((ROOT / "firmware/native_transport/coffee_ble.c"))
-        birth_start = source.index("void coffee_ble_diag_att_dispatch(")
-        birth_end = source.index("uint64_t coffee_ble_diag_att_trace_rx(",
-                                 birth_start)
-        gap = source.index("static int gap_event(struct ble_gap_event *event, void *argument) {")
-        connect = source.index("case BLE_GAP_EVENT_CONNECT:", gap)
-        end = source.index("case BLE_GAP_EVENT_MTU:", connect)
+    def test_gap_diagnostics_and_connection_birth_recheck_the_pending_generation(self):
         with tempfile.TemporaryDirectory(prefix="coffee-connect-") as directory:
             tmp = Path(directory)
-            (tmp / "birth.inc").write_text(source[birth_start:birth_end])
-            (tmp / "gap.inc").write_text(source[connect:end])
-            current = source.index("bool coffee_scale_actual(")
-            params = source.index("static void link_diag_copy_params(", current)
-            actual = source.index("static void link_diag_record_actual_event(", params)
-            (tmp / "link.inc").write_text(
-                source[current:params] + source[actual:source.index("#endif", actual)])
             exe = tmp / "connect"
             command = [
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-I", str(tmp), "-I", str(ROOT / "firmware/native_transport"),
+                "-I", str(ROOT / "firmware/native_transport"),
                 str(ROOT / "tools/native_transport/test_connection_trace.c"),
                 *rust_link_args(feature="scale-host", discard_unused=True), "-o", str(exe)]
             subprocess.run(command, check=True)

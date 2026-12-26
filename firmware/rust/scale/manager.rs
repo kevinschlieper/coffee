@@ -127,8 +127,17 @@ pub(super) fn ingress(event: &mut crate::snapshots::RadioLink) -> bool {
             with_lifecycle(|owner| fence(owner));
         }
         #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
-        (LINK_BEGIN, _) if event.status == 0 => {
-            trace_connection(handle, generation, event.received_us, false);
+        (LINK_BEGIN, _) => {
+            super::diagnostics_adapter::record(super::diagnostics::Event::new(
+                event.received_us,
+                handle,
+                generation,
+                super::diagnostics::CONNECT,
+                event.status,
+            ));
+            if event.status == 0 {
+                trace_connection(handle, generation, event.received_us, false);
+            }
         }
         #[cfg(any(feature = "ble-diagnostics", not(target_arch = "xtensa")))]
         (PROBE_MTU_COMPLETE, _) | (RX_DESCRIPTOR, PROBE_DESC) | (RX_WRITE, PROBE_WRITE) => {

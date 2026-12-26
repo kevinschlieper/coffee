@@ -60,26 +60,6 @@ class NativeOwnerSeamTests(unittest.TestCase):
     def test_peer_completed_mtu_is_captured_before_owner_connect_processing(self):
         self.run_scale_owner("test_scale_discovery.c", "mtu")
 
-    def test_link_diagnostics_preserve_gap_request_acceptance(self):
-        gap = function_body(NATIVE,
-            "static int gap_event(struct ble_gap_event *event, void *argument) {")
-        cases = (
-            "case BLE_GAP_EVENT_CONN_UPDATE_REQ:",
-            "case BLE_GAP_EVENT_L2CAP_UPDATE_REQ:",
-            "case BLE_GAP_EVENT_CONN_UPDATE:",
-            "case BLE_GAP_EVENT_ENC_CHANGE:",
-        )
-        for case in cases:
-            start = gap.index(case)
-            next_case = gap.find("\n        case ", start + len(case))
-            end = len(gap) if next_case < 0 else next_case
-            self.assertNotIn("return", gap[start:end])
-        self.assertTrue(gap.rstrip().endswith("return 0;"))
-        self.assertIn("link_diag_record_update_request", gap)
-        actual = function_body(NATIVE,
-            "bool coffee_scale_actual(")
-        self.assertIn("ble_gap_conn_find(handle, &desc)", actual)
-
     def test_native_module_is_staged_and_links_the_existing_idf_bt_owner(self):
         self.assertIn("coffee_ble.c", CORE_CMAKE)
         self.assertIn("idf_component_get_property(COFFEE_BT_COMPONENT_LIB bt COMPONENT_LIB)",

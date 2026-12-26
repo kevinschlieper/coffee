@@ -1,5 +1,6 @@
 // Platform substitutions are the NimBLE peer type, driver results and clock.
 #include "scale_session.h"
+#include "bookoo_scale_link_diag.h"
 #include "bookoo_scale_gatt.h"
 #include "scale_manager.h"
 #include "bookoo_scale_timer.h"
@@ -37,6 +38,10 @@ bool coffee_sensor_send_scale(const coffee_shot_scale_event_t *event, uint32_t *
 }
 void coffee_scale_lifecycle_enter(void) { assert(!held); held = 1; }
 void coffee_scale_leave(void) { assert(held == 1); held = 0; }
+bool coffee_scale_actual(uint16_t handle, coffee_scale_link_diag_actual_t *actual) {
+    (void)handle; (void)actual;
+    return false;
+}
 void coffee_scale_pipeline_enter(void) { assert(!held); held = 2; }
 void coffee_scale_pipeline_leave(void) { assert(held == 2); held = 0; }
 bool coffee_scale_packet_copy(void *packet, uint8_t *out, size_t count) {

@@ -60,16 +60,37 @@ unsafe extern "C" fn coffee_scale_link_diag_init() {
     feature = "scale-host"
 ))]
 #[unsafe(no_mangle)]
-extern "C" fn coffee_scale_link_event(event: &mut Event) {
+extern "C" fn coffee_scale_link_event(
+    kind: u8,
+    handle: u16,
+    generation: u32,
+    at: u64,
+    status: i32,
+    peer: Option<&diagnostics::Parameters>,
+    local: Option<&diagnostics::Parameters>,
+) {
+    let mut event = Event::new(at, handle, generation, kind, status);
+    event.parameters(peer, local);
+    record(event);
+}
+
+#[cfg(any(
+    all(target_arch = "xtensa", feature = "ble-diagnostics"),
+    feature = "scale-host"
+))]
+pub(super) fn record(mut event: Event) {
     use super::lifecycle_adapter::manager;
     unsafe extern "C" {
-        safe fn coffee_scale_actual(event: &mut Event) -> bool;
+        safe fn coffee_scale_actual(handle: u16, out: &mut diagnostics::Actual) -> bool;
     }
     // NimBLE takes its own lock. Never hold owner_mux across the lookup.
-    if event.receive(|e| manager(|o| e.current(o)), |e| coffee_scale_actual(e)) {
+    if event.receive(
+        |e| manager(|o| e.current(o)),
+        |handle, out| coffee_scale_actual(handle, out),
+    ) {
         super::lifecycle_adapter::access(|radio| {
             if event.current(&radio.lifecycle) {
-                radio.diagnostics.history.record(*event);
+                radio.diagnostics.history.record(event);
             }
         });
     }

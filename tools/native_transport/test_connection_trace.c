@@ -21,8 +21,31 @@ static uint64_t now;
 #define COFFEE_BLE_ATT_RX_DIAG 1
 #define portENTER_CRITICAL(m) do { assert(!*(m)); *(m) = 1; } while (0)
 #define portEXIT_CRITICAL(m) do { assert(*(m)); *(m) = 0; } while (0)
-uint64_t coffee_scale_received_us(void) { assert(!owner_mux); return now; }
-struct ble_gap_event { struct { int status; uint16_t conn_handle; } connect; };
+static int64_t esp_timer_get_time(void) { assert(!owner_mux); return now; }
+enum {
+    BLE_GAP_EVENT_DISC = 2, BLE_GAP_EVENT_DISC_COMPLETE, BLE_GAP_EVENT_MTU,
+    BLE_GAP_EVENT_DISCONNECT, BLE_GAP_EVENT_CONN_UPDATE_REQ,
+    BLE_GAP_EVENT_L2CAP_UPDATE_REQ, BLE_GAP_EVENT_CONN_UPDATE, BLE_GAP_EVENT_ENC_CHANGE,
+    BLE_GAP_EVENT_TERM_FAILURE, BLE_GAP_EVENT_NOTIFY_RX, BLE_L2CAP_CID_ATT = 4,
+};
+struct os_mbuf { uint16_t len; };
+#define OS_MBUF_PKTLEN(m) ((m)->len)
+struct ble_gap_upd_params { uint16_t itvl_min, itvl_max, latency, supervision_timeout; };
+struct ble_gap_event {
+    int type;
+    struct { int status; uint16_t conn_handle; } connect, conn_update, enc_change, term_failure;
+    struct { uint16_t conn_handle; struct ble_gap_upd_params *peer_params, *self_params; } conn_update_req;
+    struct { uint16_t conn_handle, channel_id, value; } mtu;
+    struct { uint16_t conn_handle, attr_handle; struct os_mbuf *om; } notify_rx;
+    struct { int reason; struct { uint16_t conn_handle; } conn; } disconnect;
+    struct { int reason; } disc_complete;
+    struct {
+        struct {uint8_t type, val[6];} addr;
+        int8_t rssi;
+        const uint8_t *data;
+        uint8_t length_data;
+    } disc;
+};
 #include "scale_manager.h"
 typedef coffee_radio_link_t callback_event_t;
 struct ble_gap_conn_desc {
@@ -44,13 +67,15 @@ static int ble_gap_conn_find(uint16_t handle, struct ble_gap_conn_desc *desc) {
     desc->sec_state.encrypted = 1;
     return 0;
 }
-#include "link.inc"
+#include "coffee_ble_link_callbacks.inc.h"
 static unsigned entries;
 void coffee_scale_lifecycle_enter(void) { portENTER_CRITICAL(&owner_mux); ++entries; }
 void coffee_scale_leave(void) { portEXIT_CRITICAL(&owner_mux); }
 static unsigned signals, allocations;
-void *coffee_scale_current_manager(void) { return &signals; }
-void coffee_scale_signal_manager(void *task) {
+typedef void *TaskHandle_t;
+#define ulTaskNotifyTake(clear, ticks) 0
+static void *xTaskGetCurrentTaskHandle(void) { return &signals; }
+static void xTaskNotifyGive(void *task) {
     assert(task == &signals && !owner_mux);
     ++signals;
 }
@@ -60,7 +85,8 @@ void *coffee_trace_allocate(size_t count, size_t size) {
 }
 void coffee_trace_release(void *pointer) { (void)pointer; assert(false); }
 static bool copy_ok;
-bool coffee_scale_packet_copy(void *packet, uint8_t *destination, size_t count) {
+static int os_mbuf_copydata(void *packet, int offset, size_t count, uint8_t *destination) {
+    assert(!offset);
     assert(!owner_mux && count == COFFEE_SCALE_ATT_TRACE_MAX_PDU_BYTES);
     // Inspect from a second caller while the mbuf copy is in progress.
     coffee_scale_att_trace_page_t page;
@@ -69,9 +95,9 @@ bool coffee_scale_packet_copy(void *packet, uint8_t *destination, size_t count) 
     assert(coffee_scale_att_trace_read(1, 0, &out, &page) && !page.has_record);
     assert(entries == before + 1 && !owner_mux);
     memcpy(destination, packet, count);
-    return copy_ok;
+    return copy_ok ? 0 : -1;
 }
-int32_t coffee_trace_terminate(uint16_t handle, uint8_t reason) {
+static int ble_gap_terminate(uint16_t handle, uint8_t reason) {
     assert(!owner_mux && handle == 0x77 && reason == 19);
     return 17;
 }
@@ -83,13 +109,52 @@ bool coffee_scale_send_callback(void *queue, const callback_event_t *event) {
     ++queued;
     return true;
 }
-#include "birth.inc"
-static void connected(struct ble_gap_event *event, uint32_t generation) {
-    void *argument = (void *)(uintptr_t)generation;
-    callback_event_t copy = {.received_us = now};
-    switch (BLE_GAP_EVENT_CONNECT) {
-#include "gap.inc"
-    }
+void coffee_scale_pipeline_enter(void) { assert(!owner_mux); }
+void coffee_scale_pipeline_leave(void) { assert(!owner_mux); }
+#include "coffee_ble_event_setup.inc.h"
+#include "coffee_ble_gap_callback.inc.h"
+
+static void dispatch(struct ble_gap_event *event, uint32_t generation) {
+    assert(gap_event(event, (void *)(uintptr_t)generation) == 0);
+}
+
+static void updates(void) {
+    struct ble_gap_upd_params peer = {9, 15, 2, 300};
+    struct ble_gap_upd_params local = {10, 14, 1, 200};
+    struct ble_gap_event event = {
+        .type = BLE_GAP_EVENT_CONN_UPDATE_REQ,
+        .conn_update_req = {0x77, &peer, &local}
+    };
+    dispatch(&event, 30);
+    assert(peer.itvl_min == 9 && local.itvl_min == 10);
+    event.type = BLE_GAP_EVENT_L2CAP_UPDATE_REQ;
+    event.conn_update_req.self_params = NULL;
+    dispatch(&event, 30);
+    memset(&peer, 0, sizeof(peer));
+    memset(&local, 0, sizeof(local));
+    event.type = BLE_GAP_EVENT_CONN_UPDATE;
+    event.conn_update.conn_handle = 0x77;
+    event.conn_update.status = 7;
+    dispatch(&event, 30);
+    event.type = BLE_GAP_EVENT_ENC_CHANGE;
+    event.enc_change.conn_handle = 0x77;
+    dispatch(&event, 30);
+    coffee_scale_link_diag_snapshot_t history;
+    coffee_scale_link_diag_snapshot(&history);
+    assert(history.status.count == 5 && lookups == 2);
+    const coffee_scale_link_diag_event_t *e = history.events;
+    assert(e[1].kind == COFFEE_SCALE_LINK_DIAG_CONN_UPDATE_REQUEST);
+    assert(e[1].flags == (COFFEE_SCALE_LINK_DIAG_PEER_PARAMS_VALID |
+                          COFFEE_SCALE_LINK_DIAG_SELF_PARAMS_VALID));
+    assert(e[1].data.update_request.peer.interval_max == 15);
+    assert(e[1].data.update_request.self.supervision_timeout == 200);
+    assert(e[2].kind == COFFEE_SCALE_LINK_DIAG_L2CAP_UPDATE_REQUEST);
+    assert(e[2].flags == COFFEE_SCALE_LINK_DIAG_PEER_PARAMS_VALID);
+    assert(e[2].data.update_request.peer.latency == 2);
+    assert(e[3].kind == COFFEE_SCALE_LINK_DIAG_CONN_UPDATE && e[3].status == 7 && !e[3].flags);
+    assert(e[4].kind == COFFEE_SCALE_LINK_DIAG_ENCRYPTION_CHANGE);
+    assert(e[4].flags == COFFEE_SCALE_LINK_DIAG_ACTUAL_VALID);
+    assert(e[4].data.actual.interval == 24);
 }
 
 int main(void) {
@@ -107,10 +172,12 @@ int main(void) {
     // attach a stale descriptor to the history of the next connection.
     assert(coffee_scale_lifecycle_begin_attempt_locked(31));
     expire_attempt = true;
-    link_diag_record_actual_event(COFFEE_SCALE_LINK_DIAG_CONNECT, 0x77, 31, 0, 90);
+    struct ble_gap_event event = {.type = BLE_GAP_EVENT_CONNECT, .connect = {.conn_handle = 0x77}};
+    now = 90;
+    dispatch(&event, 31);
     expire_attempt = false;
-    assert(lookups == 1);
-    lookups = 0;
+    assert(lookups == 1 && queued == 1 && signals == 1);
+    lookups = queued = signals = 0;
     assert(coffee_scale_lifecycle_begin_attempt_locked(30));
     now = 100;
     coffee_trace_receipt_t reply;
@@ -125,15 +192,14 @@ int main(void) {
     coffee_ble_diag_att_trace_connection_birth(0x77, 29);
     coffee_ble_diag_att_trace_connection_birth(BLE_HS_CONN_HANDLE_NONE, 30);
     assert(!read_trace().connection_birth_seen);
-    struct ble_gap_event event = {.connect = {.conn_handle = 0x77}};
-    connected(&event, 29);
+    dispatch(&event, 29);
     assert(!lookups);
     assert(!read_trace().connected_at_us);
     now = 105;
     coffee_ble_diag_att_trace_connection_birth(0x77, 30);
     assert(read_trace().connection_birth_seen && !read_trace().connected_at_us);
     now = 120;
-    connected(&event, 30);
+    dispatch(&event, 30);
     coffee_scale_link_diag_snapshot_t history;
     before = entries;
     coffee_scale_link_diag_snapshot(&history);
@@ -151,6 +217,7 @@ int main(void) {
     assert(link->data.actual.interval == 24);
     assert(link->data.actual.security_flags == COFFEE_SCALE_LINK_DIAG_SECURITY_ENCRYPTED);
     assert(queued == 2 && read_trace().connection_birth_at_us == 105);
+    updates();
     assert(coffee_scale_lifecycle_take_connection_attempt_locked(30, true));
     uint8_t bytes[600];
     memset(bytes, 0x5a, sizeof(bytes));

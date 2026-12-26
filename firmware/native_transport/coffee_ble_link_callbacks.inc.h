@@ -1,12 +1,5 @@
-static uint16_t uuid16_value(const ble_uuid_any_t *uuid) {
-    if (uuid == NULL || uuid->u.type != BLE_UUID_TYPE_16) return 0;
-    return uuid->u16.value;
-}
-
 #ifdef COFFEE_BLE_ATT_RX_DIAG
-bool coffee_scale_actual(coffee_scale_link_diag_event_t *event) {
-    uint16_t handle = event->connection_handle;
-    coffee_scale_link_diag_actual_t *actual = &event->data.actual;
+bool coffee_scale_actual(uint16_t handle, coffee_scale_link_diag_actual_t *actual) {
     struct ble_gap_conn_desc desc = { 0 };
     /* Called from the GAP callback without owner_mux; the pinned NimBLE API
      * takes its own host lock while reading the live descriptor. */
@@ -24,43 +17,11 @@ bool coffee_scale_actual(coffee_scale_link_diag_event_t *event) {
     return true;
 }
 
-static void link_diag_copy_params(coffee_scale_link_diag_params_t *target,
-                                  const struct ble_gap_upd_params *source) {
-    if (target == NULL || source == NULL) return;
-    target->interval_min = source->itvl_min;
-    target->interval_max = source->itvl_max;
-    target->latency = source->latency;
-    target->supervision_timeout = source->supervision_timeout;
-}
-
-static void link_diag_record_update_request(uint8_t kind, uint16_t handle,
-        uint32_t generation, uint64_t time_us,
-        const struct ble_gap_upd_params *peer,
-        const struct ble_gap_upd_params *self) {
-    coffee_scale_link_diag_event_t event = { 0 };
-    event.time_us = time_us;
-    event.generation = generation;
-    event.connection_handle = handle;
-    event.kind = kind;
-    if (peer != NULL) {
-        link_diag_copy_params(&event.data.update_request.peer, peer);
-        event.flags |= COFFEE_SCALE_LINK_DIAG_PEER_PARAMS_VALID;
-    }
-    if (self != NULL) {
-        link_diag_copy_params(&event.data.update_request.self, self);
-        event.flags |= COFFEE_SCALE_LINK_DIAG_SELF_PARAMS_VALID;
-    }
-    coffee_scale_link_event(&event);
-}
-
-static void link_diag_record_actual_event(uint8_t kind, uint16_t handle,
-        uint32_t generation, int32_t status, uint64_t time_us) {
-    coffee_scale_link_diag_event_t event = { 0 };
-    event.time_us = time_us;
-    event.generation = generation;
-    event.connection_handle = handle;
-    event.kind = kind;
-    event.status = status;
-    coffee_scale_link_event(&event);
+static const coffee_scale_link_diag_params_t *gap_parameters(
+        coffee_scale_link_diag_params_t *out, const struct ble_gap_upd_params *in) {
+    if (!in) return NULL;
+    *out = (coffee_scale_link_diag_params_t){ in->itvl_min, in->itvl_max,
+                                              in->latency, in->supervision_timeout };
+    return out;
 }
 #endif
