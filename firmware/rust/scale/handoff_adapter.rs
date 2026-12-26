@@ -149,6 +149,25 @@ pub(super) mod ingress {
         pub(in crate::scale) safe fn wait() -> bool;
     }
 
+    // SAFETY: NimBLE lends the address and the advertised bytes only
+    // through this call. No pointer follows the report into the queue.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn coffee_scale_advertisement(
+        generation: u32,
+        address_type: u8,
+        address: &[u8; 6],
+        rssi: i8,
+        data: *const u8,
+        length: u8,
+    ) {
+        let bytes = if data.is_null() {
+            &[]
+        } else {
+            unsafe { core::slice::from_raw_parts(data, usize::from(length)) }
+        };
+        manager::advertisement(generation, address_type, *address, rssi, bytes);
+    }
+
     // Producers own the event until the synchronous, zero-wait copy
     // returns. Loss accounting and notification happen after queue access.
     #[unsafe(no_mangle)]

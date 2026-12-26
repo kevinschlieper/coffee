@@ -359,7 +359,7 @@ ROOTS = OTA_COMMON | {
     "coffee_bookoo_timer_command_state_name",
     "coffee_bookoo_timer_reason_name",
     "coffee_bookoo_timer_state_name",
-    "coffee_scale_receive",
+    "coffee_scale_receive", "coffee_scale_advertisement",
     "coffee_ble_output_stop_snapshot", "coffee_scale_report",
     "coffee_scale_start", "coffee_scale_timeout",
     "coffee_scale_configure",

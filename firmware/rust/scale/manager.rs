@@ -42,6 +42,31 @@ impl crate::snapshots::RadioRequest {
     }
 }
 
+// Use the queue's legacy advertisement limit for every source. Discovery
+// validates the detached prefix when the manager takes this event.
+pub(super) fn advertisement(
+    generation: u32,
+    address_type: u8,
+    address: [u8; 6],
+    rssi: i8,
+    bytes: &[u8],
+) {
+    use crate::snapshots::RadioLink;
+    let mut event = RadioLink {
+        kind: LINK_ADVERTISEMENT,
+        generation,
+        address_type,
+        address,
+        rssi,
+        ..RadioLink::EMPTY
+    };
+    for (out, byte) in event.advertisement.iter_mut().zip(bytes) {
+        *out = *byte;
+    }
+    event.length = bytes.len().min(event.advertisement.len()) as u8;
+    super::handoff_adapter::ingress::coffee_scale_queue_callback(&mut event);
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Host {
     Synced,

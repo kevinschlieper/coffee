@@ -53,24 +53,31 @@ void coffee_scale_signal_manager(void *task) {
 }
 
 static bool accept_callback;
-static uint64_t callback_time;
+static coffee_radio_link_t callback;
 bool coffee_scale_send_callback(void *queue, const coffee_radio_link_t *event) {
     assert(queue == &copies);
     assert(!held);
-    callback_time = event->received_us;
+    callback = *event;
     return accept_callback;
 }
 
 static void callbacks(void) {
     coffee_scale_lifecycle_reset_host();
     const unsigned before = signals;
-    coffee_radio_link_t event = {.kind = COFFEE_RADIO_LINK_ADVERTISEMENT};
-    coffee_scale_queue_callback(&event);
-    assert(callback_time == 400 && signals == before + 1);
+    const uint8_t address[] = {6, 5, 4, 3, 2, 1};
+    uint8_t report[32];
+    for (unsigned i = 0; i < sizeof(report); ++i) report[i] = i + 1;
+    coffee_scale_advertisement(93, 1, address, -42, report, sizeof(report));
+    assert(callback.kind == COFFEE_RADIO_LINK_ADVERTISEMENT && callback.generation == 93);
+    assert(callback.address_type == 1 && !memcmp(callback.address, address, sizeof(address)));
+    assert(callback.rssi == -42 && callback.length == 31 &&
+           !memcmp(callback.advertisement, report, callback.length));
+    assert(callback.received_us == 400 && signals == before + 1);
+    coffee_radio_link_t event = {0};
     event.kind = COFFEE_RADIO_LINK_DISCONNECT;
     event.received_us = 123;
     coffee_scale_queue_callback(&event);
-    assert(callback_time == 123 && signals == before + 2);
+    assert(callback.received_us == 123 && signals == before + 2);
     accept_callback = true;
     coffee_scale_queue_callback(&event);
     uint32_t dropped, advertisements;
@@ -257,7 +264,7 @@ static void mtu(void) {
     assert(!signals);
     update.generation = 41;
     coffee_scale_queue_callback(&update);
-    assert(signals == 1 && callback_time == 11);
+    assert(signals == 1 && callback.received_us == 11);
     assert(coffee_scale_finish_connection_locked(0, 41, true));
     assert(coffee_scale_record_mtu_locked(0, 41, att, att, 100, 12));
     assert(!coffee_scale_record_mtu_locked(0, 41, att, att, 101, 13));

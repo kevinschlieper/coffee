@@ -194,12 +194,10 @@ static int driver(uint8_t op, coffee_radio_turn_t *turn) {
     case COFFEE_RADIO_ADDRESS: turn->address_type = 0; break;
     case COFFEE_RADIO_SCAN: {
         assert(turn->filter_duplicates && turn->duration_ms > 0);
-        coffee_radio_link_t advertisement = {
-            .kind = COFFEE_RADIO_LINK_ADVERTISEMENT, .generation = turn->generation,
-            .address_type = 1, .rssi = -38, .length = 4, .advertisement = {3,3,0xfe,0x0f},
-        };
-        memcpy(advertisement.address, peer, sizeof(peer));
-        coffee_scale_queue_callback(&advertisement);
+        uint8_t fields[] = {3, 3, 0xfe, 0x0f};
+        coffee_scale_advertisement(turn->generation, 1, peer, -38, fields, sizeof(fields));
+        // The scan callback's storage is invalid before the manager runs.
+        memset(fields, 0, sizeof(fields));
         coffee_radio_link_t complete = {
             .kind = COFFEE_RADIO_LINK_SCAN_COMPLETE, .generation = turn->generation,
         };

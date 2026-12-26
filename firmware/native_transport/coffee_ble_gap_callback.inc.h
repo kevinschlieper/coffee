@@ -11,22 +11,11 @@ static int gap_event(struct ble_gap_event *event, void *argument) {
     callback_event_t copy = { 0 };
     copy.received_us = (uint64_t)esp_timer_get_time();
     switch (event->type) {
-        case BLE_GAP_EVENT_DISC: {
-            copy.kind = EVENT_ADVERTISEMENT;
-            copy.address_type = event->disc.addr.type;
-            memcpy(copy.address, event->disc.addr.val, sizeof(copy.address));
-            copy.rssi = event->disc.rssi;
-            copy.received_us = (uint64_t)esp_timer_get_time();
-            copy.generation = (uint32_t)(uintptr_t)argument;
-            size_t data_length = event->disc.length_data;
-            if (data_length > sizeof(copy.advertisement)) data_length = sizeof(copy.advertisement);
-            copy.length = (uint8_t)data_length;
-            if (data_length != 0 && event->disc.data != NULL) {
-                memcpy(copy.advertisement, event->disc.data, data_length);
-            }
-            coffee_scale_queue_callback(&copy);
+        case BLE_GAP_EVENT_DISC:
+            coffee_scale_advertisement((uint32_t)(uintptr_t)argument,
+                event->disc.addr.type, event->disc.addr.val, event->disc.rssi,
+                event->disc.data, event->disc.length_data);
             break;
-        }
         case BLE_GAP_EVENT_DISC_COMPLETE:
             copy.kind = EVENT_SCAN_COMPLETE;
             copy.status = event->disc_complete.reason;

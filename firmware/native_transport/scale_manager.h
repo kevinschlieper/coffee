@@ -129,6 +129,8 @@ bool coffee_scale_host_wait(void);
 
 // Each producer passes a local event. The queue copies it before return.
 void coffee_scale_birth(uint16_t connection, uint32_t generation);
+void coffee_scale_advertisement(uint32_t generation, uint8_t address_type,
+    const uint8_t address[6], int8_t rssi, const uint8_t *data, uint8_t length);
 void coffee_scale_queue_callback(coffee_radio_link_t *event);
 bool coffee_scale_send_callback(void *queue, const coffee_radio_link_t *event);
 

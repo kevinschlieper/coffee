@@ -149,7 +149,7 @@ WORKSPACE = {"coffee_machine_attach", "coffee_machine_detach", "coffee_uart_requ
 # These callbacks run outside the manager task. Check each synchronous
 # path including queue access and notification. The caller must supply
 # the space at entry, including when that caller is the NimBLE host.
-RADIO_INGRESS = {"coffee_scale_receive", "coffee_scale_queue_callback",
+RADIO_INGRESS = {"coffee_scale_receive", "coffee_scale_advertisement", "coffee_scale_queue_callback",
                  "coffee_scale_host_sync", "coffee_scale_host_reset", "coffee_scale_host_exited",
                  "coffee_scale_scan", "coffee_scale_select"}
 # These roots acquire the lock themselves. Follow each direct driver
@@ -1026,6 +1026,10 @@ def verify(rust):
         called = reachable([roots[entry]["address"]])
         if missing := drivers - {graph[pc]["name"] for pc in called}:
             raise ValueError(f"missing {entry} paths to {sorted(missing)}")
+    reports = reachable([roots["coffee_scale_advertisement"]["address"]])
+    expected = {"coffee_scale_received_us", "coffee_scale_send_callback", "coffee_scale_signal_manager"}
+    if missing := expected - {graph[pc]["name"] for pc in reports}:
+        raise ValueError(f"missing radio scan callback paths to {sorted(missing)}")
     for operation in ("sync", "reset", "exited"):
         entry = "coffee_scale_host_" + operation
         called = reachable([roots[entry]["address"]])
