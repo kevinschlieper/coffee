@@ -30,6 +30,8 @@ mod image;
 mod image_adapter;
 #[cfg(any(feature = "update-host", target_arch = "xtensa"))]
 mod journal;
+#[cfg(any(feature = "update-host", target_arch = "xtensa"))]
+mod main_image;
 #[cfg(any(feature = "journal-host", target_arch = "xtensa"))]
 mod media;
 #[cfg(any(feature = "journal-host", target_arch = "xtensa"))]

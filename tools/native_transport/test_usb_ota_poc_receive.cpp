@@ -617,6 +617,21 @@ static void test_activation(const std::string &base, size_t candidate_bytes) {
     uart_frame();
     assert(!coffee_data_plane_ota_activate(kGoodSha, true));
     assert(!coffee_data_plane_ota_activate(kGoodSha, false));
+    // A readable candidate alone cannot authorize an incompatible target.
+    // These attempts must leave the backup, journal and selection untouched.
+    auto short_slot = kOta0;
+    short_slot.size -= 4096;
+    installed_main = &short_slot;
+    assert(request() == 3);
+    installed_main = &kOta0;
+    recovery_present = false;
+    assert(request() == 3);
+    recovery_present = true;
+    s_running = &kOta1;
+    assert(request() == 3);
+    s_running = &kOta0;
+    assert(!reads && !selections && !journal_writes && !restarts);
+    assert(access(backup.c_str(), F_OK) != 0 && access(temp.c_str(), F_OK) != 0);
     s_log_file = tmpfile();
     assert(s_log_file);
     interrupt_copy = true;

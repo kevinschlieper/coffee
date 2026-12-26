@@ -775,7 +775,8 @@ def verify(rust):
         effects = {graph[pc]["name"] for pc in producer}
         effects.update(rust["functions"][target]["name"] for pc in producer
                        for target in graph[pc]["callees"] if target in rust["functions"])
-        if effects & {"coffee_slot_main", "coffee_slot_alloc", "coffee_slot_release_id"}:
+        if effects & {"coffee_slot_main", "coffee_stage_running", "coffee_slot_recovery",
+                      "coffee_stage_state", "coffee_slot_alloc", "coffee_slot_release_id"}:
             raise ValueError(f"{name} bypasses the storage worker")
         if missing := required - effects:
             raise ValueError(f"missing update producer paths from {name} to {sorted(missing)}")
@@ -991,7 +992,8 @@ def verify(rust):
             or healthy & {"coffee_stage_reader", "coffee_image_hash_start", "coffee_slot_read"}):
         raise ValueError("unverified confirmation path")
     preparation = effects("coffee::ota::activation::activate")
-    if not journal | {"coffee_stage_verify", "coffee_slot_read", "coffee_slot_write",
+    if not journal | {"coffee_stage_running", "coffee_slot_main", "coffee_slot_recovery",
+                      "coffee_stage_verify", "coffee_slot_read", "coffee_slot_write",
                       "coffee_stage_rename", "coffee_slot_select_recovery",
                       "coffee_stage_reader", "coffee_uart_activity_locked"} <= preparation:
         raise ValueError("unverified activation path")

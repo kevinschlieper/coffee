@@ -104,7 +104,7 @@ SLOT_DRIVERS = JOURNAL_READ | JOURNAL_WRITE | IMAGE_HASH | {
     "coffee_stage_rename", "coffee_stage_dma",
     "coffee_stage_metrics",
     "coffee_rtc_context_read", "coffee_rtc_context_commit",
-    "coffee_stage_running", "coffee_stage_layout", "coffee_stage_verify",
+    "coffee_stage_running", "coffee_slot_recovery", "coffee_stage_verify",
     "coffee_stage_state", "coffee_stage_wait",
     "coffee_slot_health", "coffee_slot_mark_valid",
     "coffee_slot_read", "coffee_slot_select_recovery", "coffee_slot_restart",

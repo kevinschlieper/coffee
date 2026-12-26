@@ -29,7 +29,7 @@ unsafe extern "C" {
     fn coffee_slot_write(file: Handle, data: *const u8, len: u32) -> bool;
     fn coffee_slot_close(file: Handle) -> bool;
     fn coffee_slot_sync(file: Handle) -> bool;
-    fn coffee_slot_main(state: &mut u8) -> Option<Handle>;
+    fn coffee_slot_main(address: &mut u32, capacity: &mut u32) -> bool;
     safe fn coffee_slot_health() -> u64;
     safe fn coffee_slot_mark_valid() -> bool;
     fn coffee_slot_release_id() -> *const u8;
@@ -43,14 +43,14 @@ unsafe extern "C" {
     fn coffee_stage_dma(size: u32) -> Option<NonNull<u8>>;
     fn coffee_slot_alloc(len: u32) -> Option<NonNull<u8>>;
     fn coffee_slot_read(partition: Handle, offset: u32, block: NonNull<u8>, len: u32) -> bool;
-    fn coffee_slot_select_recovery() -> bool;
+    safe fn coffee_slot_recovery() -> Option<Handle>;
+    fn coffee_slot_select_recovery(partition: Handle) -> bool;
     fn coffee_slot_restart(delay_ms: u32);
     fn coffee_slot_yield();
     fn coffee_stage_metrics(out: &mut [u32; 3]);
     #[cfg(not(any(feature = "machine-host", target_arch = "xtensa")))]
     safe fn coffee_stage_log(open: bool);
-    safe fn coffee_stage_running() -> Option<Handle>;
-    safe fn coffee_stage_layout() -> Option<Handle>;
+    fn coffee_stage_running(address: &mut u32, capacity: &mut u32) -> Option<Handle>;
     fn coffee_stage_verify(image: Handle, out: &mut [u32; 96]) -> u32;
     fn coffee_stage_state(image: Handle) -> u8;
     safe fn coffee_stage_wait(ms: u32);
@@ -312,35 +312,36 @@ extern "C" fn coffee_test_update_turn(
     coffee_receive_execute(owner, mounted, scratch, &mut Log)
 }
 
-#[derive(PartialEq, Eq, Copy, Clone)]
-pub(in crate::ota) enum ImageState {
-    Valid,
-    Pending,
-    Other,
+pub(in crate::ota) use crate::ota::main_image::{Boot, ImageState};
+
+pub(in crate::ota) fn main_slot() -> Option<(u32, u32)> {
+    let (mut address, mut capacity) = (0, 0);
+    unsafe { coffee_slot_main(&mut address, &mut capacity) }.then_some((address, capacity))
 }
-pub(in crate::ota) struct Main(Handle);
+pub(in crate::ota) fn recovery_present() -> bool {
+    coffee_slot_recovery().is_some()
+}
+
+pub(in crate::ota) struct Main {
+    handle: Handle,
+    address: u32,
+    capacity: u32,
+}
 impl Main {
-    pub(in crate::ota) fn inspect() -> Result<(Self, ImageState), &'static CStr> {
-        let mut code = 0;
-        let handle = unsafe { coffee_slot_main(&mut code) }
-            .ok_or(c"USB OTA POC confirmation requires ota_0")?;
-        let state = match code {
-            1 => ImageState::Valid,
-            2 => ImageState::Pending,
-            3 => ImageState::Other,
-            _ => return Err(c"cannot inspect USB OTA POC boot state"),
-        };
-        Ok((Self(handle), state))
+    pub(in crate::ota) fn current() -> Option<Self> {
+        let (mut address, mut capacity) = (0, 0);
+        let handle = unsafe { coffee_stage_running(&mut address, &mut capacity) }?;
+        Some(Self {
+            handle,
+            address,
+            capacity,
+        })
     }
-    pub(in crate::ota) fn running() -> Option<Self> {
-        let (image, state) = Self::inspect().ok()?;
-        (state == ImageState::Valid).then_some(image)
+    pub(in crate::ota) fn address(&self) -> u32 {
+        self.address
     }
-    pub(in crate::ota) fn confirmed(expected: &Id) -> Option<Self> {
-        if identity() != Some(expected) {
-            return None;
-        }
-        Self::running()
+    pub(in crate::ota) fn capacity(&self) -> u32 {
+        self.capacity
     }
     pub(in crate::ota) fn read<'a>(
         &self,
@@ -348,7 +349,10 @@ impl Main {
         offset: u32,
         len: u32,
     ) -> Option<&'a [u8]> {
-        if len > data.1 || !unsafe { coffee_slot_read(self.0, offset, data.0, len) } {
+        if len > data.1
+            || len > self.capacity.saturating_sub(offset)
+            || !unsafe { coffee_slot_read(self.handle, offset, data.0, len) }
+        {
             return None;
         }
         // The driver initialized exactly len bytes on success.
@@ -382,7 +386,7 @@ pub(in crate::ota) fn rename(src: &Path, dest: &Path) -> bool {
     unsafe { coffee_stage_rename(src.bytes().as_ptr(), dest.bytes().as_ptr()) }
 }
 pub(in crate::ota) fn select_recovery() -> bool {
-    unsafe { coffee_slot_select_recovery() }
+    coffee_slot_recovery().is_some_and(|handle| unsafe { coffee_slot_select_recovery(handle) })
 }
 pub(in crate::ota) fn restart(delay_ms: u32) {
     unsafe { coffee_slot_restart(delay_ms) }
@@ -457,23 +461,9 @@ pub(in crate::ota) fn wait_frame(id: &Id) {
         coffee_stage_wait(20);
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::ota) enum Boot {
-    Valid,
-    Pending,
-    Other,
-    Untracked,
-    Error,
-}
 impl Main {
-    pub(in crate::ota) fn layout() -> Option<Self> {
-        coffee_stage_layout().map(Self)
-    }
-    pub(in crate::ota) fn current() -> Option<Self> {
-        coffee_stage_running().map(Self)
-    }
     pub(in crate::ota) fn state(&self) -> Boot {
-        match unsafe { coffee_stage_state(self.0) } {
+        match unsafe { coffee_stage_state(self.handle) } {
             1 => Boot::Valid,
             2 => Boot::Pending,
             3 => Boot::Other,
@@ -481,8 +471,7 @@ impl Main {
             _ => Boot::Error,
         }
     }
-    pub(in crate::ota) fn verify(&self, out: &mut [u32; 96]) -> Option<u32> {
-        let len = unsafe { coffee_stage_verify(self.0, out) };
-        (len != 0).then_some(len)
+    pub(in crate::ota) fn verified_size(&self, out: &mut [u32; 96]) -> u32 {
+        unsafe { coffee_stage_verify(self.handle, out) }
     }
 }

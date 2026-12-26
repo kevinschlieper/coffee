@@ -44,18 +44,13 @@ extern "C" bool coffee_slot_close(FILE *file) { return fclose(file) == 0; }
 
 #include "coffee_image_digest.inc.h"
 
-extern "C" const esp_partition_t *coffee_slot_main(uint8_t *code) {
-    const auto *running = esp_ota_get_running_partition();
-    const auto *main = esp_partition_find_first(
+extern "C" bool coffee_slot_main(uint32_t *address, uint32_t *capacity) {
+    const auto *partition = esp_partition_find_first(
         ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
-    esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
-    if (running == nullptr || main == nullptr || running->address != main->address)
-        return nullptr;
-    if (esp_ota_get_state_partition(running, &state) != ESP_OK) *code = 0;
-    else if (state == ESP_OTA_IMG_VALID) *code = 1;
-    else if (state == ESP_OTA_IMG_PENDING_VERIFY) *code = 2;
-    else *code = 3;
-    return running;
+    if (!partition) return false;
+    *address = partition->address;
+    *capacity = partition->size;
+    return true;
 }
 
 extern "C" uint64_t coffee_slot_health() {
@@ -99,10 +94,12 @@ extern "C" bool coffee_slot_read(const esp_partition_t *image, uint32_t offset,
     return esp_partition_read(image, offset, block, length) == ESP_OK;
 }
 
-extern "C" bool coffee_slot_select_recovery() {
-    const auto *recovery = esp_partition_find_first(
+extern "C" const esp_partition_t *coffee_slot_recovery() {
+    return esp_partition_find_first(
         ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
-    return recovery != nullptr && esp_ota_set_boot_partition(recovery) == ESP_OK;
+}
+extern "C" bool coffee_slot_select_recovery(const esp_partition_t *partition) {
+    return esp_ota_set_boot_partition(partition) == ESP_OK;
 }
 
 extern "C" void coffee_slot_restart(uint32_t delay_ms) {
@@ -119,17 +116,13 @@ extern "C" void coffee_stage_metrics(uint32_t out[3]) {
     out[1] = heap.free_bytes;
     out[2] = heap.largest_block;
 }
-extern "C" const esp_partition_t *coffee_stage_running() {
-    return esp_ota_get_running_partition();
-}
-extern "C" const esp_partition_t *coffee_stage_layout() {
+extern "C" const esp_partition_t *coffee_stage_running(uint32_t *address, uint32_t *capacity) {
     const auto *running = esp_ota_get_running_partition();
-    const auto *main = esp_partition_find_first(
-        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
-    const auto *recovery = esp_partition_find_first(
-        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
-    return running && main && recovery && running->address == main->address &&
-           main->size == COFFEE_OTA_MAIN_SLOT_BYTES ? running : nullptr;
+    if (running) {
+        *address = running->address;
+        *capacity = running->size;
+    }
+    return running;
 }
 extern "C" uint32_t coffee_stage_verify(const esp_partition_t *running,
                                          uint32_t *scratch) {
@@ -139,9 +132,8 @@ extern "C" uint32_t coffee_stage_verify(const esp_partition_t *running,
     position.offset = running->address;
     position.size = running->size;
     auto *metadata = new (scratch) esp_image_metadata_t{};
-    if (esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &position, metadata) != ESP_OK ||
-        metadata->image_len > running->size) return 0;
-    return metadata->image_len;
+    return esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &position, metadata) == ESP_OK
+        ? metadata->image_len : 0;
 }
 extern "C" uint8_t coffee_stage_state(const esp_partition_t *running) {
     esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;

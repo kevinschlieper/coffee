@@ -26,6 +26,8 @@ static const esp_partition_t kOta0 = {0x10000U, COFFEE_OTA_MAIN_SLOT_BYTES,
                                       ESP_PARTITION_SUBTYPE_APP_OTA_0};
 static const esp_partition_t kOta1 = {0xaa0000U, 0x100000U,
                                       ESP_PARTITION_SUBTYPE_APP_OTA_1};
+static const esp_partition_t *installed_main = &kOta0;
+static bool recovery_present = true;
 static const esp_partition_t *s_running = &kOta0;
 static esp_ota_img_states_t s_image_state = ESP_OTA_IMG_VALID;
 static const char *coffee_release_payload_id = kGoodRelease;
@@ -38,8 +40,8 @@ const esp_partition_t *esp_partition_find_first(int type, int subtype,
                                                 const char *label) {
     (void)label;
     if (type != ESP_PARTITION_TYPE_APP) return nullptr;
-    if (subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0) return &kOta0;
-    if (subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1) return &kOta1;
+    if (subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0) return installed_main;
+    if (subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1 && recovery_present) return &kOta1;
     return nullptr;
 }
 
