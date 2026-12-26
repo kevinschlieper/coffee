@@ -8,8 +8,10 @@ workspaces and driver objects on request.
 
 Before the interpreter starts, the [Rust boot entry](../firmware/rust/transport/profile_adapter.rs)
 reserves the profile slot. Only the successful caller asks the [driver](../firmware/native_transport/machine_profile.c)
-to read and hash the file. The owner checks the 4,096-byte limit, publishes
-both ports and the revision together, and releases the buffer before
+to read and hash the file. The [profile owner](../firmware/rust/transport/profile.rs)
+checks the 4,096-byte limit, both port configurations and four distinct
+pins from the board's allowed set. It publishes the ports and revision
+together and releases the buffer before
 [UART startup](../firmware/rust/transport/lifecycle/startup.rs).
 A failed read or decode reopens the slot for retry.
 The published profile survives workspace replacement. Rust requests the
@@ -488,7 +490,9 @@ error. The transaction verifies the partition before selecting it for boot.
   can seed the underlying storage directly.
 - The [recipe owner](../firmware/rust/brew/recipes.rs) separates what the
   user selected from the program pinned at request time and the recording
-  that is still live. [Brew delivery](../firmware/rust/brew/recipes/delivery.rs)
+  that is still live. Each [stage calculation](../firmware/rust/brew/profile/stages.rs)
+  shares one immutable calibration across flow prediction, pressure
+  tracking and pump drive selection. [Brew delivery](../firmware/rust/brew/recipes/delivery.rs)
   reserves a stop and snapshots pump progress under the owner lock.
   It releases the lock before sending. A reserved stop survives a full
   queue. A duplicate cannot enqueue another one while it is pending.
@@ -618,7 +622,10 @@ error. The transaction verifies the partition before selecting it for boot.
   the worker's result. Reading an older journal to check a backup keeps
   the activation reservation intact. Status reports only the durable
   offset, including on an interrupted dual-slot HTTP upload. A pending
-  health check and an SD upload exclude one another.
+  health check and an SD upload exclude one another. The update owner
+  checks for a matching display acknowledgement on each wake and stops
+  waiting once 600 ms have elapsed. An earlier transaction cannot end
+  the wait.
 - [Staging](../firmware/rust/ota/staging.rs) checks the hash and release
   marker before publishing a candidate. [Readback](../firmware/rust/ota/readback.rs)
   shares one pass for both checks on restore. [Activation](../firmware/rust/ota/activation.rs)
@@ -821,8 +828,10 @@ error. The transaction verifies the partition before selecting it for boot.
   is pending. A rotation invalidates a pending request and preserves an
   already completed frame. Release clears the metadata and keeps the
   allocation for reuse. The workspace can read at most 4,096 bytes at once.
-- The display retains an acknowledged signature and overlay until the
-  replacement is accepted. A failed mailbox read cannot wake a blank panel.
+- The [display owner](../firmware/rust/display/timing.rs) tracks wake
+  deadlines, layout generation and staleness. Rotation invalidates the
+  layout. An acknowledged overlay stays active until a layout replaces
+  it. A failed mailbox read cannot wake a blank panel.
   The panel and mixer execute on separate stacks.
   The [composition loop](../firmware/rust/display/compose_adapter.rs)
   borrows the admitted commands and selects the retained page. The first
@@ -985,7 +994,7 @@ raising a Python exception.
 | Input | Lifetime at the boundary |
 | --- | --- |
 | [Protocol](../firmware/rust/control/codec_adapter.rs) | Validation and decoding borrow the input through a single call. Repair uses a local copy. Making a frame and decoding signals finish writing native outputs before Python allocates a result. The [codec](../firmware/rust/control/codec.rs) uses the same descriptors, checksum and signal decoder as the forwarding path. |
-| [Generated UART commands](../firmware/rust/transport/submit.rs) and [control injection](../firmware/rust/control/request_adapter.rs) | The producer copies bytes into a fixed transfer before queue admission. Injection copies the frame into the control owner's request. Neither completion uses the caller's payload. |
+| [Generated UART commands](../firmware/rust/transport/submit.rs) and [control injection](../firmware/rust/control/request_adapter.rs) | The [UART owner](../firmware/rust/transport/forward.rs) checks the full direction and the 1–64 byte length before narrowing the port or borrowing the payload. The producer copies bytes into a fixed transfer before queue admission. Injection copies the frame into the control owner's request. Neither completion uses the caller's payload. |
 | [Brew](../firmware/native_transport/coffee_uart_brew_api.inc.h) and [machine event filters](../firmware/native_transport/coffee_uart_data_api.inc.h) | The binding copies the fixed-size configuration or baseline before issuing a request. Each event read uses its own batch. The [Rust filter](../firmware/rust/transport/capture/subscription.rs) returns the selected batch index, time and field changes with the updated baseline. No event pointer crosses into the VM. |
 | [Display](../firmware/native_transport/coffee_uart_layout.inc.h) | The binding copies trace bytes and typed arguments. [Rust admission](../firmware/rust/display/admit.rs) checks the full command name, arity, drawing limits, text size, graph masks and timing. It accepts the legacy format without a pressure trace. Chart previews read exact lists or tuples of built-in numbers and box copied batches only after painting returns. |
 | [Update streams](../firmware/rust/ota/stream_adapter.rs) | The normal and restore paths convert numeric arguments before acquiring the prefix. Rust copies up to 512 bytes into owned storage. Only the socket descriptor and native data survive admission. Both update writers borrow each body block from a task-local reader. The reader releases the block before advancing and joins the receiver on early return. |
@@ -1000,11 +1009,22 @@ distinguishes literal and dynamically created strings from byte strings,
 checks multibyte text limits and rejects malformed drawing commands.
 The [host fixture](../tools/native_transport/embedded_bindings.c) checks
 the native call counter at the display and UART transmit mutexes.
-The test publishes a control plan, retries it with the original and a
+The VM accepts a four-argument control open or a fifth Boolean role
+and reaches Rust's attachment check. Wrong argument counts, integer
+roles and `None` raise `TypeError`. After admission the test publishes
+a control plan, retries it with the original and a
 conflicting generation, and submits a service claim. It overwrites and
 drops a sliced injection buffer, collects the Python heap and checks the
-actual frame retrieved from the control owner. The Unix VM cannot exercise
-CoreS3 restart scheduling or establish device timing and memory margins.
+actual frame retrieved from the control owner.
+
+Control polling and log listing use the [same scratch allocator](../firmware/native_transport/coffee_uart_target_logs.inc.h).
+The fixture checks fallback to internal RAM, failure of both native
+allocations and failure while building a Python result. It locks the
+interpreter heap for the last case. Each binding must release its
+native buffer and succeed on retry. The control binding also releases
+its buffer before raising a stale session error. The Unix tests cannot
+exercise CoreS3 restart scheduling or establish device timing and
+memory margins.
 
 The [control binding](../firmware/native_transport/coffee_uart_control_binding.inc.h)
 calls [Rust preparation](../firmware/rust/control/request_adapter.rs)
@@ -1100,6 +1120,14 @@ writable symbols outside the SQLite amalgamation and platform libraries.
 In recovery the only writable symbol in the Coffee objects is the RTC
 region. This inventory covers static storage. Ownership of allocated
 buffers and handles is described above.
+
+For each main and recovery image, the audit compared the global
+`coffee_*` text symbols in `libcoffee.a` and the linked ELF against the
+link map's cross-reference table. Each exported Rust function present
+in both had a C or C++ reference. The recovery image has one such
+entry, `coffee_recovery_run`. The [private entry checks](rust-stack.md#how-to-check-the-argument)
+continue to cover the internal Rust calls after removal of their C
+interfaces.
 
 The [telemetry worker](../firmware/rust/recorder/worker.rs) owns its
 PSRAM workspace, waits for one message, checks authority, processes
@@ -1269,8 +1297,15 @@ It also covers generation wrap and reattachment on the same run. The [latency te
 exercise the production histogram at its bucket and saturation limits.
 
 The [combined replay](../tools/native_transport/machine_replay.hpp) links the
-Rust owners, native adapters and SQLite without MicroPython. The [host
-runner](../tools/test_shot_storage_pipeline.py) schedules the same brew,
+Rust owners, native adapters and SQLite without MicroPython. On macOS,
+the focused replay passed with both MicroPython source paths unset.
+The executable's symbol table contained the UART, brew, pump, display,
+touch, scale, telemetry and storage task entries. Inspection with
+`nm` and `otool -L` found no MicroPython symbols or library. A separate
+[boot test](../tools/test_panic_record.py) runs the watchdog on a pending
+image and checks the timeout record before restart.
+
+The [host runner](../tools/test_shot_storage_pipeline.py) schedules the same brew,
 telemetry and storage tasks across two workspace lifetimes. It lets
 telemetry observe detachment separately or after reattachment. Both
 schedules check public snapshots, collected job results and durable data.
@@ -1422,8 +1457,9 @@ python3 -m unittest \
 ```
 
 Each detach schedule prints a `REPLAY` line with the active and selected
-revisions, acknowledged pump duty, sync failure count and yield read
-back after reopening the database.
+revisions, delayed pump acknowledgement, delay in microseconds, final
+acknowledged duty, sync failure count and yield read back after reopening
+the database.
 
 This tests the integrated path with simulated timing, queues and drivers.
 It does not boot the complete machine or restart a real interpreter.

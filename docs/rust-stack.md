@@ -662,8 +662,8 @@ any reentry. A successful replay gives no such bound.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 210 | 1,109 | 63 | 147 | 3,547 | 197 |
-| Bluetooth diagnostics | 230 | 1,139 | 67 | 163 | 3,583 | 213 |
+| Standard | 210 | 1,108 | 63 | 147 | 3,546 | 197 |
+| Bluetooth diagnostics | 230 | 1,138 | 67 | 163 | 3,582 | 213 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -1313,22 +1313,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261226044048` was built from `efef24b01a55f0a789ce7fbca617bd28a6763fec`.
+Firmware `20261226051952` was built from `b61e4fe0e31bc7057239269eebbf486ff508051c`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `aa09941fb57afd67498efbee79ac7f1dc4bc970ac45e5b591c77819e14c399f9` |
-| `stack-checks/result.json` | `d03881e452494e4d75f35bda3acb50d6ab2eaeb565609d2019fe1cd62885955b` |
-| `recovery.elf` | `860b9f345dedbcbcc257050ea6ed1b0b98c3f15732dd0edacf3f06295bd28128` |
-| `stack-checks/recovery/result.json` | `0e0a8383c5c2e84fca2d75aafd96482ce5e359f441c02c959775f836f93f5e0b` |
+| `micropython.elf` | `c5cec4fea04d72f587c4a8b066e8b0325e7aa49541668c2eb31d7cf6cb45a2d2` |
+| `stack-checks/result.json` | `df8c8d4cb1680ad712cddb71a58baeb1d77e1f5e5e5db8552829c2ad315a6c25` |
+| `recovery.elf` | `18047438c3a596a9fab63999af9877ae9fc4c5f29c7ffcb611708cd66892a690` |
+| `stack-checks/recovery/result.json` | `9713a3400dee6829b446e3939d4283249bfa3f3e51ba51964f7ec16c3178e2db` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261226043845` was built from `c2ca8fde4fc13610167b0d58c847199aa5019e58`.
+Firmware `20261226051736` was built from `273a62b13f089b2a97a906bdaa141086adbc1891`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `a2983eb0e727c160b181c29d097cb53a155ed3dac50e00f8ecaaf084e52c4e78` |
-| `stack-checks/result.json` | `7c7c948efc2156e8a5717c1ef4d9aaa6c834001e29763d4ba46850550c8015a0` |
-| `recovery.elf` | `99f347a85ff6e81961223a4e99f3ca0eae90ac7b0490e53f0d479d633ac410a6` |
-| `stack-checks/recovery/result.json` | `a48d62d53e202d3d9c6443b74a56a811a2aecd4b561a5e10072a1def34d9deaf` |
+| `micropython.elf` | `9b1cfc055b14912696344b0fdedebae6f444c0bde977104b43009e4397b82905` |
+| `stack-checks/result.json` | `5458b5f0047ab86820383c77d2497dafbba8b5f291ff02c4b19ccf6d401009a0` |
+| `recovery.elf` | `945bab71150eeb4891e24309d5222be32b5a12e228ddfd81cbb7147e40174dfb` |
+| `stack-checks/recovery/result.json` | `dcc29753bbadfd40f1df747cd618af6e913e0f2c54df8f9377ede7ae46f01d32` |

@@ -72,8 +72,9 @@ On macOS use a workspace outside the symlinked `/tmp` directory, for example
 `"$HOME/coffee-cores3-build"`, so ESP-IDF and CMake resolve the same paths.
 
 Acorn reads the browser source imports, esbuild bundles the page and Terser
-minifies the release scripts. Install the locked versions after checkout and
-when the lockfile changes.
+minifies the release scripts. Install the locked versions in each Git
+worktree before the first host test or firmware build. Repeat this step
+when the lockfile changes. The test runner loads Acorn during discovery.
 
 ```sh
 npm ci --prefix tools/browser-minifier
@@ -121,15 +122,20 @@ python3 tools/check_firmware_stacks.py /path/to/micropython.elf \
     --toolchain-dir /path/to/xtensa-esp-elf/bin --output-dir /private/tmp/coffee-stack-checks
 ```
 
-The resulting `/private/tmp/coffee-cores3-release/artifact/` contains
-`firmware.bin`, `manifest.json`, `SHA256SUMS`, `browser/`, a tested
-`serve_dashboard.py` launcher, and controller sources under `controller/`.
-The manifest identifies the selected
-freshly verified rollback image at
-`.local/atomic-bigbang/pre-cutover-flash.bin` and its SHA-256 evidence at
-`.local/atomic-bigbang/pre-cutover-flash.sha256`. The backup image itself is not copied
-into the public build artifact because it contains the previous installation's
-private settings.
+In the build workspace, `artifact/bootstrap.bin` contains the six
+components under `artifact/bootstrap/` at the offsets in `manifest.json`.
+The main image also appears as `ota/main.bin`, alongside its OTA manifest.
+The controller and dashboard are embedded in the main image.
+`DEPLOYMENT.md` describes installation and updates.
+
+Check the packaged files from the artifact directory. The two ELFs
+and their linked reports are additional build evidence. Their hashes
+for the reviewed builds are in the [image inventory](rust-stack.md#verified-image-identities).
+
+```sh
+cd /tmp/coffee-cores3-build/artifact
+shasum -a 256 -c SHA256SUMS
+```
 
 ## Private personalization
 
