@@ -25,9 +25,9 @@ is the same formatter. There are 11 distinct library entries left to bound.
 | Telemetry | 4,096 | 3,536 | 1,680 | 1,680 | 1,856 |
 | Scale manager | 4,096 | 3,536 | 2,608 | 2,656 | 880 |
 | Touch | 3,072 | 2,512 | 1,568 | 1,568 | 944 |
-| Display | 4,096 | 3,536 | 2,864 | 2,864 | 672 |
+| Display | 4,096 | 3,536 | 2,880 | 2,880 | 656 |
 | M5 speaker mixer | 3,072 | 2,512 | 1,824 | 1,824 | 688 |
-| Recovery `app_main` | 8,704 | 6,016 | 3,536 | 3,536 | 2,480 |
+| Recovery `app_main` | 8,704 | 6,016 | 3,568 | 3,568 | 2,448 |
 
 The [port check](../tools/check_telemetry_stack.py) reserves 352 bytes
 for the 316-byte coprocessor save area rounded to 320, up to 16 for
@@ -634,20 +634,20 @@ any reentry. A successful replay gives no such bound.
    `app_main` and includes the recovery executor, console, flash, FAT,
    SD, DMA, NVS and restart paths. It requires a reachable graph with
    no external subtree allowance. The 7 Rust entries reach a maximum
-   of 784 bytes in 54 Rust functions. The recovery graph has 1,414 functions.
+   of 816 bytes in 54 Rust functions. The recovery graph has 1,410 functions.
    For each entry with platform calls, the verifier checks the complete
    set of drivers, their linked addresses and retained Rust frames. The
-   Rust boot entry uses 3,504 bytes including drivers. Below that entry,
+   Rust boot entry uses 3,536 bytes including drivers. Below that entry,
    board setup and SD mount reach 3,008 bytes, dual-slot recovery
-   3,232 and the SD journal transaction 3,440. These are alternative
+   3,264 and the SD journal transaction 3,456. These are alternative
    peaks. The SD branch must reach the image checker, journal sync,
    partition verification, abort and finalization. Both transfer branches
    must reach their file, hash, boot, diagnostic and delay operations.
 
 | Main image | Rust entries | Rust graph functions | Closed entries | With callbacks | Platform graph functions | Checked paths |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 214 | 1,108 | 71 | 143 | 3,541 | 191 |
-| Bluetooth diagnostics | 234 | 1,137 | 75 | 159 | 3,576 | 207 |
+| Standard | 213 | 1,110 | 71 | 142 | 3,543 | 191 |
+| Bluetooth diagnostics | 233 | 1,139 | 75 | 158 | 3,578 | 207 |
 
 The additional walks contain 135 Wi-Fi functions and 73
 hardware reset functions. They share code with the platform graph.
@@ -689,9 +689,9 @@ The worker calls refresh, layout acquisition and composition directly.
 The Rust walk now includes the frames previously separated by a C++
 callback. Its limit of 1,712 bytes adds the previous 400-byte task,
 32-byte dispatch, 128-byte service, 272-byte render and 880-byte
-composition budgets. The combined Rust peak including rotation is 1,648 bytes. The
-complete path, including drivers, uses 2,864 bytes against the unchanged
-3,040-byte ceiling. After platform reserves, 672 bytes remain.
+composition budgets. The combined Rust peak including rotation is 1,664 bytes. The
+complete path, including drivers, uses 2,880 bytes against the unchanged
+3,040-byte ceiling. After platform reserves, 656 bytes remain.
 
 The display walk includes inlined frame comparison,
 saving the retained frame and the failed open path. The Rust worker
@@ -1176,7 +1176,7 @@ The [brew launcher](../firmware/rust/brew/runtime/mail.rs) passes its
 event batch in PSRAM to the worker. The batch is outside the task stack.
 The complete brew task has a separate
 1,952-byte limit checked both internally and after the platform join.
-Its peak is 1,776 bytes in Rust and 1,840 with platform calls. The standalone cycle frame has its own 1,024-byte
+Its peak is 1,760 bytes in Rust and 1,840 with platform calls. The standalone cycle frame has its own 1,024-byte
 ceiling. The separate task stack query uses 64 bytes in Rust and 176
 including the mailbox lock and FreeRTOS high-water mark call.
 
@@ -1276,22 +1276,22 @@ flags, toolchain or ROM require fresh evidence.
 
 ### Standard
 
-Firmware `20261226004758` was built from `9d0fc8b9337774fee01dbc9f6345d33fce50f0e7`.
+Firmware `20261226012407` was built from `7f65684c9f53457e7aaf4341275bc32e9c818020`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `fad664e4bf9ff44b58fccda227b774c97564c6e68feb7ff2edf53a769398486a` |
-| `stack-checks/result.json` | `c351a050383d207d66629be3322a0deae6a1f231441980afcfe7cb57707c3a9f` |
-| `recovery.elf` | `5132562c9559cbd41e5008437c2a55a205b916239b7799898af61fc5e50ba96b` |
-| `stack-checks/recovery/result.json` | `dc253de0bfcc4333c27ec2cfc4fc9190adcd40d6194849387a73d5248113f59b` |
+| `micropython.elf` | `7b8c31fb7e2d57f3f571900c617b0c77b52b5d1593168a2260fd58d6ca933862` |
+| `stack-checks/result.json` | `f5d314dc4013f5da2c381d32326ed97813affa3e1b3139fd0698788dbeb55694` |
+| `recovery.elf` | `97b4c1eafbec31028c3b0169fc49e22850b352007ce6b14e0d9f224ad1019597` |
+| `stack-checks/recovery/result.json` | `a2ce987d0fa034fa139c6de692dab42502c0f5d7d79cbf94c68324c6d12a28c2` |
 
 ### Bluetooth diagnostics
 
-Firmware `20261226004539` was built from `57f5381a0532e7942d8d2a09e78cea1d6807b8bd`.
+Firmware `20261226012202` was built from `c4de36217a250e6000d26427cb352d88c2fe07ab`.
 
 | File | SHA-256 |
 | --- | --- |
-| `micropython.elf` | `e30c334b7e435e2fb7376d6bec2823188c0e4e5fce23ad409994420b52ee29e1` |
-| `stack-checks/result.json` | `1483601ce52410ab6dda8fb26977c4434537ee331b6baa4236a5b854f2ed603e` |
-| `recovery.elf` | `ff95b0d9c9f93d449bb6cafd0499707b24d8ff65b0e42dd1b9fe92f652cf42ba` |
-| `stack-checks/recovery/result.json` | `8e6382b95adf1f77825c388aa2fd7d325710163d66e82fce39e8ecf0823d5e2a` |
+| `micropython.elf` | `363817ce9e8ddc2adf46dcb006aedfe248233668d69089169af4ab14465f4672` |
+| `stack-checks/result.json` | `68eb5c0ac3ee351b6b1ff0ce5a3b6fd781f7e9661aeb2f8c47fd9f6d2462f439` |
+| `recovery.elf` | `cdaae84e6fbc606122048650b6f33bd56a612aae57825b19248d58096739fe7b` |
+| `stack-checks/recovery/result.json` | `09e896b7c79e5f7e29d418a69a59de9577ceb18ab264062090486385f60c6f1c` |

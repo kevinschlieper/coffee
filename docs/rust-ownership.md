@@ -395,7 +395,12 @@ The [dual-slot installer](../firmware/rust/ota/usb/install.rs) rechecks
 the queued generation, digest and embedded release before boot selection.
 
 The [recovery entry](../firmware/rust/ota/recovery.rs) confirms recovery
-before writes. [Board setup](../firmware/rust/ota/board.rs) programs the
+before writes. A [partition handle](../firmware/rust/ota/partition_adapter.rs)
+carries the main slot capacity through the selected recovery path.
+The open SD writer borrows it exclusively until finalization or abort.
+Slot recovery checks the complete sector range before opening the file.
+Both paths borrow the same preallocated [digest workspace](../firmware/rust/ota/digest_adapter.rs)
+and release it on failure, including a failed start. [Board setup](../firmware/rust/ota/board.rs) programs the
 rails and verifies LCD release before mounting the SD card. A single
 [diagnostic session](../firmware/rust/ota/report.rs) follows the boot
 through both transfer paths. It preserves the failure phase and warns
@@ -846,8 +851,11 @@ owns the projection, layout, drawing scratch space, upload status and
 retained frame in one PSRAM allocation. The driver constructs the
 canvas, surface and network record at the start, then returns three
 disjoint regions. The Rust worker takes the aligned tail once, keeping
-the private buffer layout out of the platform interface. It initializes the model, compares frames, acquires the
-layout, composes drawing commands and services capture after transfer.
+the private buffer layout out of the platform interface. The panel
+exchange carries the current operation and its arguments. The Rust task
+retains the speaker, power and rotation state, initializes the model,
+compares frames, acquires the layout, composes drawing commands and
+services capture after transfer.
 The VM copies the stage inputs before submitting the display context.
 Rust normalizes the chart times before publishing them.
 
@@ -931,7 +939,7 @@ raising a Python exception.
 | [Protocol](../firmware/rust/control/codec_adapter.rs) | Validation and decoding borrow the input through a single call. Repair uses a local copy. Making a frame and decoding signals finish writing native outputs before Python allocates a result. The [codec](../firmware/rust/control/codec.rs) uses the same descriptors, checksum and signal decoder as the forwarding path. |
 | [Generated UART commands](../firmware/rust/transport/submit.rs) and [control injection](../firmware/rust/control/request_adapter.rs) | The producer copies bytes into a fixed transfer before queue admission. Injection copies the frame into the control owner's request. Neither completion uses the caller's payload. |
 | [Brew](../firmware/native_transport/coffee_uart_brew_api.inc.h) and [machine event filters](../firmware/native_transport/coffee_uart_data_api.inc.h) | The binding copies the fixed-size configuration or baseline before issuing a request. Each event read uses its own batch. The [Rust filter](../firmware/rust/transport/capture/subscription.rs) returns the selected batch index, time and field changes with the updated baseline. No event pointer crosses into the VM. |
-| [Display](../firmware/native_transport/coffee_uart_layout.inc.h) | Stage and graph data go into bounded native fields. Chart previews read exact lists or tuples of built-in numbers and box copied batches only after painting returns. |
+| [Display](../firmware/native_transport/coffee_uart_layout.inc.h) | The binding copies exact trace bytes and numeric arguments. The [graph parser](../firmware/rust/display/admit.rs) validates masks, flags and timing before publication, including the legacy format with no pressure trace. Chart previews read exact lists or tuples of built-in numbers and box copied batches only after painting returns. |
 | [Update streams](../firmware/rust/ota/stream_adapter.rs) | The normal and restore paths convert numeric arguments before acquiring the prefix. Rust copies up to 512 bytes into owned storage. Only the socket descriptor and native data survive admission. |
 | [Recipe program](../firmware/native_transport/coffee_uart_recipe_api.inc.h) | Obtain the buffer before borrowing the immutable document string. Rust copies both during the call. |
 | [Text fields](../firmware/rust/client.rs) | C checks VM types. Rust validates and copies identities, capture IDs, shot labels and notes. Statistics timestamps are converted to signed 64-bit values with range and digit errors reported separately. |
@@ -1310,6 +1318,8 @@ backup reuse, remount after a corrupt NVS lookup and failed boot marking.
 The [recovery replay](../tools/native_transport/test_usb_ota_poc_recovery_profile.cpp)
 uses a real slot file and simulated partition. It checks the flash bytes,
 failure order, rollback, profile format and work between yields.
+An image that fits but needs an erase beyond the partition must leave
+flash, the copy profile and the boot selection untouched.
 The [boot replay](../tools/native_transport/test_sd_recovery.c) runs the
 production recovery entry with simulated board and flash operations.
 It covers both boot paths, corrupt authority, failed confirmation, low
