@@ -163,8 +163,10 @@ impl Workspace {
     }
     #[inline(always)]
     pub(super) fn fit(&mut self) {
+        // SAFETY: the reservation pins the task's query arena across pages.
+        // next still checks the current session and exact slot before using it.
         unsafe {
-            fit_adapter::coffee_db_fit_next(self.db, self.query.cast());
+            fit_adapter::next(self.db, &mut *self.query.cast());
         }
     }
 
@@ -174,7 +176,7 @@ impl Workspace {
         // token prevents another read or query before its consumption.
         unsafe {
             let item = &mut *self.buffer.cast::<MaybeUninit<ShotEvent>>();
-            delivery_adapter::coffee_storage_take(self.db, item, waiting).then_some(Event(self))
+            delivery_adapter::take(self.db, item, waiting).then_some(Event(self))
         }
     }
 
@@ -182,9 +184,9 @@ impl Workspace {
     fn deliver(&mut self, item: Option<core::ptr::NonNull<ShotEvent>>) -> bool {
         // The aligned loss view follows the event in a disjoint suffix.
         unsafe {
-            delivery_adapter::coffee_storage_deliver(
+            delivery_adapter::deliver(
                 self.db,
-                self.query.cast(),
+                &mut *self.query.cast(),
                 &mut *self.retry,
                 item.map(|p| p.as_ref()),
                 &mut *self.buffer.byte_add(LOSS_OFFSET).cast(),

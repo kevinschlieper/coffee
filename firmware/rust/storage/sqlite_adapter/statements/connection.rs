@@ -63,6 +63,11 @@ impl Store {
     }
     #[cfg(any(target_arch = "xtensa", feature = "delivery-host"))]
     pub(in crate::storage) fn reserve_fit(&mut self, address: usize) -> bool {
+        // The close ran SQLite and may have invalidated this session.
+        // Recheck the caller and connection before pinning the arena.
+        if unsafe { storage_task_id() } != self.task || !self.available() {
+            return false;
+        }
         DB.access(self.task, self.owner, |s| {
             if s.fit.is_some() {
                 return false;

@@ -62,8 +62,8 @@ FUNCTION_MATCHERS = {
     "mbedtls_sha256_finish": lambda name: name == "mbedtls_sha256_finish",
     "stdio_fwrite": lambda name: name == "_fwrite_r",
     "stdio_fclose": lambda name: name == "fclose",
-    "coffee_storage_take": lambda name: name == "coffee_storage_take",
-    "coffee_storage_deliver": lambda name: name == "coffee_storage_deliver",
+    rust_stack.STORAGE_TAKE: lambda name: name == rust_stack.STORAGE_TAKE,
+    rust_stack.STORAGE_DELIVER: lambda name: name == rust_stack.STORAGE_DELIVER,
     "recover_delivery": lambda name: name == "<coffee::storage::delivery_adapter::Delivery>::recover",
     "report_delivery": lambda name: name == "<coffee::storage::delivery_adapter::Delivery>::report",
     "storage_capture": lambda name: name == io.LOG_WRITER + "capture",
@@ -100,8 +100,8 @@ FUNCTION_MATCHERS = {
     "journal_select": lambda name: name == "coffee::ota::record::select",
     "ota_record_valid": lambda name: name == "coffee::ota::record::valid",
     "ota_record_crc32": lambda name: name == "coffee::ota::record::checksum",
-    "coffee_db_fit_next": lambda name: name == "coffee_db_fit_next",
-    "coffee_db_fit_begin": lambda name: name == "coffee_db_fit_begin",
+    rust_stack.DB_FIT_NEXT: lambda name: name == rust_stack.DB_FIT_NEXT,
+    rust_stack.DB_FIT_BEGIN: lambda name: name == rust_stack.DB_FIT_BEGIN,
     "sqlite3_step": lambda name: name == "sqlite3_step",
     "coffee_uart_log_files": lambda name: name == "coffee_uart_log_files",
     "coffee_uart_recipe_selected": lambda name: name == "coffee_uart_recipe_selected",
@@ -148,15 +148,15 @@ COMPILED_FRAME_BUDGETS = {
     "resource_rotate": 128,
     "resource_sync": 128,
     "refresh_catalog": 512,
-    "coffee_storage_take": 128,
-    "coffee_storage_deliver": 128,
+    rust_stack.STORAGE_TAKE: 128,
+    rust_stack.STORAGE_DELIVER: 128,
     "recover_delivery": 128,
     "report_delivery": 128,
     # The thermal close fitter is worker-only and must not inflate the always-on
     # event handler frame. Its target frame is checked with the recovery path.
     "coffee_db_query": 512,
-    "coffee_db_fit_next": 512,
-    "coffee_db_fit_begin": 256,
+    rust_stack.DB_FIT_NEXT: 512,
+    rust_stack.DB_FIT_BEGIN: 256,
     "sqlite3_step": 256,
     "status_error": 256,
     "database_health": 256,
@@ -201,17 +201,17 @@ CALL_EDGES = (
     ("storage_shot_service", "storage_shot_event"),
     ("storage_shot_service", "storage_shot_loss"),
     ("storage_shot_service", "storage_shot_query"),
-    ("storage_shot_event", "coffee_storage_take"),
-    ("storage_shot_event", "coffee_storage_deliver"),
-    ("storage_shot_loss", "coffee_storage_deliver"),
-    ("coffee_storage_deliver", rust_stack.DB_APPLY),
-    ("coffee_storage_deliver", "recover_delivery"),
-    ("coffee_storage_deliver", "report_delivery"),
-    ("coffee_storage_deliver", "coffee_db_fit_begin"),
+    ("storage_shot_event", rust_stack.STORAGE_TAKE),
+    ("storage_shot_event", rust_stack.STORAGE_DELIVER),
+    ("storage_shot_loss", rust_stack.STORAGE_DELIVER),
+    (rust_stack.STORAGE_DELIVER, rust_stack.DB_APPLY),
+    (rust_stack.STORAGE_DELIVER, "recover_delivery"),
+    (rust_stack.STORAGE_DELIVER, "report_delivery"),
+    (rust_stack.STORAGE_DELIVER, rust_stack.DB_FIT_BEGIN),
     ("recover_delivery", rust_stack.DB_APPLY),
     ("recover_delivery", "report_delivery"),
     ("report_delivery", "database_health"),
-    ("storage_shot_service", "coffee_db_fit_next"),
+    ("storage_shot_service", rust_stack.DB_FIT_NEXT),
     ("storage_shot_query", "coffee_db_query"),
     ("sqlite3_prepare_v2", "sqlite3LockAndPrepare"),
     ("sqlite3LockAndPrepare", "sqlite3Prepare"),
@@ -242,12 +242,12 @@ ADMISSION_PATHS = (
     (rust_stack.DB_APPLY, "sqlite3_step"),
 )
 DELIVERY_FAILURE = ("report_delivery", "database_health")
-SHOT_EVENT_SQL_PATHS = ADMISSION_PATHS + (DELIVERY_FAILURE, ("coffee_db_fit_begin",))
+SHOT_EVENT_SQL_PATHS = ADMISSION_PATHS + (DELIVERY_FAILURE, (rust_stack.DB_FIT_BEGIN,))
 
 SHOT_THERMAL_FIT_PATHS = (
-    ("coffee_db_fit_next",)
+    (rust_stack.DB_FIT_NEXT,)
         + SQL_EXECUTE[:-1] + THERMAL_FIT_SELECT_PATH,
-    ("coffee_db_fit_next", "sqlite3_step"),
+    (rust_stack.DB_FIT_NEXT, "sqlite3_step"),
 )
 
 
@@ -498,30 +498,30 @@ def _max_compiled_path_depth(frame_sizes, paths):
     return max(sum(frame_sizes[name] for name in path) for path in paths)
 
 
-HISTORY_QUERIES = ("coffee_db_query", "coffee_db_fit_next")
+HISTORY_QUERIES = ("coffee_db_query", rust_stack.DB_FIT_NEXT)
 DEBUG_QUERIES = (rust_stack.DEBUG_STORE,)
 
 
 def _shot_event_owner_depth(frame_sizes, steady_outer_depth):
     common = sum(frame_sizes[name] for name in (
         "storage_shot_service", "storage_shot_event",
-        "coffee_storage_deliver"))
+        rust_stack.STORAGE_DELIVER))
     event_path = _max_compiled_path_depth(frame_sizes, SHOT_EVENT_SQL_PATHS)
     close_fit_path = _max_compiled_path_depth(
         frame_sizes, SHOT_THERMAL_FIT_PATHS)
     return steady_outer_depth + max(common + event_path,
         frame_sizes["storage_shot_service"] + frame_sizes["storage_shot_event"]
-        + frame_sizes["coffee_storage_take"],
+        + frame_sizes[rust_stack.STORAGE_TAKE],
         frame_sizes["storage_shot_service"] + close_fit_path)
 
 
 def _shot_loss_owner_depth(frame_sizes, steady_outer_depth):
     event_common = sum(frame_sizes[name] for name in (
         "storage_shot_service", "storage_shot_event",
-        "coffee_storage_deliver"))
+        rust_stack.STORAGE_DELIVER))
     latch_common = sum(frame_sizes[name] for name in (
         "storage_shot_service", "storage_shot_loss",
-        "coffee_storage_deliver"))
+        rust_stack.STORAGE_DELIVER))
     return max(event_common, latch_common) + \
         _max_compiled_path_depth(frame_sizes, SHOT_LOSS_PATHS) + steady_outer_depth
 
@@ -618,7 +618,7 @@ def _statement_prefixes(rust):
         if missing := phases - calls:
             raise ValueError(f"unverified SQLite restore loan {entry}: {sorted(missing)}")
     loans += (("coffee_db_start", "sqlite3_column_blob"),)
-    loans += tuple(("coffee_db_fit_next", target) for target in (
+    loans += tuple((rust_stack.DB_FIT_NEXT, target) for target in (
         "sqlite3_bind_text", "sqlite3_bind_int64", "sqlite3_column_int64",
         "sqlite3_column_blob", "sqlite3_column_text"))
     loans += tuple((rust_stack.DEBUG_STORE, target)
@@ -673,10 +673,10 @@ def verify_storage_depths(rust, read_entry):
     """
     graph = rust["platform"]["functions"]
     owners = {"coffee_storage_task", "storage_cycle", "storage_shot_service",
-              "storage_shot_event", "storage_shot_loss", "coffee_storage_take",
-              "coffee_storage_deliver", "recover_delivery", "report_delivery",
+              "storage_shot_event", "storage_shot_loss", rust_stack.STORAGE_TAKE,
+              rust_stack.STORAGE_DELIVER, "recover_delivery", "report_delivery",
               "database_health",
-              rust_stack.DB_APPLY, "coffee_db_fit_begin", "coffee_db_fit_next",
+              rust_stack.DB_APPLY, rust_stack.DB_FIT_BEGIN, rust_stack.DB_FIT_NEXT,
               "storage_shot_query", "coffee_db_query",
               "initialize_storage", "coffee_db_start",
               rust_stack.OTA_MOUNT, rust_stack.OTA_EXECUTE,
@@ -702,7 +702,7 @@ def verify_storage_depths(rust, read_entry):
     for name in {*SQL_EXECUTE, *THERMAL_FIT_SELECT_PATH, *sql, "sqlite3_step"}:
         frames[name] = read_entry(name, FUNCTION_MATCHERS[name])
     for name in (rust_stack.OTA_EXECUTE, rust_stack.OTA_MOUNT,
-                 rust_stack.DB_APPLY, "coffee_storage_take", "coffee_db_fit_begin",
+                 rust_stack.DB_APPLY, rust_stack.STORAGE_TAKE, rust_stack.DB_FIT_BEGIN,
                  *DEBUG_QUERIES, *HISTORY_QUERIES):
         frames[name] = max(rust["entry_peaks_bytes"][name],
                            rust["retained_at_callback_bytes"][name])
@@ -766,13 +766,13 @@ def verify_storage(rust):
     cycle = child(graph[rust["platform"]["roots"][io.TASK]["address"]], io.CYCLE)
     outer = owner + cycle["frame_bytes"]
     drain = child(cycle, io.WORKSPACE + "drain")
-    child(drain, "coffee_db_fit_next")
+    child(drain, rust_stack.DB_FIT_NEXT)
     capture = child(cycle, io.LOG_WRITER + "capture")
     encoder = child(capture, io.CAPTURE_JSON)
     peaks = rust["entry_peaks_bytes"]
     for name, depth in (
         ("capture JSONL", outer + capture["frame_bytes"] + encoder["peak_bytes"]),
-        ("thermal calibration", outer + drain["frame_bytes"] + peaks["coffee_db_fit_next"]),
+        ("thermal calibration", outer + drain["frame_bytes"] + peaks[rust_stack.DB_FIT_NEXT]),
         ("queue and retry schedule", peaks[io.TASK]),
     ):
         if depth > safe or rust["selected_task_paths"].get("Storage " + name) != {
@@ -867,7 +867,7 @@ def _check_elf(elf, toolchain_dir, rust=None):
     # Charge all live Rust frames at the deepest platform transition,
     # including network setup, join, and release of the final block.
     for name in (rust_stack.OTA_EXECUTE, rust_stack.OTA_MOUNT,
-                 "coffee_storage_take", "coffee_db_fit_begin"):
+                 rust_stack.STORAGE_TAKE, rust_stack.DB_FIT_BEGIN):
         frame_sizes[name] = max(rust["entry_peaks_bytes"][name],
                                 rust["retained_at_callback_bytes"][name])
     for entry in (rust_stack.DB_APPLY, *DEBUG_QUERIES, *HISTORY_QUERIES):

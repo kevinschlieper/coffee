@@ -286,6 +286,10 @@ OTA_MOUNT = "coffee::ota::usb::authority::mount"
 DB_APPLY = "coffee::storage::sqlite_adapter::statements::connection::stage::apply"
 DEBUG_STORE = "coffee::storage::sqlite_adapter::statements::connection::debug::persist"
 
+DB_FIT_BEGIN = "coffee::storage::fit_adapter::begin"
+DB_FIT_NEXT = "coffee::storage::fit_adapter::next"
+STORAGE_TAKE = "coffee::storage::delivery_adapter::take"
+STORAGE_DELIVER = "coffee::storage::delivery_adapter::deliver"
 OTA_COMMON = {"coffee::ota::usb::valid_authority", "coffee::ota::record::checksum",
               "coffee::ota::record::valid"}
 # Direct calls from the single recovery owner. The recovery graph
@@ -330,7 +334,7 @@ ROOTS = OTA_COMMON | {
     "coffee_uart_copy_current_stop_input",
     "coffee_uart_request_stop",
     "coffee_telemetry_task",
-    "coffee_storage_task", "coffee_storage_take", "coffee_storage_deliver",
+    "coffee_storage_task", STORAGE_TAKE, STORAGE_DELIVER,
     "coffee_sqlite_vfs_copy_last_error", "coffee_vfs_error",
     "coffee_vfs_claim", "coffee_vfs_release",
     DB_APPLY,
@@ -406,7 +410,7 @@ ROOTS = OTA_COMMON | {
     "coffee_data_plane_set_steam_target_profile",
     "coffee_data_plane_log_files", "coffee_data_plane_request_log_range",
     "coffee_data_plane_job", "coffee_data_plane_job_payload",
-    "coffee_db_fit_begin", "coffee_db_fit_next",
+    DB_FIT_BEGIN, DB_FIT_NEXT,
     "coffee_flow_restore", "coffee_flow_set", "coffee_data_plane_flow_debug_capture_status",
     DEBUG_STORE,
     "coffee::transport::capture::history::restore", "coffee_history_settings", "coffee_history_set",

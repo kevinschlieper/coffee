@@ -310,7 +310,7 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
     check_path(paths, "Storage capture JSONL", rust_prefix(io.TASK, io.CYCLE, io.LOG_WRITER + "capture",
           io.CAPTURE_JSON) + platform.rust[symbol(io.CAPTURE_JSON)[0]]["peak_bytes"], storage)
     check_path(paths, "Storage thermal calibration", rust_prefix(io.TASK, io.CYCLE,
-          io.WORKSPACE + "drain", "coffee_db_fit_next") + rust["coffee_db_fit_next"], storage)
+          io.WORKSPACE + "drain", check_rust_stack.DB_FIT_NEXT) + rust[check_rust_stack.DB_FIT_NEXT], storage)
 
     # The manager has its own buffers and takes no driver from C.
     if manager_table[symbol("coffee_scale_task")[0]][1] != 0:

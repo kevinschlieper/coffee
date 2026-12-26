@@ -57,8 +57,8 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
         frames.update({
             "storage_shot_service": 1,
             "storage_shot_event": 2,
-            "coffee_storage_take": 2,
-            "coffee_storage_deliver": 3,
+            rust_stack.STORAGE_TAKE: 2,
+            rust_stack.STORAGE_DELIVER: 3,
             "storage_shot_loss": 2,
             "recover_delivery": 4,
             "report_delivery": 5,
@@ -123,9 +123,9 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
         frames.update({
             "storage_shot_service": 32,
             "storage_shot_event": 32,
-            "coffee_storage_take": 2,
-            "coffee_storage_deliver": 64,
-            "coffee_db_fit_next": 150,
+            rust_stack.STORAGE_TAKE: 2,
+            rust_stack.STORAGE_DELIVER: 64,
+            rust_stack.DB_FIT_NEXT: 150,
             "sqlite3_step": 112,
         })
         self.assertEqual(_shot_event_owner_depth(frames, 112), 406)
@@ -194,8 +194,9 @@ class StorageStartupStackSwitchEdgeTests(unittest.TestCase):
 
     def test_loss_delivery_charges_both_routes_and_error_reporting(self):
         frames = {name: 0 for path in SHOT_LOSS_PATHS for name in path}
+        frames[rust_stack.STORAGE_DELIVER] = 80
         frames.update(storage_shot_service=32, storage_shot_event=64,
-                      storage_shot_loss=32, coffee_storage_deliver=80,
+                      storage_shot_loss=32,
                       recover_delivery=32, report_delivery=48,
                       database_health=112)
         self.assertEqual(_shot_loss_owner_depth(frames, 16), 384)

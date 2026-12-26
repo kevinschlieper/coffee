@@ -705,7 +705,9 @@ int coffee_data_plane_process_shot_event(
     const bool processed = deliver_shot(storage, event);
     if (coffee_db_fit_pending(&storage.db)) {
         // A second close and a stale arena cannot consume the first fit.
+        alignas(8) static uint8_t other[sizeof(storage.query)];
         if (coffee_db_fit_begin(&storage.db, &storage.query, sizeof(storage.query), event) ||
+            coffee_db_fit_next(&storage.db, other) >= 0 ||
             coffee_db_fit_next(&storage.db, nullptr) >= 0 ||
             !coffee_db_fit_pending(&storage.db)) return 0;
     }

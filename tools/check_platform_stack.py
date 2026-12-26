@@ -822,11 +822,11 @@ def verify(rust):
                 "sqlite3Initialize", "pcache1Init", "pcache1Shutdown",
                 "sqlite3MemInit", "memsys5Init", "sqlite3MemShutdown", "memsys5Shutdown",
                 "sqlite3BeginBenignMalloc", "sqlite3EndBenignMalloc",
-                "coffee_db_fit_begin", "coffee_db_fit_next",
+                xt.DB_FIT_BEGIN, xt.DB_FIT_NEXT,
                 "coffee_db_query", "coffee_net_spawn",
                 "coffee_net_delete_task", "coffee_net_alloc", "coffee_net_free",
                 "coffee_net_queue", "coffee_net_delete_queue",
-                io.CYCLE, "coffee_storage_take", "coffee_storage_deliver",
+                io.CYCLE, xt.STORAGE_TAKE, xt.STORAGE_DELIVER,
                 "<coffee::storage::worker_adapter::Workspace>::take", "coffee_storage_receive", "coffee_status_shots",
                 io.HEALTH + "operation", io.LOG_WRITER + "flush", io.HEALTH + "sample",
                 "coffee_storage_wait", "coffee_brew_enter", "coffee_brew_leave",
@@ -924,7 +924,7 @@ def verify(rust):
                 "coffee::pump::state::select_recipe"}
     if missing := required - boot:
         raise ValueError(f"unverified database startup operations: {sorted(missing)}")
-    fit = reachable(pc for pc in callbacks if graph[pc]["name"] == "coffee_db_fit_next")
+    fit = reachable(pc for pc in callbacks if graph[pc]["name"] == xt.DB_FIT_NEXT)
     if not {"coffee_slot_lock", sqlite.STORE + "diagnostic"} <= {graph[pc]["name"] for pc in fit}:
         raise ValueError("unverified thermal calibration publication")
     query = reachable(pc for pc in callbacks if graph[pc]["name"] == "coffee_db_query")

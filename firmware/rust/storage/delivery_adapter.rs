@@ -1,11 +1,6 @@
 //! One synchronous loan from the storage task. Neither the event,
 //! detached loss nor any reference into the query arena can escape.
-use super::{
-    database::Handle,
-    fit::{Calibration, QUERY_BYTES},
-    fit_adapter,
-    sqlite_adapter::Store,
-};
+use super::{database::Handle, fit::Calibration, fit_adapter, sqlite_adapter::Store};
 use crate::{
     pump::state::Access,
     recorder::queue_adapter as queue,
@@ -34,8 +29,7 @@ pub(super) fn lost(event: &ShotEvent) {
 pub(super) struct Delivery<'a> {
     pub(super) store: Store,
     pub(super) retry: &'a mut u64,
-    owner: Handle,
-    slot: *mut Calibration,
+    slot: &'a mut MaybeUninit<Calibration>,
 }
 
 impl Delivery<'_> {
@@ -44,20 +38,16 @@ impl Delivery<'_> {
     }
 
     pub(super) fn fit(&mut self, event: &ShotEvent) -> bool {
-        // SAFETY: this is the storage task's query arena. The reservation
-        // rejects a second close until the previous fit finishes.
-        unsafe { fit_adapter::coffee_db_fit_begin(self.owner, self.slot, QUERY_BYTES, event) }
+        fit_adapter::begin(&mut self.store, self.slot, event)
     }
 }
 
-// SAFETY: the single consumer supplies its status and fit arena, and
-// separate PSRAM slots for the event and the uninitialized loss copy.
-// A null event requests recovery after the queue has drained.
+// The event and detached loss use disjoint PSRAM slots. A turn
+// without an event recovers a loss after the queue has drained.
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(in crate::storage) unsafe extern "C" fn coffee_storage_deliver(
+pub(super) fn deliver(
     owner: Handle,
-    slot: *mut Calibration,
+    slot: &mut MaybeUninit<Calibration>,
     retry: &mut u64,
     event: Option<&ShotEvent>,
     out: &mut MaybeUninit<ShotLoss>,
@@ -65,12 +55,7 @@ pub(in crate::storage) unsafe extern "C" fn coffee_storage_deliver(
     let Some(store) = Store::client(owner) else {
         return false;
     };
-    let mut delivery = Delivery {
-        store,
-        retry,
-        owner,
-        slot,
-    };
+    let mut delivery = Delivery { store, retry, slot };
     let loss = queue::snapshot(out);
     match event {
         Some(event) => delivery.event(event, loss),
@@ -78,14 +63,21 @@ pub(in crate::storage) unsafe extern "C" fn coffee_storage_deliver(
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_storage_deliver(
+    owner: Handle,
+    slot: &mut MaybeUninit<Calibration>,
+    retry: &mut u64,
+    event: Option<&ShotEvent>,
+    out: &mut MaybeUninit<ShotLoss>,
+) -> bool {
+    deliver(owner, slot, retry, event, out)
+}
+
 #[cfg(any(target_arch = "xtensa", feature = "machine-host"))]
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub(in crate::storage) unsafe extern "C" fn coffee_storage_take(
-    owner: Handle,
-    out: &mut MaybeUninit<ShotEvent>,
-    waiting: &mut bool,
-) -> bool {
+pub(super) fn take(owner: Handle, out: &mut MaybeUninit<ShotEvent>, waiting: &mut bool) -> bool {
     let Some(queue) = super::ports_adapter::Events::get() else {
         return false;
     };
