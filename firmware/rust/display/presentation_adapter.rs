@@ -45,8 +45,9 @@ unsafe extern "C" fn coffee_data_plane_display_ui_wake(
     let now = clock();
     // SAFETY: the binding supplies a terminated copy. Identity and
     // startup readiness share the publication lock.
+    let runtime = unsafe { crate::identity_adapter::bytes(&expected) };
     with_lock(|| unsafe {
-        crate::identity_adapter::coffee_wake_request_locked(expected, seconds, now, started())
+        crate::identity_adapter::request_locked(runtime, seconds, now, started())
     })
 }
 

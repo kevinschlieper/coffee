@@ -79,10 +79,9 @@ unsafe fn access(
     };
     // SAFETY: the binding supplies a terminated copy. Release the
     // machine lock before taking the capture mutex or reading pixels.
-    if runtime.is_null()
-        || !with_lock(|| unsafe {
-            crate::identity_adapter::coffee_identity_matches_locked(runtime)
-        })
+    let expected = unsafe { crate::identity_adapter::bytes(&runtime) };
+    if expected.is_empty()
+        || !with_lock(|| unsafe { crate::identity_adapter::matches_locked(expected) })
     {
         return Result::InvalidRuntime;
     }

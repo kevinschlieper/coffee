@@ -24,7 +24,8 @@ pub(crate) unsafe fn with_locked<T>(read: impl FnOnce(&Identity) -> T) -> T {
 
 // SAFETY: caller provides either a null pointer or a terminated string
 // valid for the duration of this synchronous binding.
-unsafe fn bytes<'a>(ptr: *const c_char) -> &'a [u8] {
+pub(crate) unsafe fn bytes(input: &*const c_char) -> &[u8] {
+    let ptr = *input;
     if ptr.is_null() {
         &[]
     } else {
@@ -61,10 +62,10 @@ unsafe extern "C" fn coffee_data_plane_set_identity(
 ) {
     bind(unsafe {
         [
-            bytes(runtime),
-            bytes(profile),
-            bytes(firmware),
-            bytes(transport),
+            bytes(&runtime),
+            bytes(&profile),
+            bytes(&firmware),
+            bytes(&transport),
         ]
     });
 }
@@ -79,36 +80,48 @@ unsafe extern "C" fn coffee_identity_bind_locked(
 ) -> bool {
     unsafe {
         let input = [
-            bytes(runtime),
-            bytes(profile),
-            bytes(firmware),
-            bytes(transport),
+            bytes(&runtime),
+            bytes(&profile),
+            bytes(&firmware),
+            bytes(&transport),
         ];
         crate::machine_adapter::locked(|state| bind_locked(&mut state.pump, input))
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub(crate) unsafe extern "C" fn coffee_identity_matches_locked(expected: *const c_char) -> bool {
-    unsafe { (&*STATE.0.get()).matches(bytes(expected)) }
+// SAFETY: the caller holds the machine lock with no other identity loan.
+// Decode the VM's detached C string before entering this critical section.
+pub(crate) unsafe fn matches_locked(expected: &[u8]) -> bool {
+    unsafe { (&*STATE.0.get()).matches(expected) }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub(crate) unsafe extern "C" fn coffee_wake_request_locked(
-    expected: *const c_char,
-    seconds: u8,
-    now: u64,
-    started: bool,
-) -> bool {
+pub(crate) unsafe fn request_locked(expected: &[u8], seconds: u8, now: u64, started: bool) -> bool {
     unsafe {
         (&mut *STATE.0.get()).request(
-            bytes(expected),
+            expected,
             seconds,
             now,
             started,
             crate::display::panel_ready(),
         )
     }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_identity_matches_locked(expected: *const c_char) -> bool {
+    unsafe { matches_locked(bytes(&expected)) }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn coffee_wake_request_locked(
+    expected: *const c_char,
+    seconds: u8,
+    now: u64,
+    started: bool,
+) -> bool {
+    unsafe { request_locked(bytes(&expected), seconds, now, started) }
 }
 
 pub(crate) unsafe fn take_locked() -> Option<u64> {
