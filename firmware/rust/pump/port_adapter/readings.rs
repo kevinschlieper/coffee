@@ -41,11 +41,11 @@ fn update<T>(f: impl FnOnce(&mut Readings) -> T) -> T {
     }
 }
 
-pub(super) fn link(link: &Link) {
+pub(in crate::pump) fn link(link: &Link) {
     update(|state| state.link = *link);
 }
 
-pub(super) fn sample(status: &Status, event: Option<&Event>) {
+pub(in crate::pump) fn sample(status: &Status, event: Option<&Event>) {
     update(|state| state.pressure = *status);
     if let Some(event) = event {
         #[cfg(any(target_arch = "xtensa", feature = "sensor-host"))]
@@ -63,7 +63,7 @@ pub(super) fn sample(status: &Status, event: Option<&Event>) {
 
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
 pub(in crate::pump) unsafe fn pending_locked() {
-    unsafe { with_link(super::dimmer::pending) }
+    unsafe { with_link(super::super::port::pending) }
 }
 
 #[cfg(any(

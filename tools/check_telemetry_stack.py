@@ -327,13 +327,8 @@ def _transport_stack(objdump, elf, symbols, frame_sets, source, rust, reserve, p
         raise ValueError("unexpected touch task argument")
     if application[symbol("coffee_display_task")[0]][1] != 0:
         raise ValueError("unexpected display task argument")
-    port = _select_symbol(symbols, "pump driver", lambda n: n.endswith("::s_port_driver"))
-    if application[symbol("coffee_pump_task")[0]][1] != port[0]:
+    if application[symbol("coffee_pump_task")[0]][1] != 0:
         raise ValueError("unexpected pump task argument")
-    _verify_callbacks(objdump, elf, port, [
-        symbol(fn)[0] if isinstance(fn, str) else fn
-        for fn in check_platform_stack.PUMP_TABLE
-    ])
 
 
 def _boot_stack_bytes(assembly, app, frame, task, create):
@@ -381,16 +376,6 @@ def _table_words(objdump, elf, table):
                 break
             words.append(int.from_bytes(bytes.fromhex(value), "little"))
     return words
-
-
-def _verify_callbacks(objdump, elf, table, expected):
-    # Check the ordered little-endian words of the linked adapter, including
-    # every callback assumed by a selected path. None skips unselected slots.
-    size = table[1]
-    words = _table_words(objdump, elf, table)
-    if (size != 4 * len(expected) or len(words) != len(expected) or
-            any(a is not None and a != b for a, b in zip(expected, words))):
-        raise RuntimeError(f"unexpected {table[2]} dispatch table {words} vs {expected}")
 
 
 def _configured_brew_task_stack_bytes():

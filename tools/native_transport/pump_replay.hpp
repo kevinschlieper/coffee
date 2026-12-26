@@ -75,27 +75,32 @@ static int32_t wait(uint8_t op, coffee_pump_turn_t *turn) {
 }
 }
 
+extern "C" void *coffee_bus_create() { abort(); }
+extern "C" void *coffee_bus_attach(void *, bool) { abort(); }
+extern "C" int32_t coffee_bus_remove(void *) { abort(); }
+extern "C" int32_t coffee_bus_destroy(void *) { abort(); }
+extern "C" int32_t coffee_bus_reset_pins() { return 0; }
+extern "C" int32_t coffee_bus_read(void *, uint8_t, uint8_t *) { abort(); }
+extern "C" int32_t coffee_bus_write(void *, uint8_t, uint8_t) { abort(); }
+extern "C" int32_t coffee_bus_probe(void *, uint16_t) { abort(); }
+extern "C" int32_t coffee_bus_invalid_state() { return -1; }
+extern "C" int32_t pump_pressure_start_conversion(void *) { abort(); }
+extern "C" int32_t pump_pressure_read_conversion(void *, uint8_t *) { abort(); }
+extern "C" uint64_t pump_clock() { return now_us(); }
+extern "C" int32_t pump_uart(uint8_t op, const uint8_t *bytes, uint32_t argument) {
+    return replay_dimmer::serial(op, bytes, argument);
+}
+extern "C" int32_t pump_preference(uint8_t mode) { assert(!mode); return 2; }
+extern "C" void pump_power_sample(coffee_pump_power_t *out) { *out = {}; }
+extern "C" int32_t pump_exchange(uint8_t op, coffee_pump_turn_t *turn) {
+    return replay_dimmer::wait(op, turn);
+}
+
 static void replay_delayed_ack(const char *id) {
     replay_dimmer::shot = id;
     // The board has a UART dimmer. Any attempted I2C transaction fails
     // this trace, including an unexpected switch to the other interface.
-    coffee_pump_driver_t driver = {
-        {[](void *) -> void * { abort(); },
-         [](void *, bool) -> void * { abort(); },
-         [](void *) -> int32_t { abort(); },
-         [](void *) -> int32_t { abort(); },
-         [](void *) -> int32_t { return 0; },
-         [](void *, uint8_t, uint8_t *) -> int32_t { abort(); },
-         [](void *, uint8_t, uint8_t) -> int32_t { abort(); },
-         [](void *, uint16_t) -> int32_t { abort(); }, -1},
-        [](void *) -> int32_t { abort(); },
-        [](void *, uint8_t *) -> int32_t { abort(); },
-        now_us, replay_dimmer::serial,
-        [](uint8_t mode) -> int32_t { assert(!mode); return 2; },
-        [](coffee_pump_power_t *out) { *out = {}; },
-        replay_dimmer::wait
-    };
-    coffee_pump_task(&driver);
+    coffee_pump_task(nullptr);
     replay_dimmer::shot = nullptr;
     const auto done = replay_pump();
     assert(replay_dimmer::writes == 2 && done.desired_generation == replay_dimmer::replacement &&

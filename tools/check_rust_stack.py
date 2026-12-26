@@ -60,7 +60,15 @@ MATH_HELPERS = {"log", "__ieee754_log", "pow", "__ieee754_pow", "fabs", "finite"
                 "xflowf", "with_errnof", "__errno", "__getreent", "sqrt", "__ieee754_sqrt",
                 "llround", "lrint", "powf", "__ieee754_powf", "fabsf", "scalbnf",
                 "logf", "__ieee754_logf", "hypotf", "__ieee754_hypotf", "nanf"}
-PRESSURE = "<coffee::pressure::Acquisition>::observe"
+# Direct imports from the pump owner, including both ADC operations.
+# Each call must resolve in the linked image and the pump task's own
+# reachable graph must contain all of these targets.
+PUMP_DRIVERS = {
+    "coffee_bus_create", "coffee_bus_attach", "coffee_bus_remove", "coffee_bus_destroy",
+    "coffee_bus_reset_pins", "coffee_bus_read", "coffee_bus_write", "coffee_bus_probe",
+    "coffee_bus_invalid_state", "pump_pressure_start_conversion", "pump_pressure_read_conversion",
+    "pump_clock", "pump_uart", "pump_preference", "pump_power_sample", "pump_exchange",
+}
 # Keep the per-call cap for all reusable entries, including the storage
 # subroutines whose caller budgets depend on it. The brew task now owns
 # the calculation previously behind a C call. Freeze its *entire* synchronous
@@ -159,7 +167,7 @@ START_DRIVERS = {"coffee_diagnostic_" + op for op in (
     "create", "take", "give", "stack", "heap", "clock", "open", "missing",
 )} | {"esp_reset_reason", "coffee_rtc_context_read",
      "nvs_get_blob", "nvs_get_u32", "nvs_set_u32", "nvs_set_blob", "nvs_commit", "nvs_close"}
-DIRECT_IMPORTS = {
+DIRECT_IMPORTS = PUMP_DRIVERS | {
     *START_IO, *START_DRIVERS,
     *DISPLAY_CAPTURE_IO, *DISPLAY_LAYOUT_IO,
     "coffee_panel_service",
@@ -253,13 +261,6 @@ DIRECT_IMPORTS = {
 }
 
 
-# Only these single-purpose C ABI thunks may dispatch an argument as code.
-# Every one must call precisely the pointer received in a2. The call graph
-# ends at the external callback, whose separate budget includes all reentry.
-CALLBACKS = {"coffee::pump::port::" + name for name in (
-    "create", "attach", "release", "read", "write", "probe",
-    "clock", "serial", "power", "selection", "exchange",
-)}
 # The BLE diagnostic configuration links probe operations on demand.
 DIAGNOSTICS = {
     "coffee_scale_att_rx_diag_bucket",
@@ -553,17 +554,14 @@ def calls(disassembly, start, size, frame, name, *, disassemble_at=None, before=
             private = 0
     first = code[start][0]
     pending = deque([first])
-    states = {first: {"a3": "io"} if name == PRESSURE else {}}
+    states = {first: {}}
     if platform:
         states[first].update(platform.initial())
         # Incoming stack words live in the caller's frame. Only register
         # arguments describe initial values inside this function.
         states[first].update((k, v) for k, v in platform.inputs.get(start, {}).items()
                              if not k.startswith("stack_arg"))
-    if name in CALLBACKS:
-        states[first]["a2"] = "callback"
     callees = set()
-    callbacks = set()
 
     def join(pc, facts):
         if pc not in code or pc == start:
@@ -658,10 +656,6 @@ def calls(disassembly, start, size, frame, name, *, disassemble_at=None, before=
                   and hasattr(platform, "socket_dispatch")):
                 callees.update(platform.socket_dispatch(pc))
                 target = None  # Unknown callbacks provide no return facts.
-            elif name == PRESSURE and target in ("read", "start"):
-                callbacks.add(target)
-            elif name in CALLBACKS and target == "callback":
-                callbacks.add(target)
             else:
                 raise ValueError(f"unresolved call at {pc:#x} in {name} (+{pc-start:#x})")
             if platform and platform.terminal(op, args, following == start + size):
@@ -712,8 +706,6 @@ def calls(disassembly, start, size, frame, name, *, disassemble_at=None, before=
                 offset = int(args[2], 0)
                 if args[1] == "a1" and offset in facts:
                     facts[dest] = facts[offset]
-                elif source == "io" and offset in (4, 8):
-                    facts[dest] = "start" if offset == 4 else "read"
                 elif platform and isinstance(source, frozenset):
                     if addresses := platform.load(source, offset, pc):
                         facts[dest] = addresses
@@ -753,10 +745,6 @@ def calls(disassembly, start, size, frame, name, *, disassemble_at=None, before=
                         "loop", "memw", "rsync", "wsr.ps", "wsr.scompare1"):
             raise ValueError(f"unsupported instruction {op} at {pc:#x}")
         join(following, facts)
-    if name == PRESSURE and callbacks != {"start", "read"}:
-        raise ValueError("could not identify both pressure I/O callback sites")
-    if name in CALLBACKS and (callbacks != {"callback"} or callees):
-        raise ValueError(f"unrecognized callback dispatch in {name}")
     return callees
 
 
@@ -921,8 +909,7 @@ def check(objdump, elf, symbols, frame_sets, evidence=None, *, recovery=False):
                 functions[target] = math[target]
                 pending.append(target)
     depths = peaks(graph, frames, {a: item[2] for a, item in ROM_LEAVES.items()})
-    dispatch = {a for a, (_, name) in functions.items()
-                if name == PRESSURE or name in CALLBACKS or native[a]}
+    dispatch = {a for a in functions if native[a]}
     retained = callback_depths(graph, frames, depths, dispatch)
     results, external = {}, {}
     violations = []
@@ -930,8 +917,6 @@ def check(objdump, elf, symbols, frame_sets, evidence=None, *, recovery=False):
         targets = [functions[t][1] if t in functions else ROM_LEAVES[t][0]
                    for t in sorted(graph[address])]
         targets.extend(imports[t] for t in sorted(native[address]))
-        if name == PRESSURE or name in CALLBACKS:
-            targets.append("external I/O excluded")
         print(f"Rust {name}: frame={frames[address]} peak={depths[address]} B",
               ", ".join(targets))
         if name in roots:

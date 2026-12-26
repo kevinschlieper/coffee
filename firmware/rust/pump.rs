@@ -9,6 +9,7 @@ pub(crate) mod learn;
 #[cfg(not(target_arch = "xtensa"))]
 mod learn_host;
 mod port;
+mod port_adapter;
 pub(crate) mod state;
 #[cfg(any(target_arch = "xtensa", feature = "sqlite-host"))]
 pub(crate) mod wire;

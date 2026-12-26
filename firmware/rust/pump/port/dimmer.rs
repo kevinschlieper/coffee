@@ -82,7 +82,7 @@ impl Link {
 }
 
 #[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
-pub(super) fn pending(link: &mut Link) {
+pub(in crate::pump) fn pending(link: &mut Link) {
     link.clear(link.interface_mode != I2C);
     link.error(b"");
     link.interface_transition_pending = 1;
@@ -102,13 +102,12 @@ impl Pump<'_> {
     }
 
     fn read_register(&mut self, reg: u8) -> core::result::Result<u8, i32> {
-        let d = &self.driver.bus;
         let Port::Ready(_, dimmer, _) = &self.port else {
-            return Err(d.invalid_state);
+            return Err(driver::invalid_state());
         };
         let mut byte = 0;
         for discard in [true, false] {
-            let code = read(d.read, dimmer.0.as_ptr(), reg, &mut byte);
+            let code = dimmer.read(reg, &mut byte);
             self.last_tx = self.now();
             if code != 0 {
                 return Err(code);
@@ -136,7 +135,7 @@ impl Pump<'_> {
         let Port::Ready(_, dimmer, _) = &self.port else {
             return false;
         };
-        let result = write(self.driver.bus.write, dimmer.0.as_ptr(), reg, value);
+        let result = dimmer.write(reg, value);
         self.last_tx = self.now();
         result == 0
     }
@@ -217,8 +216,7 @@ impl Pump<'_> {
             Ok(_) => return Err(b"invalid_dimmer_version"),
             Err(_) => {
                 if let Port::Ready(bus, _, _) = &self.port {
-                    self.io.link.i2c_address_probe_result =
-                        probe(self.driver.bus.probe, bus.0.as_ptr(), 0x50);
+                    self.io.link.i2c_address_probe_result = bus.probe(0x50);
                     self.last_tx = self.now();
                     self.io.link.i2c_address_probe_result_valid = 1;
                 }
@@ -275,7 +273,7 @@ impl Pump<'_> {
     }
 
     fn tx(&mut self, data: &[u8]) -> bool {
-        if !matches!(self.port, Port::Uart) || self.uart(TX, data, data.len() as u32) == 0 {
+        if !matches!(self.port, Port::Uart) || !driver::transmit(data) {
             return false;
         }
         self.last_tx = self.now();
@@ -288,7 +286,7 @@ impl Pump<'_> {
             return None;
         }
         let ms = (deadline - now).div_ceil(1000);
-        u8::try_from(self.uart(RX, &[], ms as u32)).ok()
+        u8::try_from(driver::uart(RX, ms as u32)).ok()
     }
 
     fn reply(&self, payload: bool) -> Option<u8> {
@@ -302,7 +300,7 @@ impl Pump<'_> {
     }
 
     fn request(&mut self, data: &[u8], payload: bool) -> Option<u8> {
-        if !matches!(self.port, Port::Uart) || self.uart(FLUSH, &[], 0) == 0 || !self.tx(data) {
+        if !matches!(self.port, Port::Uart) || driver::uart(FLUSH, 0) == 0 || !self.tx(data) {
             return None;
         }
         self.reply(payload)
@@ -426,9 +424,7 @@ impl Pump<'_> {
             return None;
         }
         if source == UART {
-            if !matches!(self.port, Port::Uart)
-                || self.uart(FLUSH, &[], 0) == 0
-                || !self.committed()
+            if !matches!(self.port, Port::Uart) || driver::uart(FLUSH, 0) == 0 || !self.committed()
             {
                 return None;
             }
@@ -442,7 +438,7 @@ impl Pump<'_> {
 
     pub(super) fn select(&mut self, target: u8) -> Result<()> {
         self.check_idle()?;
-        if selection(self.driver.selection, target) == 0 {
+        if driver::selection(target) == 0 {
             return Err(b"selection_persist_failed");
         }
         let l = &mut self.io.link;

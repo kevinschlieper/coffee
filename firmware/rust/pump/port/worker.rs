@@ -36,7 +36,7 @@ impl Pump<'_> {
     fn diagnostics(&mut self) {
         self.io.link.power_diag_sampled_us = self.now();
         let mut sample = PumpPower::EMPTY;
-        power(self.driver.power, &mut sample);
+        driver::power(&mut sample);
         let l = &mut self.io.link;
         l.power_diag_valid_mask = sample.flags;
         l.power_diag_error_mask = !sample.flags & 7;
@@ -57,7 +57,7 @@ impl Pump<'_> {
     }
 
     fn preference(&mut self) {
-        let mode = selection(self.driver.selection, NONE);
+        let mode = driver::selection(NONE);
         let l = &mut self.io.link;
         l.selected_interface_mode = UART;
         match mode {

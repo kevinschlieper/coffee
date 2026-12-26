@@ -1,25 +1,23 @@
 //! One task owns both transports on the shared pins. Only commands and
 //! detached readings cross the board boundary.
+#![forbid(unsafe_code)]
 mod dimmer;
-pub(super) mod readings;
 mod startup;
 mod worker;
 
+pub(super) use super::port_adapter::readings;
+use super::port_adapter::{self as driver, Adc, Bus, Dimmer};
 use crate::{
-    Context,
     pressure::{Acquisition, Event, Status},
-    pressure_adapter::Io,
     snapshots::{Link, PumpPower, PumpReceipt, PumpTurn},
 };
-use core::{
-    cell::UnsafeCell,
-    ffi::c_void,
-    mem::MaybeUninit,
-    ptr::NonNull,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use core::mem::MaybeUninit;
+#[cfg(any(target_arch = "xtensa", feature = "pump-api-host"))]
+pub(super) use dimmer::pending;
 
 include!(concat!(env!("OUT_DIR"), "/dimmer_commands.rs"));
+
+pub(super) const TRANSMIT: u8 = TX;
 
 type Error = &'static [u8];
 type Result<T> = core::result::Result<T, Error>;
@@ -61,58 +59,6 @@ impl Retry {
     }
 }
 
-type Clock = extern "C" fn() -> u64;
-type Uart = extern "C" fn(u8, *const u8, u32) -> i32;
-type Selection = extern "C" fn(u8) -> i32;
-type Power = extern "C" fn(&mut PumpPower);
-type Exchange = extern "C" fn(u8, &mut PumpTurn) -> i32;
-
-#[repr(C)]
-pub struct Driver {
-    bus: BusDriver,
-    start: unsafe extern "C" fn(Context) -> i32,
-    receive: unsafe extern "C" fn(Context, *mut u8) -> i32,
-    clock: Clock,
-    uart: Uart,
-    selection: Selection,
-    power: Power,
-    exchange: Exchange,
-}
-
-callback!(create, Create, () -> Context);
-callback!(attach, Attach, (adc: bool) -> Context);
-type Release = extern "C" fn(Context) -> i32;
-
-// Only successful teardown consumes a resource. Normalize the driver's
-// status here so this call has a distinct ABI from creating a handle on
-// 32-bit platforms. The linked stack walk checks both dispatches.
-#[inline(never)]
-extern "C" fn release(driver: Release, handle: Context) -> bool {
-    driver(handle) == 0
-}
-callback!(read, Read, (reg: u8, value: *mut u8) -> i32);
-callback!(write, Write, (reg: u8, value: u8) -> i32);
-callback!(probe, Probe, (address: u16) -> i32);
-
-#[repr(C)]
-pub struct BusDriver {
-    create: Create,
-    attach: Attach,
-    remove: Release,
-    destroy: Release,
-    reset_pins: Release,
-    read: Read,
-    write: Write,
-    probe: Probe,
-    invalid_state: i32,
-}
-
-// Every successful driver allocation has a single non-copyable token. The
-// driver borrows it synchronously. A failed release leaves that token live.
-struct Bus(NonNull<c_void>);
-struct Dimmer(NonNull<c_void>);
-struct Adc(NonNull<c_void>);
-
 enum Port {
     Closed,
     Installed,
@@ -125,7 +71,6 @@ enum Port {
 }
 
 struct Pump<'a> {
-    driver: &'a Driver,
     io: &'a mut Buffers,
     last_tx: u64,
     startup_retry: u64,
@@ -138,15 +83,14 @@ struct Pump<'a> {
 impl Pump<'_> {
     fn close(&mut self) -> bool {
         use Port::*;
-        let d = &self.driver.bus;
         // Leave Ready *before* tearing down. Each successful transition drops
         // exactly the handle the driver consumed. Retry from the first failure.
         loop {
             let (next, failed) = match core::mem::replace(&mut self.port, Closed) {
                 Closed => return true,
                 Installed | Uart => {
-                    let _ = self.uart(FLUSH, &[], 0);
-                    if self.uart(DELETE, &[], 0) != 0 {
+                    let _ = driver::uart(FLUSH, 0);
+                    if driver::uart(DELETE, 0) != 0 {
                         (ResettingPins, false)
                     } else {
                         // Never issue a transfer on a partially removed port.
@@ -155,29 +99,20 @@ impl Pump<'_> {
                 }
                 Ready(b, m, Some(a)) => (RemovingAdc(b, m, a), false),
                 Ready(b, m, None) => (RemovingDimmer(b, m), false),
-                RemovingAdc(b, m, a) => {
-                    if release(d.remove, a.0.as_ptr()) {
-                        (RemovingDimmer(b, m), false)
-                    } else {
-                        (RemovingAdc(b, m, a), true)
-                    }
-                }
-                RemovingDimmer(b, m) => {
-                    if release(d.remove, m.0.as_ptr()) {
-                        (RemovingBus(b), false)
-                    } else {
-                        (RemovingDimmer(b, m), true)
-                    }
-                }
-                RemovingBus(b) => {
-                    if release(d.destroy, b.0.as_ptr()) {
-                        (ResettingPins, false)
-                    } else {
-                        (RemovingBus(b), true)
-                    }
-                }
+                RemovingAdc(b, m, a) => match a.remove() {
+                    Ok(()) => (RemovingDimmer(b, m), false),
+                    Err(a) => (RemovingAdc(b, m, a), true),
+                },
+                RemovingDimmer(b, m) => match m.remove() {
+                    Ok(()) => (RemovingBus(b), false),
+                    Err(m) => (RemovingDimmer(b, m), true),
+                },
+                RemovingBus(b) => match b.destroy() {
+                    Ok(()) => (ResettingPins, false),
+                    Err(b) => (RemovingBus(b), true),
+                },
                 ResettingPins => {
-                    if release(d.reset_pins, core::ptr::null_mut()) {
+                    if driver::reset_pins() {
                         (Closed, false)
                     } else {
                         (ResettingPins, true)
@@ -198,44 +133,23 @@ impl Pump<'_> {
         if !self.close() {
             return false;
         }
-        let d = &self.driver.bus;
-        let Some(bus) = NonNull::new(create(d.create, core::ptr::null_mut())).map(Bus) else {
+        let Some(bus) = Bus::create() else {
             return false;
         };
-        let Some(dimmer) = NonNull::new(attach(d.attach, bus.0.as_ptr(), false)).map(Dimmer) else {
+        let Some(dimmer) = bus.dimmer() else {
             self.port = Port::RemovingBus(bus);
             self.close();
             return false;
         };
         // A missing ADC is a pressure fault, not a dimmer startup failure.
-        let adc = NonNull::new(attach(d.attach, bus.0.as_ptr(), true)).map(Adc);
+        let adc = bus.adc();
         self.io.pressure.attached();
         self.port = Port::Ready(bus, dimmer, adc);
         true
     }
 }
 
-#[inline(never)]
-extern "C" fn clock(f: Clock) -> u64 {
-    f()
-}
-#[inline(never)]
-extern "C" fn serial(f: Uart, op: u8, data: *const u8, arg: u32) -> i32 {
-    f(op, data, arg)
-}
-#[inline(never)]
-extern "C" fn selection(f: Selection, mode: u8) -> i32 {
-    f(mode)
-}
-#[inline(never)]
-extern "C" fn power(f: Power, sample: &mut PumpPower) {
-    f(sample)
-}
-#[inline(never)]
-extern "C" fn exchange(f: Exchange, op: u8, turn: &mut PumpTurn) -> i32 {
-    f(op, turn)
-}
-struct Buffers {
+pub(super) struct Buffers {
     turn: PumpTurn,
     link: Link,
     last_shot: [u8; PumpTurn::EMPTY.shot_id.len()],
@@ -243,14 +157,6 @@ struct Buffers {
     status: Status,
     event: Event,
 }
-
-// Borrow the buffers for the task lifetime, including all transfer waits.
-// SAFETY: ACTIVE is acquired before initialization. No reference is kept by
-// the driver. Only a host adapter can finish and release the slot.
-struct Slot(UnsafeCell<MaybeUninit<Buffers>>);
-unsafe impl Sync for Slot {}
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static SLOT: Slot = Slot(UnsafeCell::new(MaybeUninit::uninit()));
 
 // Temporary aggregate initialization must finish before the long-lived
 // task frame enters the verification and calibration paths.
@@ -266,33 +172,11 @@ fn initialize(slot: &mut MaybeUninit<Buffers>) -> &mut Buffers {
     })
 }
 
-// Only the firmware and the worker replay link the task entry. Unit
-// libraries for storage and codec tests have no sensor queue or task lock.
-#[cfg_attr(
-    any(
-        target_arch = "xtensa",
-        feature = "dimmer-host",
-        feature = "machine-host"
-    ),
-    unsafe(no_mangle)
-)]
-#[cfg_attr(
-    not(any(
-        target_arch = "xtensa",
-        feature = "dimmer-host",
-        feature = "machine-host"
-    )),
-    allow(dead_code)
-)]
-pub extern "C" fn coffee_pump_task(driver: &Driver) {
-    if ACTIVE.swap(true, Ordering::Acquire) {
-        return;
-    }
-    // SAFETY: the single owner has exclusive use of this storage.
-    let slot = unsafe { &mut *SLOT.0.get() };
+// Only a host replay can stop and release the task workspace.
+#[inline(always)]
+pub(super) fn run(slot: &mut MaybeUninit<Buffers>) -> bool {
     let io = initialize(slot);
     let mut pump = Pump {
-        driver,
         io,
         port: Port::Closed,
         last_tx: 0,
@@ -303,14 +187,18 @@ pub extern "C" fn coffee_pump_task(driver: &Driver) {
     };
     pump.run();
     #[cfg(not(target_arch = "xtensa"))]
-    if pump.close() {
-        ACTIVE.store(false, Ordering::Release);
+    {
+        pump.close()
+    }
+    #[cfg(target_arch = "xtensa")]
+    {
+        false
     }
 }
 
 impl Pump<'_> {
     fn now(&self) -> u64 {
-        clock(self.driver.clock)
+        driver::clock()
     }
 
     fn send(&mut self, op: u8) -> i32 {
@@ -357,7 +245,7 @@ impl Pump<'_> {
             START => self.io.turn.timeout_us = 3_000_000,
             _ => {}
         }
-        exchange(self.driver.exchange, op, &mut self.io.turn)
+        driver::exchange(op, &mut self.io.turn)
     }
 
     fn publish(&self) {
@@ -367,17 +255,14 @@ impl Pump<'_> {
     fn sample(&mut self) {
         let now = self.now();
         let available = self.i2c();
-        let io = match &mut self.port {
-            // SAFETY: this loan prevents teardown during the observation.
-            Port::Ready(_, _, Some(adc)) => {
-                Some(unsafe { Io::borrow(&mut adc.0, self.driver.start, self.driver.receive) })
-            }
+        let io = match &self.port {
+            Port::Ready(_, _, adc) => adc.as_ref(),
             _ => None,
         };
         let b = &mut self.io;
         let emitted = b
             .pressure
-            .observe(io.as_ref(), available, now, &mut b.event, &mut b.status);
+            .observe(io, available, now, &mut b.event, &mut b.status);
         readings::sample(&b.status, emitted.then_some(&b.event));
     }
 
@@ -387,10 +272,6 @@ impl Pump<'_> {
     fn ready(&self) -> bool {
         self.i2c() || matches!(self.port, Port::Uart)
     }
-    fn uart(&self, op: u8, data: &[u8], arg: u32) -> i32 {
-        serial(self.driver.uart, op, data.as_ptr(), arg)
-    }
-
     fn begin(&mut self, mode: u8) -> bool {
         if mode == I2C {
             return self.open();
@@ -398,11 +279,11 @@ impl Pump<'_> {
         if matches!(self.port, Port::Uart) {
             return true;
         }
-        if mode != UART || !self.close() || self.uart(INSTALL, &[], 0) == 0 {
+        if mode != UART || !self.close() || driver::uart(INSTALL, 0) == 0 {
             return false;
         }
         self.port = Port::Installed;
-        if self.uart(ROUTE, &[], 0) == 0 {
+        if driver::uart(ROUTE, 0) == 0 {
             self.close();
             return false;
         }

@@ -128,12 +128,12 @@ typedef struct {
 typedef int32_t coffee_pressure_io_result_t;
 enum { COFFEE_PRESSURE_IO_OK = 0 };
 
+#ifndef ESP_PLATFORM
 typedef coffee_pressure_io_result_t (*coffee_pressure_start_conversion_fn)(
     void *context);
 typedef coffee_pressure_io_result_t (*coffee_pressure_read_conversion_fn)(
     void *context, uint8_t output[3]);
 
-#ifndef ESP_PLATFORM
 typedef struct {
     void *context;
     coffee_pressure_start_conversion_fn start_conversion;

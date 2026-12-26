@@ -911,9 +911,14 @@ class FirmwareReceiptTests(unittest.TestCase):
                     elif change == "callback":
                         rust["retained_at_callback_bytes"].popitem()
                     elif change == "import":
-                        caller = next(node for node in rust["functions"].values()
-                                      if node["platform_callees"])
-                        caller["platform_callees"].popitem()
+                        # Dropping the ADC read would hide a real synchronous
+                        # I²C operation even if the longest path stayed intact.
+                        calls, target = next(
+                            (node["platform_callees"], pc)
+                            for node in rust["functions"].values()
+                            for pc, name in node["platform_callees"].items()
+                            if name == "pump_pressure_read_conversion")
+                        del calls[target]
                     elif change == "display_observation":
                         # Matching the shot costs less than updating the
                         # model. Losing that edge leaves every peak intact.

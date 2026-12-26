@@ -225,7 +225,7 @@ extern "C" bool coffee_start_display() {
 extern "C" void *coffee_start_pump() {
     TaskHandle_t task = nullptr;
     if (xTaskCreate(coffee_pump_task, "coffee_pump_strength", kPumpStrengthTaskStackBytes,
-                    const_cast<coffee_pump_driver_t *>(&s_port_driver),
+                    nullptr,
                     tskIDLE_PRIORITY + 2, &task) != pdPASS) return nullptr;
     return task;
 }

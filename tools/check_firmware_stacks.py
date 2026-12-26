@@ -132,7 +132,7 @@ def verify_rust_bounds(rust, *, recovery=False):
         native = node["platform_callees"]
         if set(native.values()) - (spec.RECOVERY_DRIVERS if recovery else spec.DIRECT_IMPORTS):
             raise ValueError(f"unapproved platform import in {name}")
-        dispatch = name == spec.PRESSURE or name in spec.CALLBACKS or bool(native)
+        dispatch = bool(native)
         if node["excludes_external_callback"] is not dispatch:
             raise ValueError(f"incorrect callback classification for {name}")
         below = max((retained.get(c, 0) for c in children), default=0)

@@ -103,18 +103,6 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
 
 type Context = *mut core::ffi::c_void;
 
-// Keep each synchronous C callback at a named, typed boundary. The stack
-// verifier can identify the function pointer in the first ABI register.
-macro_rules! callback {
-    ($name:ident, $ty:ident, ($($arg:ident: $arg_type:ty),*) -> $ret:ty) => {
-        type $ty = extern "C" fn(Context, $($arg_type),*) -> $ret;
-        #[inline(never)]
-        extern "C" fn $name(f: $ty, ctx: Context, $($arg: $arg_type),*) -> $ret {
-            f(ctx, $($arg),*)
-        }
-    };
-}
-
 mod brew;
 mod display;
 mod identity;
@@ -129,6 +117,7 @@ mod math;
 mod meter;
 mod ota;
 mod pressure;
+#[cfg(not(target_arch = "xtensa"))]
 mod pressure_adapter;
 mod pump;
 mod scale;

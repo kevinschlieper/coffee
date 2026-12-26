@@ -118,9 +118,3 @@ extern "C" int32_t pump_exchange(uint8_t op, coffee_pump_turn_t *turn) {
 }
 
 extern "C" uint64_t pump_clock() { return now_us(); }
-
-constexpr coffee_pump_driver_t s_port_driver = {
-    pump_port_driver(), pump_pressure_start_conversion, pump_pressure_read_conversion,
-    pump_clock, pump_uart, pump_preference, pump_power_sample,
-    pump_exchange,
-};

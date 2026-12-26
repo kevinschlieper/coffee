@@ -32,26 +32,6 @@ APPLICATION_TASKS = {
     io.WATCH: (4096, 2), io.RECEIVER: (5120, 2), "coffee_storage_task": (8192, 1), "coffee_touch_task": (3072, 2),
     "coffee_display_task": (4096, 2), "coffee_pump_task": (3584, 2),
 }
-# Every slot is checked against the immutable FreeRTOS argument. Follow
-# both ADC operations and all three legal consumers of a release token.
-PUMP_TABLE = (
-    "coffee_bus_create", "coffee_bus_attach", "coffee_bus_remove", "coffee_bus_destroy",
-    "coffee_bus_reset_pins", "coffee_bus_read", "coffee_bus_write", "coffee_bus_probe",
-    0x103, "pump_pressure_start_conversion", "pump_pressure_read_conversion",
-    "pump_clock", "pump_uart", "pump_preference",
-    "pump_power_sample", "pump_exchange",
-)
-PUMP_CALLBACKS = {
-    "coffee::pump::port::" + key: {PUMP_TABLE[slot] for slot in slots}
-    for key, slots in (
-        ("create", [0]), ("attach", [1]), ("release", [2, 3, 4]), ("read", [5]),
-        ("write", [6]), ("probe", [7]), ("clock", [11]),
-        ("serial", [12]), ("selection", [13]), ("power", [14]),
-        ("exchange", [15]),
-    )
-}
-PUMP_CALLBACKS[xt.PRESSURE] = set(PUMP_TABLE[9:11])
-DISPATCH = PUMP_CALLBACKS
 # A review read and write share one binding. The two direct callers
 # translate their own errors. All other calls retain the common helper.
 SHOT_SUBMIT = "coffee_data_plane_shot_submit"
@@ -449,15 +429,11 @@ def verify(rust):
             node = graph.get(target) or boundaries.get(target, {})
             if node.get("name") != name or target in rust["functions"]:
                 raise ValueError(f"missing platform call to {name}")
-        dispatch = DISPATCH.get(rust_node["name"], set())
-        if addr in graph or imports or dispatch:
+        if addr in graph or imports:
             node = graph.get(addr, {})
-            dynamic = {pc for pc in node.get("callees", []) if graph.get(pc, {}).get("name") in dispatch}
-            if {graph[pc]["name"] for pc in dynamic} != dispatch:
-                raise ValueError(f"incomplete driver dispatch at {addr}")
             if (node.get("name") != rust_node["name"]
                     or node["frame_bytes"] != rust_node["frame_bytes"]
-                    or set(node["callees"]) != set(rust_node["callees"]) | imports.keys() | dynamic):
+                    or set(node["callees"]) != set(rust_node["callees"]) | imports.keys()):
                 raise ValueError(
                     f"inconsistent shared graph at {addr} ({rust_node['name']}), "
                     f"platform view {node.get('name', 'missing')}")
@@ -1023,7 +999,7 @@ def verify(rust):
     guarded = {graph[pc]["name"] for pc in reachable(prime)}
     if not {"coffee_brew_enter", "coffee_brew_leave"} <= guarded:
         raise ValueError("unverified pump priming path")
-    required = {*PUMP_CALLBACKS, "coffee_slot_lock", "coffee_telemetry_offer", "i2c_master_transmit", "i2c_master_transmit_receive",
+    required = {*xt.PUMP_DRIVERS, "coffee_slot_lock", "coffee_telemetry_offer", "i2c_master_transmit", "i2c_master_transmit_receive",
                 "i2c_master_receive", "i2c_del_master_bus", "uart_driver_delete", "nvs_commit"}
     if missing := required - {graph[pc]["name"] for pc in pump}:
         raise ValueError(f"missing pump owner calls to {sorted(missing)}")
@@ -2063,13 +2039,10 @@ class Platform:
         if address in self.rust:
             node = self.rust[address]
             name = node["name"]
-            if name in xt.CALLBACKS and name not in DISPATCH:
-                raise ValueError(f"unresolved callback in {name}")
             self.names[address] = name
             self.sizes[address] = node["frame_bytes"]
             self.edges[address] = {int(x, 16) for x in
                                    (*node["callees"], *node["platform_callees"])}
-            self.edges[address].update(self.by_name[t][0] for t in DISPATCH.get(name, ()))
             return
         rom = 0x40000000 <= address < 0x40070000
         pc = self.rom_body(address) if rom else address
@@ -2101,8 +2074,6 @@ class Platform:
                                         disassemble_at=block, platform=info))
         except ValueError as exc:
             raise ValueError(f"{name}: {exc}") from exc
-        if name == xt.PRESSURE or name in xt.CALLBACKS:
-            raise ValueError(f"external callback from {name}")
         if address in self.noreturn and info.returns:
             raise ValueError(f"unexpected return from {name}")
         if name == "_frxt_setup_switch" and (frame != 16 or targets or not info.returns

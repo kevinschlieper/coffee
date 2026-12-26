@@ -1,7 +1,10 @@
 //! ADS1110 sampling and quality events. The Port A owner supplies synchronous
 //! bus operations and runs the state machine at its next requested deadline.
 #![forbid(unsafe_code)]
-use crate::pressure_adapter::Io;
+pub(crate) trait Converter {
+    fn start(&self) -> Option<i32>;
+    fn read(&self, out: &mut [u8; 3]) -> Option<i32>;
+}
 
 const PERIOD_US: u64 = 66_667;
 const TIMEOUT_US: u64 = 166_667;
@@ -302,7 +305,13 @@ impl Acquisition {
         out.filtered_pressure_millibar = self.filtered_pressure_millibar;
     }
     #[inline(always)]
-    fn step(&mut self, io: Option<&Io<'_>>, bus: bool, now: u64, event: &mut Event) -> bool {
+    fn step(
+        &mut self,
+        io: Option<&impl Converter>,
+        bus: bool,
+        now: u64,
+        event: &mut Event,
+    ) -> bool {
         if !bus {
             let suspended = self.bus_available != 0;
             if suspended {
@@ -356,7 +365,7 @@ impl Acquisition {
         }
         self.sequence = self.next_sequence.max(1);
         self.next_sequence = self.sequence.wrapping_add(1).max(1);
-        let result = io.and_then(Io::start);
+        let result = io.and_then(Converter::start);
         if result != Some(0) {
             self.connected = 0;
             return self.fail_i2c(I2C_START, result, now, event);
@@ -409,7 +418,7 @@ impl Acquisition {
     #[inline(never)]
     pub(crate) fn observe(
         &mut self,
-        io: Option<&Io<'_>>,
+        io: Option<&impl Converter>,
         bus: bool,
         now: u64,
         event: &mut Event,
