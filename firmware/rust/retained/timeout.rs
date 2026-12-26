@@ -23,6 +23,13 @@ struct Slot {
     checksum: u32,
 }
 
+// Write fixed-width RTC words directly. A dynamic slice copy here pulled
+// a length-mismatch panic and formatting into the watchdog on Xtensa.
+#[inline(always)]
+fn word<const AT: usize>(bytes: &mut [u8; 129], value: u32) {
+    [bytes[AT], bytes[AT + 1], bytes[AT + 2], bytes[AT + 3]] = value.to_le_bytes();
+}
+
 fn matches(bytes: &[u8; 129], trial: u32) -> bool {
     bytes[START] == MARKER as u8
         && bytes[ID..ID + 4] == MAGIC.to_le_bytes()
@@ -52,13 +59,13 @@ fn write(r: &mut PanicRecord, c: &PanicContext, elapsed: u32, limit: u32) {
     r.firmware_version = c.firmware_version;
     let bytes = &mut r.reserved;
     bytes[START] = MARKER as u8;
-    bytes[ID..ID + 4].copy_from_slice(&MAGIC.to_le_bytes());
-    bytes[SCHEMA..SCHEMA + 2].copy_from_slice(&(VERSION as u16).to_le_bytes());
-    bytes[LENGTH..LENGTH + 2].copy_from_slice(&(SIZE as u16).to_le_bytes());
-    bytes[FLAGS..FLAGS + 4].copy_from_slice(&FLAG.to_le_bytes());
-    bytes[TRIAL..TRIAL + 4].copy_from_slice(&generation(c).to_le_bytes());
-    bytes[ELAPSED..ELAPSED + 4].copy_from_slice(&elapsed.to_le_bytes());
-    bytes[DEADLINE..DEADLINE + 4].copy_from_slice(&limit.to_le_bytes());
+    word::<ID>(bytes, MAGIC);
+    [bytes[SCHEMA], bytes[SCHEMA + 1]] = (VERSION as u16).to_le_bytes();
+    [bytes[LENGTH], bytes[LENGTH + 1]] = (SIZE as u16).to_le_bytes();
+    word::<FLAGS>(bytes, FLAG);
+    word::<TRIAL>(bytes, generation(c));
+    word::<ELAPSED>(bytes, elapsed);
+    word::<DEADLINE>(bytes, limit);
     bytes[SLOT] = c.reserved[4];
 }
 
