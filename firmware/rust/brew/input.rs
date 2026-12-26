@@ -1,6 +1,7 @@
 //! Decode the machine snapshot once per admission decision. Safety
 //! reasons follow the original priority, including the independent steam
 //! policy that allows the hot water button while the machine is idle.
+#![cfg_attr(target_arch = "xtensa", forbid(unsafe_code))]
 #[cfg(not(target_arch = "xtensa"))]
 use core::ffi::c_char;
 use core::mem::offset_of;
@@ -147,38 +148,32 @@ fn reason_pair(code: u32) -> (&'static str, &'static str) {
     }
 }
 
-#[cfg_attr(not(target_arch = "xtensa"), unsafe(no_mangle))]
-pub extern "C" fn coffee_brew_steam_input_safe(input: Option<&Signals>) -> bool {
-    input.is_some_and(|s| {
-        matches!(s.link(), Reason::Safe)
-            && s.sensor()
-            && s.steam_mode != 0
-            && s.timer_known != 0
-            && timer_idle(s.timer_state)
-    })
-}
+impl Signals {
+    pub(crate) fn steam_safe(&self) -> bool {
+        matches!(self.link(), Reason::Safe)
+            && self.sensor()
+            && self.steam_mode != 0
+            && self.timer_known != 0
+            && timer_idle(self.timer_state)
+    }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_brew_steam_pump_exit_suppressed(input: Option<&Signals>, at: u64) -> bool {
-    input.is_some_and(|s| {
-        s.steam_mode_known != 0
-            && s.steam_mode != 0
-            && s.hot_water_button != 0
-            && fresh(at, s.hot_water_button_rx_us)
-    })
+    pub(crate) fn suppress_steam_exit(&self, at: u64) -> bool {
+        self.steam_mode_known != 0
+            && self.steam_mode != 0
+            && self.hot_water_button != 0
+            && fresh(at, self.hot_water_button_rx_us)
+    }
 }
 
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub extern "C" fn coffee_brew_startup_prime_safe(
-    input: Option<&Signals>,
+pub(crate) fn startup_prime_safe(
+    s: &Signals,
     now: u64,
     shot: bool,
     idle: bool,
     manual: bool,
     reset: bool,
 ) -> bool {
-    let Some(s) = input else { return false };
     now != 0
         && !shot
         && !idle
@@ -201,6 +196,31 @@ pub extern "C" fn coffee_brew_startup_prime_safe(
         && fresh(now, s.brew_button_rx_us)
         && fresh(now, s.steam_button_rx_us)
         && fresh(now, s.hot_water_button_rx_us)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_brew_steam_input_safe(input: Option<&Signals>) -> bool {
+    input.is_some_and(Signals::steam_safe)
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_brew_steam_pump_exit_suppressed(input: Option<&Signals>, at: u64) -> bool {
+    input.is_some_and(|s| s.suppress_steam_exit(at))
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+#[unsafe(no_mangle)]
+extern "C" fn coffee_brew_startup_prime_safe(
+    input: Option<&Signals>,
+    now: u64,
+    shot: bool,
+    idle: bool,
+    manual: bool,
+    reset: bool,
+) -> bool {
+    input.is_some_and(|s| startup_prime_safe(s, now, shot, idle, manual, reset))
 }
 
 #[cfg(not(target_arch = "xtensa"))]

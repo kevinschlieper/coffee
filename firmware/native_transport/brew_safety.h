@@ -48,7 +48,6 @@ coffee_brew_input_safety_t coffee_brew_input_safety(
 const char *coffee_brew_input_safety_name(
     coffee_brew_input_safety_t reason);
 bool coffee_brew_timer_is_idle(uint8_t state);
-#endif
 bool coffee_brew_steam_input_safe(
     const coffee_brew_input_t *input);
 bool coffee_brew_steam_pump_exit_suppressed(
@@ -56,7 +55,6 @@ bool coffee_brew_steam_pump_exit_suppressed(
 bool coffee_brew_startup_prime_safe(
     const coffee_brew_input_t *input, uint64_t now_us, bool shot_active,
     bool idle_control_active, bool active_override, bool reset_pending);
-#ifndef ESP_PLATFORM
 bool coffee_brew_path_active(const coffee_brew_input_t *input,
                                            uint64_t shot_start_us);
 bool coffee_brew_original_path_active(

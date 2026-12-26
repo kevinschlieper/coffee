@@ -2,7 +2,7 @@ use super::*;
 
 impl Runtime {
     pub(super) fn run_steam_temperature_control(&mut self, input: &Signals, epoch: u32) -> bool {
-        if !input::coffee_brew_steam_input_safe(Some(input)) {
+        if !input.steam_safe() {
             self.release_output("steam_input_unsafe", Phase::Blocked);
             self.idle_ready = false;
             return false;

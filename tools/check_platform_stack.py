@@ -1028,7 +1028,7 @@ def verify(rust):
     # The prime predicate is a closed Rust entry. Its call terminates the
     # platform walk, so check the edge and the guard on its caller's path.
     prime = {pc for pc in pump for target in graph[pc]["callees"]
-             if rust["functions"].get(target, {}).get("name") == "coffee_brew_startup_prime_safe"}
+             if rust["functions"].get(target, {}).get("name") == "coffee::brew::input::startup_prime_safe"}
     guarded = {graph[pc]["name"] for pc in reachable(prime)}
     if not {"coffee_brew_enter", "coffee_brew_leave"} <= guarded:
         raise ValueError("unverified pump priming path")

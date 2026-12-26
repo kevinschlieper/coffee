@@ -418,7 +418,7 @@ ROOTS = OTA_COMMON | {
     "coffee_release_asset_index", "coffee_release_identity_size",
     "coffee_release_read_size", "coffee_release_seek",
     "coffee_scale_task",
-    "coffee_brew_startup_prime_safe",
+    "coffee::brew::input::startup_prime_safe",
     "coffee_data_plane_pressure_status",
     "coffee_pump_task",
     "coffee_scale_handoff_push",

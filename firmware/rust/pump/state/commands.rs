@@ -166,7 +166,7 @@ pub(crate) fn steam_ready() -> bool {
     }
     let mut input = observations.signals();
     input.now_us = super::commands_adapter::clock();
-    crate::brew::input::coffee_brew_steam_input_safe(Some(&input))
+    input.steam_safe()
 }
 
 // Drop the previous client's request, preserving the live recording and

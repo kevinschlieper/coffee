@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 use super::{Owner, State, port};
 use crate::{
-    brew::input::coffee_brew_startup_prime_safe,
+    brew::input::startup_prime_safe,
     recorder::constants::LIVE_IDLE,
     snapshots::{DriveStop, Link, Signals},
 };
@@ -73,14 +73,7 @@ impl State {
 
 impl Prime {
     pub(super) fn safe(&self, input: &Signals, now: u64) -> bool {
-        coffee_brew_startup_prime_safe(
-            Some(input),
-            now,
-            self.shot,
-            self.idle,
-            self.manual,
-            self.reset,
-        )
+        startup_prime_safe(input, now, self.shot, self.idle, self.manual, self.reset)
     }
 }
 

@@ -6,7 +6,6 @@ use super::{
     StopInput, StopRun, constants::*,
 };
 use crate::{
-    brew::input::coffee_brew_steam_pump_exit_suppressed,
     ingress::{Channel, Frames},
     meter::Meter,
     scale::timer::Observer,
@@ -132,11 +131,8 @@ impl State {
     }
 
     pub(super) fn pump_command(&mut self, active: bool, at: u64) -> bool {
-        self.meter.pump(
-            active,
-            coffee_brew_steam_pump_exit_suppressed(Some(&self.input), at),
-            at,
-        )
+        self.meter
+            .pump(active, self.input.suppress_steam_exit(at), at)
     }
 
     pub(super) fn gicar(&mut self, f: &RxFrame, at: u64, record: Option<&Record>) -> bool {
