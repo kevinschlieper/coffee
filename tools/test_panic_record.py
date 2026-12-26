@@ -1190,25 +1190,6 @@ int main(int argc, char **argv) {
         self.assertIn("coffee_panic_record.c",
                       (NATIVE / "micropython.cmake").read_text(encoding="utf-8"))
 
-    def test_panic_capture_is_IRAM_bounded_and_never_unwinds_stack(self):
-        source = (NATIVE / "coffee_panic_record.c").read_text(encoding="utf-8")
-        start = source.index("static uint16_t IRAM_ATTR extension_read_u16(")
-        end = source.index("\nconst uint8_t *coffee_panic_record_snapshot", start)
-        capture = source[start:end]
-        for forbidden in ("malloc", "memcpy", "portENTER", "xSemaphore",
-                          "printf", "esp_log", "nvs_", "fopen", "backtrace"):
-            self.assertNotIn(forbidden, capture)
-        self.assertIn("coffee_panic_region.records[core]", capture)
-        self.assertIn("COFFEE_PANIC_WRITING_MAGIC", capture)
-        for helper in ("panic_memory_barrier", "checksum_bytes", "field_terminated",
-                       "context_valid", "record_valid", "copy_record_identity",
-                       "extension_clear", "extension_begin_layout",
-                       "extension_header_matches", "extension_pending",
-                       "extension_write_registers", "extension_begin_abort",
-                       "coffee_panic_record_abort_context",
-                       "coffee_panic_record_queue_copy_fault"):
-            self.assertRegex(source, r"IRAM_ATTR\s+" + helper + r"\s*\(")
-
     def test_hook_patch_applies_to_pinned_idf_and_captures_post_normalization_frame(self):
         idf = Path(os.environ.get("COFFEE_PANIC_IDF_SOURCE", str(DEFAULT_IDF)))
         if not idf.is_dir():

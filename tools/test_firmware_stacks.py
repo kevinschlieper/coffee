@@ -14,6 +14,28 @@ from tools.check_firmware_stacks import check, verify_analysis_copy, verify_rece
 
 @unittest.skipUnless(os.getenv("COFFEE_BUILD_WORKSPACE"), "requires a firmware build")
 class FirmwareReceiptTests(unittest.TestCase):
+    def _check_panic_code(self, owner):
+        # The watchdog can share RTC writes with the cache-disabled fault
+        # handler. Check the actual code placement after inlining and
+        # linking, including timer calls, without relying on annotations.
+        from tools.check_firmware_stacks import elf_sections
+        section = elf_sections(owner.elf)[".iram0.text"]
+        lo, hi = section["address"], section["address"] + section["size"]
+        self.assertTrue(section["flags"] & 4)  # SHF_EXECINSTR
+        walk = owner.unguarded_walk()
+        walk.expand(owner.by_name[name][0] for name in (
+            "coffee_panic_record_abort_context", "coffee_panic_record_callers",
+            "coffee_panic_record_capture_with_registers", "coffee_panic_record_queue_copy_fault",
+        ))
+        self.assertFalse(walk.dynamic)
+        for pc in set(walk.edges).union(*walk.edges.values()):
+            with self.subTest(panic_call=walk.names.get(pc, hex(pc))):
+                self.assertGreaterEqual(pc, lo)
+                self.assertLess(pc, hi)
+                size, _ = owner.symbols[pc]
+                self.assertGreater(size, 0)
+                self.assertLessEqual(pc + size, hi)
+
     def test_linked_restart_exit_and_callback_targets(self):
         # Replacing PCACHE_HDRSZ with CONFIG_LOG changes the available
         # callback targets without changing a single ENTRY frame.
@@ -34,6 +56,7 @@ class FirmwareReceiptTests(unittest.TestCase):
                 tool + "readelf", "--debug-dump=frames", str(copy)]))
             owner = platform.Platform(Path(shutil.which(tool + "objdump")), copy,
                                       symbols, frames, report["rust"])
+            self._check_panic_code(owner)
             raw = bytearray(copy.read_bytes())
 
             def offset(address):
